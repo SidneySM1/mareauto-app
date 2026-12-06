@@ -13,11 +13,29 @@ import { CommandPalette, commandPalette } from "@/components/shared/command-pale
 import { OfflineBanner } from "@/components/shared/offline-banner";
 import { useAuth } from "@/lib/auth";
 import { SettingsProvider, useSettings } from "@/lib/settings";
+import { auditoriaNavItems } from "@/pages/auditoria/routes";
+import { catalogoNavItems } from "@/pages/catalogo/routes";
+import { clientesNavItems } from "@/pages/clientes/routes";
+import { equipeNavItems } from "@/pages/equipe/routes";
+import { integracoesNavItems } from "@/pages/integracoes/routes";
+import { manutencaoNavItems } from "@/pages/manutencao/routes";
+import { mensagensNavItems } from "@/pages/mensagens/routes";
+import { veiculosNavItems } from "@/pages/veiculos/routes";
 import { cx } from "@/utils/cx";
 
 // MÓDULOS: o integrador passa aqui os `<modulo>NavItems` exportados por cada `pages/<modulo>/routes.tsx`
 // (ex.: `mergeNavItems(BASE_NAV_ITEMS, clientesNavItems, osNavItems)`). Mesma `key` substitui o item base.
-const NAV_ITEMS: NavItem[] = mergeNavItems(BASE_NAV_ITEMS);
+const NAV_ITEMS: NavItem[] = mergeNavItems(
+    BASE_NAV_ITEMS,
+    clientesNavItems,
+    veiculosNavItems,
+    catalogoNavItems,
+    equipeNavItems,
+    mensagensNavItems,
+    integracoesNavItems,
+    auditoriaNavItems,
+    manutencaoNavItems,
+);
 
 /** Teclas de atalho não valem dentro de campos de texto nem com modificadores. */
 function isTypingTarget(target: EventTarget | null) {

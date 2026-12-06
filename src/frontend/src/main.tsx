@@ -10,13 +10,21 @@ import { type AccessRule, RoleGate } from "@/components/shared/role-gate";
 import AppLayout from "@/layouts/app-layout";
 import { AuthProvider } from "@/lib/auth";
 import { queryClient } from "@/lib/query";
+import { auditoriaRoutes } from "@/pages/auditoria/routes";
 import ConvitePage from "@/pages/auth/convite";
 import LoginPage from "@/pages/auth/login";
 import RecuperarSenhaPage from "@/pages/auth/recuperar-senha";
 import RedefinirSenhaPage from "@/pages/auth/redefinir-senha";
+import { catalogoRoutes } from "@/pages/catalogo/routes";
+import { clientesPublicRoutes, clientesRoutes } from "@/pages/clientes/routes";
+import { equipeRoutes } from "@/pages/equipe/routes";
+import { integracoesRoutes } from "@/pages/integracoes/routes";
+import { manutencaoRoutes } from "@/pages/manutencao/routes";
+import { mensagensRoutes } from "@/pages/mensagens/routes";
 import NaoEncontradoPage from "@/pages/nao-encontrado";
 import PlaceholderPage, { PublicPlaceholderPage } from "@/pages/placeholder";
 import SemAcessoPage from "@/pages/sem-acesso";
+import { veiculosRoutes } from "@/pages/veiculos/routes";
 import { RouteProvider } from "@/providers/router-provider";
 import { ThemeProvider } from "@/providers/theme-provider";
 import "@/styles/globals.css";
@@ -45,7 +53,23 @@ function renderRouteObjects(routes: RouteObject[]): ReactNode {
 // Cada módulo exporta `export const <modulo>Routes: RouteObject[]` (já com RoleGate quando precisar) e
 // `export const <modulo>NavItems`; importar o routes.tsx também registra as abas/passos em os-extensions.ts.
 // Ex.: `import { clientesRoutes } from "@/pages/clientes/routes";` e `MODULE_ROUTES.push(...clientesRoutes)`.
-const MODULE_ROUTES: RouteObject[] = [];
+//
+// Cada módulo declara as próprias rotas no seu routes.tsx; aqui elas só são somadas, na ordem em que
+// os módulos entraram. Importar o routes.tsx também é o que executa os registros de aba da OS e de
+// passo da entrega (ver lib/os-extensions.ts), por isso o import não pode ser condicional.
+const MODULE_ROUTES: RouteObject[] = [
+    ...clientesRoutes,
+    ...veiculosRoutes,
+    ...catalogoRoutes,
+    ...equipeRoutes,
+    ...mensagensRoutes,
+    ...integracoesRoutes,
+    ...auditoriaRoutes,
+    ...manutencaoRoutes,
+];
+
+// Públicas dos módulos: ficam FORA do AppLayout (sem sessão, sem menu).
+const MODULE_PUBLIC_ROUTES: RouteObject[] = [...clientesPublicRoutes];
 
 createRoot(document.getElementById("root")!).render(
     <QueryClientProvider client={queryClient}>
@@ -68,7 +92,7 @@ createRoot(document.getElementById("root")!).render(
                                 <Route path="/p/os/:token/orcamento" element={<PublicPlaceholderPage title="Aprovação do orçamento" />} />
                                 <Route path="/p/os/:token/imprimir" element={<PublicPlaceholderPage title="Impressão da ordem de serviço" />} />
                                 <Route path="/p/pesquisa/:token" element={<PublicPlaceholderPage title="Pesquisa de satisfação" />} />
-                                <Route path="/p/optout/:token" element={<PublicPlaceholderPage title="Preferências de mensagens" />} />
+                                {renderRouteObjects(MODULE_PUBLIC_ROUTES)}
 
                                 {/* App (com sessão) */}
                                 <Route element={<AppLayout />}>
@@ -84,12 +108,7 @@ createRoot(document.getElementById("root")!).render(
                                     <Route path="/os/:id/imprimir" element={gate(ph("Impressão"), { permission: "os.ver" })} />
                                     <Route path="/radar" element={gate(ph("Radar"), { permission: "radar.ver", module: "radar" })} />
                                     <Route path="/agenda" element={gate(ph("Agenda"), { permission: "agenda.ver" })} />
-                                    <Route path="/clientes" element={gate(ph("Clientes"), { permission: "clientes.ver" })} />
-                                    <Route path="/clientes/:id" element={gate(ph("Cliente"), { permission: "clientes.ver" })} />
-                                    <Route path="/veiculos" element={gate(ph("Veículos"), { permission: "veiculos.ver" })} />
-                                    <Route path="/veiculos/novo" element={gate(ph("Novo veículo"), { permission: "veiculos.editar" })} />
-                                    <Route path="/veiculos/:id" element={gate(ph("Veículo"), { permission: "veiculos.ver" })} />
-                                    <Route path="/catalogo" element={gate(ph("Catálogo"), { permission: "catalogo.ver" })} />
+                                    {/* clientes, veiculos e catalogo: rotas reais em MODULE_ROUTES */}
                                     <Route path="/estoque" element={gate(ph("Estoque"), { permission: "estoque.ver", module: "estoque" })} />
                                     <Route path="/estoque/compras" element={gate(ph("Compras"), { permission: "estoque.comprar", module: "estoque" })} />
                                     <Route path="/estoque/fornecedores" element={gate(ph("Fornecedores"), { permission: "estoque.ver", module: "estoque" })} />
@@ -103,16 +122,8 @@ createRoot(document.getElementById("root")!).render(
                                     <Route path="/lembretes" element={gate(ph("Lembretes"), { permission: "lembretes.ver" })} />
                                     <Route path="/pesquisas" element={gate(ph("Satisfação"), { permission: "pesquisa.ver", module: "pesquisa" })} />
                                     <Route path="/relatorios" element={gate(ph("Relatórios"), { permission: "relatorios.gerencial" })} />
-                                    <Route path="/equipe" element={gate(ph("Equipe"), { permission: "equipe.ver" })} />
-                                    <Route
-                                        path="/mensagens"
-                                        element={gate(ph("Mensagens"), { permission: ["mensagens.fila", "mensagens.templates", "mensagens.regras"] })}
-                                    />
-                                    <Route path="/notificacoes" element={gate(ph("Notificações"), { permission: "notificacoes.proprias" })} />
-                                    <Route path="/integracoes" element={gate(ph("Integrações"), { permission: "integracoes.ver" })} />
+                                    {/* equipe, perfil, mensagens, notificacoes, integracoes e auditoria: rotas reais em MODULE_ROUTES */}
                                     <Route path="/configuracoes" element={gate(ph("Configurações"), { permission: "configuracoes.editar" })} />
-                                    <Route path="/auditoria" element={gate(ph("Auditoria"), { permission: "auditoria.ver" })} />
-                                    <Route path="/perfil" element={ph("Perfil", "Seus dados, senha, tema e notificações.")} />
                                     {/* ── MÓDULOS: fim dos placeholders ── */}
                                     {renderRouteObjects(MODULE_ROUTES)}
 

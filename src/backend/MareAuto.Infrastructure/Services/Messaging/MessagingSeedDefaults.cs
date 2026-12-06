@@ -1,0 +1,459 @@
+using MareAuto.Domain.Entities;
+using MareAuto.Domain.Enums;
+
+namespace MareAuto.Infrastructure.Services.Messaging;
+
+/// <summary>
+/// Catálogo padrão do módulo <c>mensagens</c>: as **58** <see cref="NotificationRule"/> de
+/// NOTIFICACOES §3 e os templates pt-BR de §4 (PLANO §4.1 semeia exatamente isto por tenant).
+/// É a fonte única do "Restaurar padrão" e do catálogo de <c>GET /api/mensagens/eventos</c>.
+///
+/// Convenção de templates (a chave única é tenant+evento+canal+audiência):
+/// <list type="bullet">
+/// <item><c>(WhatsApp, Customer)</c> = texto ao CLIENTE;</item>
+/// <item><c>(InApp, Team)</c> = título + corpo do SINO; serve também ao WhatsApp da equipe quando não
+///   há texto próprio;</item>
+/// <item><c>(WhatsApp, Team)</c> = texto ao WhatsApp da equipe e ao GRUPO, já com dados minimizados
+///   (primeiro nome, modelo, placa parcial — MSG-09);</item>
+/// <item><c>(Email, Team)</c> = e-mail (P2), só onde o §4 dá texto de e-mail.</item>
+/// </list>
+/// Papéis da regra são só os papéis FIXOS do catálogo. "Mecânico atribuído", "agente", "fila da OS" e
+/// "mecânico original" chegam nas chaves reservadas do evento (<c>DomainEventKeys</c>), porque o
+/// módulo <c>mensagens</c> não conhece OS.
+/// </summary>
+public static class MessagingSeedDefaults
+{
+    /// <summary>Quantas regras o catálogo tem — conferido por teste (NOTIFICACOES §3: "Total: 58 eventos").</summary>
+    public const int TotalDeEventos = 58;
+
+    public const string GrupoCliente = "Cliente";
+    public const string GrupoEquipe = "Equipe";
+    public const string GrupoResumos = "Resumos";
+    public const string GrupoIntegracoes = "Integrações";
+
+    /// <summary>Um evento do catálogo: roteamento padrão + textos padrão.</summary>
+    public sealed record EventoPadrao(
+        string Key,
+        string Rotulo,
+        string Grupo,
+        string Descricao,
+        NotificationChannel[] Canais,
+        UserRole[] Papeis,
+        UserRole[]? PapeisFallback,
+        WindowKind Janela,
+        int? DedupeMinutos,
+        int CoalesceMinutos,
+        bool Marketing,
+        NotificationSeverity Severidade,
+        TemplatePadrao[] Templates,
+        bool LigadoPorPadrao = true);
+
+    public sealed record TemplatePadrao(TemplateChannel Canal, Audience Audiencia, string? Assunto, string Corpo);
+
+    // Atalhos para a tabela ficar legível.
+    private const NotificationChannel IA = NotificationChannel.InApp;
+    private const NotificationChannel WC = NotificationChannel.WhatsAppCustomer;
+    private const NotificationChannel WT = NotificationChannel.WhatsAppTeam;
+    private const NotificationChannel WG = NotificationChannel.WhatsAppGroup;
+    private const NotificationChannel EM = NotificationChannel.Email;
+
+    private const WindowKind JC = WindowKind.Customer;
+    private const WindowKind JT = WindowKind.Team;
+    private const WindowKind JN = WindowKind.None;
+
+    private const NotificationSeverity Info = NotificationSeverity.Info;
+    private const NotificationSeverity Aviso = NotificationSeverity.Warning;
+    private const NotificationSeverity Critico = NotificationSeverity.Critical;
+
+    private const UserRole Dono = UserRole.Owner;
+    private const UserRole Gerente = UserRole.Manager;
+    private const UserRole Recepcao = UserRole.Receptionist;
+    private const UserRole Comercial = UserRole.Sales;
+    private const UserRole Mecanico = UserRole.Mechanic;
+    private const UserRole Auxiliar = UserRole.MechanicAssistant;
+    private const UserRole Financeiro = UserRole.Finance;
+    private const UserRole Estoquista = UserRole.Stock;
+
+    // Janelas de dedupe em minutos (NOTIFICACOES §3). `null` = 1× por entidade.
+    private const int UmaHora = 60;
+    private const int UmDia = 1440;
+    private const int TresDias = 4320;
+    private const int TrintaDias = 43200;
+    private const int UmAno = 525600;
+    private const int UmaSemana = 10080;
+
+    private static TemplatePadrao Cliente(string corpo) => new(TemplateChannel.WhatsApp, Audience.Customer, null, corpo);
+    private static TemplatePadrao Sino(string titulo, string corpo) => new(TemplateChannel.InApp, Audience.Team, titulo, corpo);
+    private static TemplatePadrao Grupo(string corpo) => new(TemplateChannel.WhatsApp, Audience.Team, null, corpo);
+    private static TemplatePadrao Email(string assunto, string corpo) => new(TemplateChannel.Email, Audience.Team, assunto, corpo);
+
+    /// <summary>O catálogo. A ORDEM é a de NOTIFICACOES §3 (a tela Mensagens › Regras mostra assim).</summary>
+    public static readonly IReadOnlyList<EventoPadrao> Eventos =
+    [
+        new("service_order.contact_opened", "Novo atendimento (Contato)", GrupoEquipe,
+            "OS criada em Contato (match do Radar ou contato manual).",
+            [IA, WT], [Recepcao, Comercial], null, JT, 5, 0, false, Info,
+            [Sino("Novo atendimento",
+                "{{veiculo.modelo}} de {{cliente.primeiroNome}} — OS #{{os.numero}} em Contato{{#os.origemRadar}} (match de {{usuario.nome}} no Radar){{/os.origemRadar}}. Acompanhe a resposta do cliente.")]),
+
+        new("service_order.checked_in", "Veículo recebido", GrupoCliente,
+            "Entrada registrada: avisa o cliente, o mecânico atribuído e o grupo.",
+            [WC, IA, WG], [], null, JC, UmDia, 0, false, Info,
+            [Cliente("Olá {{cliente.primeiroNome}}! Recebemos seu {{veiculo.modelo}} ({{veiculo.placa}}) na {{oficina.nome}}. Sua OS é a nº {{os.numero}}. Acompanhe tudo por aqui: {{os.link}}"),
+             Sino("Nova OS #{{os.numero}}", "{{veiculo.modelo}} {{veiculo.placa}} de {{cliente.primeiroNome}}. Queixa: {{os.queixa}}"),
+             Grupo("🚗 Entrada: {{veiculo.modelo}} {{veiculo.placaParcial}} ({{cliente.primeiroNome}}) — OS #{{os.numero}}")]),
+
+        new("service_order.checkin_photos", "Fotos da entrada", GrupoCliente,
+            "Fotos do check-in enviadas ao cliente para registro.",
+            [WC], [], null, JC, null, 0, false, Info,
+            [Cliente("{{cliente.primeiroNome}}, estas são as fotos do seu {{veiculo.modelo}} na entrada (OS {{os.numero}}), para seu registro.")]),
+
+        new("service_order.assigned", "OS atribuída a um mecânico", GrupoEquipe,
+            "Mecânico (ou auxiliar) recebeu ou trocou de OS.",
+            [IA, WT], [], null, JT, 5, 0, false, Info,
+            [Sino("OS #{{os.numero}} para você", "{{veiculo.modelo}} {{veiculo.placa}} de {{cliente.primeiroNome}}. Queixa: {{os.queixa}}")]),
+
+        new("service_order.diagnosis_done", "Diagnóstico concluído", GrupoEquipe,
+            "O mecânico salvou o diagnóstico: hora de montar o orçamento.",
+            [IA], [Recepcao, Comercial], null, JN, 5, 0, false, Info,
+            [Sino("Diagnóstico concluído", "OS #{{os.numero}} ({{veiculo.modelo}}) — {{mecanico.nome}} concluiu o diagnóstico. Monte ou revise o orçamento.")]),
+
+        new("quote.sent", "Orçamento enviado", GrupoCliente,
+            "Orçamento enviado ao cliente. Sai sempre: nunca é coalescido.",
+            [WC, IA], [Recepcao], null, JC, UmaHora, 0, false, Info,
+            [Cliente("{{cliente.primeiroNome}}, o orçamento do seu {{veiculo.modelo}} ficou em {{orcamento.total}}. Veja os itens e aprove o que desejar, item por item: {{orcamento.link}} Vale até {{orcamento.validade}}. Qualquer dúvida, é só responder."),
+             Sino("Orçamento enviado", "OS #{{os.numero}}: {{orcamento.total}} enviado a {{cliente.primeiroNome}}.")]),
+
+        new("quote.reminder", "Orçamento sem resposta", GrupoCliente,
+            "Lembrete após QuoteReminderHours sem resposta do cliente.",
+            [WC, IA], [Comercial], null, JC, null, 0, false, Info,
+            [Cliente("Oi {{cliente.primeiroNome}}, tudo bem? O orçamento do seu {{veiculo.modelo}} ainda está aguardando sua resposta. Ficou alguma dúvida? Estamos à disposição: {{orcamento.link}}"),
+             Sino("Orçamento sem resposta", "OS #{{os.numero}} aguarda {{cliente.primeiroNome}} há 24 h. Vale um contato.")]),
+
+        new("quote.approved", "Orçamento aprovado", GrupoCliente,
+            "Aprovação total: confirma ao cliente e avisa mecânico, recepção e grupo.",
+            [WC, IA, WT, WG], [Recepcao], null, JC, null, 0, false, Info,
+            [Cliente("Obrigado, {{cliente.primeiroNome}}! Orçamento da OS {{os.numero}} aprovado. Vamos começar o serviço no seu {{veiculo.modelo}} e avisamos quando estiver pronto. Previsão: {{os.previsao}}."),
+             Sino("Orçamento aprovado", "{{cliente.primeiroNome}} aprovou a OS #{{os.numero}} ({{veiculo.placa}}). Total {{orcamento.total}}."),
+             Grupo("✅ Aprovado: OS #{{os.numero}} {{veiculo.modelo}} — {{orcamento.total}}")]),
+
+        new("quote.partially_approved", "Aprovação parcial", GrupoEquipe,
+            "O cliente aprovou parte dos itens.",
+            [IA, WG], [Recepcao, Comercial], null, JN, null, 0, false, Info,
+            [Sino("Aprovação parcial", "OS #{{os.numero}}: {{cliente.primeiroNome}} aprovou {{orcamento.itensAprovados}} de {{orcamento.itensTotal}} itens ({{orcamento.total}}).")]),
+
+        new("quote.rejected", "Orçamento recusado", GrupoEquipe,
+            "Recusa total: decidir entre liberar o veículo ou fazer contato.",
+            [IA, WG], [Comercial, Recepcao, Gerente, Dono], null, JN, null, 0, false, Aviso,
+            [Sino("Orçamento recusado", "OS #{{os.numero}} ({{veiculo.modelo}} de {{cliente.primeiroNome}}) recusado. Motivo: {{orcamento.motivoRecusa}}. Liberar o veículo ou fazer contato?")]),
+
+        new("quote.expired", "Orçamento venceu", GrupoEquipe,
+            "Passou da validade sem resposta.",
+            [IA], [Recepcao, Comercial], null, JN, null, 0, false, Aviso,
+            [Sino("Orçamento venceu", "OS #{{os.numero}}: orçamento venceu em {{orcamento.validade}}. Ações: renovar validade, nova versão ou liberar sem serviço.")]),
+
+        new("quote.additional_pending", "Serviço adicional encontrado", GrupoEquipe,
+            "O mecânico incluiu item novo: revisar antes de enviar ao cliente.",
+            [IA], [Recepcao, Comercial], null, JN, 5, 0, false, Info,
+            [Sino("Serviço adicional encontrado", "OS #{{os.numero}}: {{mecanico.nome}} adicionou {{orcamento.itemExtra}}. Revise e envie ao cliente.")]),
+
+        new("quote.additional_authorization", "Autorização de serviço adicional", GrupoCliente,
+            "Pedido de autorização do item extra ao cliente.",
+            [WC], [], null, JC, null, 0, false, Info,
+            [Cliente("{{cliente.primeiroNome}}, durante o serviço no {{veiculo.modelo}} encontramos: {{orcamento.itemExtra}} ({{orcamento.itemExtraValor}}). Autoriza? Veja os detalhes e responda por aqui: {{orcamento.link}}")]),
+
+        new("quote.update_requested", "Cliente pediu orçamento atualizado", GrupoEquipe,
+            "Pedido feito no link público de um orçamento vencido.",
+            [IA], [Recepcao], null, JN, UmaHora, 0, false, Info,
+            [Sino("Cliente pediu orçamento atualizado", "{{cliente.primeiroNome}} ({{veiculo.modelo}}) pediu atualização do orçamento vencido da OS #{{os.numero}}.")]),
+
+        new("service_order.in_progress", "Serviço iniciado", GrupoCliente,
+            "Execução começou.",
+            [WC], [], null, JC, null, 30, false, Info,
+            [Cliente("{{cliente.primeiroNome}}, começamos o serviço no seu {{veiculo.modelo}} (OS {{os.numero}}). Previsão: {{os.previsao}}. Acompanhe: {{os.link}}")]),
+
+        new("service_order.waiting_parts", "Aguardando peças", GrupoCliente,
+            "O serviço parou esperando peça.",
+            [WC, IA], [Estoquista, Recepcao], [Recepcao], JC, UmDia, 0, false, Info,
+            [Cliente("{{cliente.primeiroNome}}, seu {{veiculo.modelo}} está aguardando a chegada de peças. Nova previsão: {{os.previsao}}. Avisamos assim que chegarem."),
+             Sino("OS aguardando peças", "OS #{{os.numero}} aguarda {{peca.nome}}.")]),
+
+        new("service_order.parts_requested", "Pedido de peça", GrupoEquipe,
+            "O mecânico pediu peça; sem estoquista ativo, cai na Recepção.",
+            [IA, WT], [Estoquista], [Recepcao], JT, 5, 0, false, Info,
+            [Sino("Pedido de peça", "{{mecanico.nome}} pediu {{peca.qtd}}× {{peca.nome}} para a OS #{{os.numero}}{{#peca.bloqueante}} e não consegue continuar sem ela{{/peca.bloqueante}}.")]),
+
+        new("service_order.parts_received", "Peças chegaram", GrupoEquipe,
+            "Peça separada/entregue: pode retomar o serviço.",
+            [IA, WT], [Recepcao], null, JT, 5, 0, false, Info,
+            [Sino("Peças chegaram", "Peças da OS #{{os.numero}} ({{veiculo.modelo}}) chegaram. Pode retomar.")]),
+
+        new("service_order.eta_changed", "Previsão alterada", GrupoCliente,
+            "Mudou o prazo prometido.",
+            [WC, IA], [Recepcao], null, JC, UmaHora, 30, false, Info,
+            [Cliente("{{cliente.primeiroNome}}, a previsão de entrega do seu {{veiculo.modelo}} mudou para {{os.previsao}}. Desculpe o transtorno; qualquer dúvida estamos aqui."),
+             Sino("Previsão alterada", "OS #{{os.numero}} ({{veiculo.modelo}}): nova previsão {{os.previsao}}. Motivo: {{os.motivo}}.")]),
+
+        new("service_order.ready", "Veículo pronto", GrupoCliente,
+            "Pronto para retirada. Sai sempre: nunca é coalescido.",
+            [WC, IA, WG], [Recepcao], null, JC, null, 0, false, Info,
+            [Cliente("Boa notícia, {{cliente.primeiroNome}}! Seu {{veiculo.modelo}} ({{veiculo.placa}}) está pronto. Total: {{os.total}}. Retirada: {{oficina.horario}}. Detalhes: {{os.link}}"),
+             Sino("Veículo pronto", "OS #{{os.numero}} pronta para entrega."),
+             Grupo("🏁 Pronto: {{veiculo.modelo}} {{veiculo.placaParcial}} — OS #{{os.numero}}")]),
+
+        new("service_order.ready_not_collected", "Pronto e não retirado", GrupoCliente,
+            "24 h no sino; 48 h no WhatsApp e a cada 3 dias (máx. 3).",
+            [IA, WC], [Recepcao], null, JC, TresDias, 0, false, Aviso,
+            [Cliente("Oi {{cliente.primeiroNome}}, seu {{veiculo.modelo}} continua pronto para retirada na {{oficina.nome}} desde {{os.prontoEm}}. Podemos combinar um horário?"),
+             Sino("Pronto e não retirado", "OS #{{os.numero}} pronta desde {{os.prontoEm}}.")]),
+
+        new("service_order.delivered", "Veículo entregue", GrupoCliente,
+            "Entrega concluída; o Financeiro é avisado quando há saldo em aberto.",
+            [WC, IA, WG], [Financeiro], null, JC, null, 0, false, Info,
+            [Cliente("Obrigado pela confiança, {{cliente.primeiroNome}}! Seu {{veiculo.modelo}} foi entregue. Resumo do serviço, garantias e recibo: {{os.link}}"),
+             Sino("Entrega com saldo em aberto", "OS #{{os.numero}} entregue a {{cliente.nome}} com saldo de {{os.saldo}}."),
+             Grupo("🤝 Entregue: OS #{{os.numero}} {{veiculo.modelo}} — {{os.total}}")]),
+
+        new("service_order.cancelled", "OS cancelada", GrupoCliente,
+            "Cancelamento em qualquer etapa; o cliente só é avisado se já tinha entrada ou orçamento.",
+            [WC, IA, WG], [Recepcao], null, JC, null, 0, false, Info,
+            [Cliente("{{cliente.primeiroNome}}, a OS {{os.numero}} do seu {{veiculo.modelo}} foi cancelada conforme combinado. Quando precisar, estamos à disposição."),
+             Sino("OS cancelada", "OS #{{os.numero}} cancelada: {{os.motivo}}")]),
+
+        new("service_order.promised_at_overdue", "Prazo estourado", GrupoEquipe,
+            "Passou do prazo prometido mais a tolerância.",
+            [IA, WT], [Gerente, Dono, Recepcao], null, JT, null, 0, false, Aviso,
+            [Sino("Prazo estourado", "OS #{{os.numero}} ({{veiculo.placa}}) passou do prazo prometido {{os.prazo}} e está {{os.status}}.")]),
+
+        new("service_order.stale", "OS paradas", GrupoEquipe,
+            "Às 09:00, OS sem movimento há mais que StaleOsHours (agregado).",
+            [IA], [Gerente, Dono], null, JN, UmDia, 0, false, Aviso,
+            [Sino("OS paradas", "{{resumo.qtdParadas}} OS sem movimento há mais de 48 h. Ex.: #{{os.numero}} ({{veiculo.modelo}}) em {{os.status}}.")]),
+
+        new("service_order.reopened", "OS reaberta", GrupoEquipe,
+            "Alguém reabriu uma OS entregue ou cancelada.",
+            [IA], [Gerente, Dono, Recepcao], null, JN, 5, 0, false, Aviso,
+            [Sino("OS reaberta", "{{usuario.nome}} reabriu a OS #{{os.numero}}: {{os.motivo}}")]),
+
+        new("service_order.manual_message", "Mensagem avulsa ao cliente", GrupoCliente,
+            "Texto escrito na hora por uma pessoa (sem modelo): respeita a janela e o opt-out, mas não o dedupe.",
+            [WC], [], null, JC, 0, 0, false, Info, []),
+
+        new("appointment.created", "Agendamento criado", GrupoCliente,
+            "Horário marcado.",
+            [WC, IA], [Recepcao], null, JC, null, 0, false, Info,
+            [Cliente("{{cliente.primeiroNome}}, seu horário na {{oficina.nome}} está confirmado: {{agendamento.data}} às {{agendamento.hora}} para {{agendamento.servico}} no {{veiculo.modelo}}. Endereço: {{oficina.endereco}}."),
+             Sino("Novo agendamento", "{{agendamento.data}} {{agendamento.hora}} — {{veiculo.modelo}} de {{cliente.primeiroNome}}")]),
+
+        new("appointment.reminder_24h", "Lembrete de agendamento (24 h)", GrupoCliente,
+            "Um dia antes do horário.",
+            [WC], [], null, JC, null, 0, false, Info,
+            [Cliente("Lembrete: amanhã, {{agendamento.data}} às {{agendamento.hora}}, seu {{veiculo.modelo}} tem horário na {{oficina.nome}}. Responda CONFIRMAR ou nos avise se precisar remarcar.")]),
+
+        new("appointment.confirmed", "Agendamento confirmado", GrupoEquipe,
+            "O cliente confirmou (link público ou resposta CONFIRMAR).",
+            [IA], [Recepcao], null, JN, null, 0, false, Info,
+            [Sino("Agendamento confirmado", "{{cliente.primeiroNome}} confirmou {{agendamento.data}} às {{agendamento.hora}}.")]),
+
+        new("appointment.rescheduled_or_cancelled", "Agendamento remarcado ou cancelado", GrupoCliente,
+            "Mudança de horário.",
+            [WC, IA], [Recepcao], null, JC, UmaHora, 0, false, Info,
+            [Cliente("{{cliente.primeiroNome}}, seu horário foi {{agendamento.acao}}: {{agendamento.data}} às {{agendamento.hora}}. Qualquer dúvida, fale com a gente."),
+             Sino("Agendamento alterado", "{{cliente.primeiroNome}} ({{veiculo.modelo}}): {{agendamento.acao}} para {{agendamento.data}} às {{agendamento.hora}}.")]),
+
+        new("appointment.no_show", "Não compareceu", GrupoEquipe,
+            "O cliente não veio no horário.",
+            [IA], [Recepcao], null, JN, null, 0, false, Aviso,
+            [Sino("Não compareceu", "{{cliente.primeiroNome}} não veio às {{agendamento.hora}} ({{veiculo.modelo}}). Reagendar?")]),
+
+        new("team.daily_agenda", "Agenda do dia", GrupoEquipe,
+            "Às 07:30, agendamentos do dia e carros no pátio.",
+            [IA, WG], [Recepcao, Mecanico, Auxiliar], null, JN, UmDia, 0, false, Info,
+            [Sino("Agenda de hoje", "{{agendamento.data}}: {{resumo.agendaLista}}. No pátio: {{resumo.patio}}.")]),
+
+        new("payment.received", "Pagamento recebido", GrupoCliente,
+            "Pagamento registrado. Sai sempre: nunca é coalescido.",
+            [WC, IA], [Financeiro], null, JC, 0, 0, false, Info,
+            [Cliente("Recebemos {{pagamento.valor}} via {{pagamento.forma}} da OS {{os.numero}}. Obrigado, {{cliente.primeiroNome}}! Recibo: {{os.link}}"),
+             Sino("Pagamento recebido", "OS #{{os.numero}}: {{pagamento.valor}} ({{pagamento.forma}})")]),
+
+        new("payment.pending", "Pagamento combinado para depois", GrupoCliente,
+            "Entrega com \"Pagar depois\".",
+            [WC, IA], [Financeiro], null, JC, UmDia, 0, false, Info,
+            [Cliente("{{cliente.primeiroNome}}, o pagamento da OS {{os.numero}} ({{pagamento.valor}}) ficou combinado para {{parcela.vencimento}}. PIX: {{pagamento.pix}}. Obrigado!"),
+             Sino("Pagamento combinado para depois", "OS #{{os.numero}}: {{pagamento.valor}} de {{cliente.nome}} para {{parcela.vencimento}} (autorizado por {{usuario.nome}}).")]),
+
+        new("receivable.overdue", "Parcela vencida", GrupoCliente,
+            "3 e 10 dias após o vencimento (máx. 2 avisos).",
+            [IA, WC], [Financeiro, Dono], null, JC, TresDias, 0, false, Aviso,
+            [Cliente("{{cliente.primeiroNome}}, identificamos um valor em aberto de {{parcela.valor}} da OS {{os.numero}}, vencido em {{parcela.vencimento}}. Podemos ajudar a regularizar? PIX: {{pagamento.pix}}. Se já pagou, desconsidere."),
+             Sino("Parcela vencida", "{{cliente.nome}} — {{parcela.valor}} vencida em {{parcela.vencimento}}.")]),
+
+        new("stock.below_minimum", "Estoque mínimo", GrupoEquipe,
+            "Saldo de uma peça abaixo do mínimo.",
+            [IA, WG], [Estoquista, Gerente], null, JN, UmDia, 0, false, Aviso,
+            [Sino("Estoque mínimo", "{{peca.nome}} com {{peca.saldo}} un. (mínimo {{peca.minimo}}).")]),
+
+        new("maintenance.due", "Manutenção preventiva por vencer", GrupoCliente,
+            "Plano preventivo DueSoon/Overdue. Marketing: exige opt-in e conta no teto semanal.",
+            [WC, IA], [Recepcao], null, JC, TrintaDias, 0, true, Info,
+            [Cliente("Oi {{cliente.primeiroNome}}! Pelo nosso registro, o {{veiculo.modelo}} ({{veiculo.placa}}) está perto da {{manutencao.item}} ({{manutencao.previsao}}). Quer agendar? Responda aqui ou veja horários: {{link.agenda}} Para não receber lembretes: {{link.optout}}"),
+             Sino("Lembretes de manutenção do dia", "{{resumo.qtdLembretes}} lembretes enviados hoje.")]),
+
+        new("warranty.expiring", "Garantia vencendo", GrupoCliente,
+            "Garantia vence em até 15 dias. Marketing.",
+            [WC, IA], [Comercial], null, JC, null, 0, true, Info,
+            [Cliente("{{cliente.primeiroNome}}, a garantia de {{garantia.descricao}} do seu {{veiculo.modelo}} vence em {{garantia.fim}}. Quer uma checagem antes? Para não receber lembretes: {{link.optout}}"),
+             Sino("Garantia vencendo", "{{garantia.descricao}} do {{veiculo.modelo}} de {{cliente.primeiroNome}} vence em {{garantia.fim}}. Vale oferecer uma checagem.")]),
+
+        new("warranty.claimed", "Retorno em garantia", GrupoEquipe,
+            "OS aberta em garantia de outra OS.",
+            [IA], [Gerente, Dono], null, JN, null, 0, false, Aviso,
+            [Sino("Retorno em garantia", "OS #{{os.numero}} aberta em garantia da OS #{{resumo.osOriginal}} ({{veiculo.modelo}}).")]),
+
+        new("radar.queue_ready", "Radar pronto", GrupoEquipe,
+            "O lote do dia foi gerado.",
+            [IA], [Gerente, Dono, Comercial], null, JN, UmDia, 0, false, Info,
+            [Sino("Radar pronto", "O Radar preparou {{resumo.qtdSugestoes}} sugestões para hoje.")]),
+
+        new("radar.matched", "Sugestão do Radar enviada", GrupoCliente,
+            "Match do Radar: só o cliente recebe (a equipe é avisada por service_order.contact_opened). Marketing.",
+            [WC], [], null, JC, null, 0, true, Info,
+            [Cliente("{{radar.sugestao}} Para não receber sugestões: {{link.optout}}")]),
+
+        new("radar.no_reply", "Sem resposta do Radar", GrupoEquipe,
+            "Passou RadarContactNoReplyHours sem resposta do cliente.",
+            [IA], [], null, JN, null, 0, false, Info,
+            [Sino("Sem resposta do Radar", "{{cliente.primeiroNome}} ({{veiculo.modelo}}) não respondeu à sugestão da OS #{{os.numero}} há 72 h. Ligar?")]),
+
+        new("radar.rule_review", "Regra do Radar para revisar", GrupoEquipe,
+            "3º \"não se aplica\" seguido no mesmo sinal.",
+            [IA], [Gerente, Dono], null, JN, TrintaDias, 0, false, Aviso,
+            [Sino("Regra do Radar para revisar", "O sinal {{radar.sinal}} foi marcado como não se aplica 3 vezes seguidas. Revise o intervalo em Configurações › Manutenção.")]),
+
+        new("inbound.customer_replied", "Cliente respondeu", GrupoEquipe,
+            "O webhook casou a resposta do WhatsApp com uma OS.",
+            [IA], [Recepcao], null, JN, UmaHora, 0, false, Info,
+            [Sino("Cliente respondeu", "{{cliente.primeiroNome}} respondeu no WhatsApp sobre a OS #{{os.numero}}.")]),
+
+        new("post_delivery.follow_up", "Acompanhamento pós-entrega", GrupoCliente,
+            "FollowUpDelayDays após a entrega: \"tudo certo?\".",
+            [WC], [], null, JC, null, 0, false, Info,
+            [Cliente("{{cliente.primeiroNome}}, tudo certo com o {{veiculo.modelo}} depois do serviço? Qualquer coisa é só responder aqui.")]),
+
+        new("survey.sent", "Pesquisa de satisfação enviada", GrupoCliente,
+            "SurveyDelayHours após a entrega.",
+            [WC], [], null, JC, null, 0, false, Info,
+            [Cliente("{{cliente.primeiroNome}}, de 0 a 10, quanto você recomendaria a {{oficina.nome}}? Leva 10 segundos: {{pesquisa.link}}")]),
+
+        new("survey.answered", "Avaliação recebida", GrupoEquipe,
+            "O cliente respondeu a pesquisa.",
+            [IA], [Gerente, Dono], null, JN, null, 0, false, Info,
+            [Sino("Avaliação recebida", "Nota {{pesquisa.nota}} de {{cliente.primeiroNome}} ({{veiculo.modelo}}): {{pesquisa.comentario}}")]),
+
+        new("survey.low_score", "Avaliação baixa", GrupoEquipe,
+            "Nota ≤ 6: retornar no mesmo dia.",
+            [IA, WT], [Gerente, Dono], null, JT, null, 0, false, Critico,
+            [Sino("Avaliação baixa", "Nota {{pesquisa.nota}} de {{cliente.nome}} na OS #{{os.numero}}: \"{{pesquisa.comentario}}\". Retornar hoje.")]),
+
+        new("customer.birthday", "Aniversário do cliente", GrupoCliente,
+            "Às 10:00 do aniversário. Marketing e DESLIGADO por padrão.",
+            [WC], [], null, JC, UmAno, 0, true, Info,
+            [Cliente("Feliz aniversário, {{cliente.primeiroNome}}! A equipe da {{oficina.nome}} deseja um ótimo dia. 🎉 Para não receber mensagens: {{link.optout}}")],
+            LigadoPorPadrao: false),
+
+        new("customer.opted_out", "Cliente pediu para não receber mensagens", GrupoEquipe,
+            "Opt-out pelo link público ou pela palavra SAIR no WhatsApp.",
+            [IA], [Recepcao], null, JN, UmaHora, 0, false, Info,
+            [Sino("Cliente pediu para não receber mensagens", "{{cliente.nome}} desativou {{resumo.tipoOptOut}}.")]),
+
+        new("team.invited", "Convite para a equipe", GrupoEquipe,
+            "Link de convite para criar a senha (7 dias).",
+            [EM, WT], [], null, JN, 0, 0, false, Info,
+            [Grupo("{{usuario.nome}}, você foi convidado para a equipe da {{oficina.nome}} no Maré Auto como {{papel}}. Crie sua senha: {{convite.link}} (válido por 7 dias)."),
+             Email("Convite para a equipe da {{oficina.nome}}",
+                "{{usuario.nome}}, você foi convidado para a equipe da {{oficina.nome}} no Maré Auto como {{papel}}. Crie sua senha: {{convite.link}} (válido por 7 dias).")]),
+
+        new("team.password_reset", "Recuperação de senha", GrupoEquipe,
+            "Link de redefinição de senha (1 hora).",
+            [EM, WT], [], null, JN, 0, 0, false, Info,
+            [Grupo("Para redefinir sua senha no Maré Auto use este link (válido por 1 hora): {{senha.link}}. Se não foi você, ignore."),
+             Email("Redefinir sua senha no Maré Auto",
+                "Para redefinir sua senha no Maré Auto use este link (válido por 1 hora): {{senha.link}}. Se não foi você, ignore.")]),
+
+        new("integration.session_down", "WhatsApp desconectado", GrupoIntegracoes,
+            "Sessão da uazapi fora do ar há mais de 30 min.",
+            [IA, EM], [Dono, Gerente], null, JN, 360, 0, false, Critico,
+            [Sino("WhatsApp desconectado", "A sessão do WhatsApp está em '{{integracao.erro}}' há mais de 30 min. {{fila.pendentes}} mensagens aguardando. Reconecte pelo QR Code em Integrações."),
+             Email("WhatsApp desconectado na {{oficina.nome}}", "A sessão do WhatsApp está em '{{integracao.erro}}' há mais de 30 min. {{fila.pendentes}} mensagens aguardando. Reconecte pelo QR Code em Integrações.")]),
+
+        new("integration.ai_unavailable", "IA indisponível", GrupoIntegracoes,
+            "KyLLM sem crédito ou com chave inválida; o sistema segue por regras.",
+            [IA, EM], [Dono, Gerente], null, JN, 360, 0, false, Critico,
+            [Sino("IA indisponível", "{{integracao.nome}}: {{integracao.erro}}. O sistema segue funcionando sem IA (Radar por regras). Verifique créditos ou chave em Integrações."),
+             Email("IA indisponível na {{oficina.nome}}", "{{integracao.nome}}: {{integracao.erro}}. O sistema segue funcionando sem IA (Radar por regras). Verifique créditos ou chave em Integrações.")]),
+
+        new("integration.send_failed", "Mensagens não enviadas", GrupoIntegracoes,
+            "Linhas da fila que falharam após 3 tentativas (agregado em 30 min).",
+            [IA], [Recepcao, Gerente], null, JN, 30, 0, false, Aviso,
+            [Sino("Mensagens não enviadas", "{{fila.falhas}} mensagem(ns) falharam após 3 tentativas. Ex.: {{cliente.primeiroNome}}: {{integracao.erro}}. Veja em Mensagens › Fila.")]),
+
+        new("summary.daily_owner", "Resumo do dia", GrupoResumos,
+            "No DailySummaryHour, para dono e gerente.",
+            [WT, WG, IA], [Dono, Gerente], null, JN, UmDia, 0, false, Info,
+            [Grupo("📊 {{oficina.nome}} — {{resumo.data}}\nRecebido: {{resumo.recebido}} (a receber {{resumo.aReceber}})\nOS: {{resumo.abertas}} abertas · {{resumo.entregues}} entregues\nOrçamentos: {{resumo.orcEnviados}} enviados · {{resumo.orcAprovados}} aprovados ({{resumo.taxa}})\nPátio: {{resumo.patio}} carros ({{resumo.patioParado}} há +3 dias)\nAmanhã: {{resumo.agendaAmanha}} agendamentos\nRadar: {{resumo.matches}} matches · Avaliações: {{resumo.avaliacoes}}"),
+             Sino("Resumo do dia", "Recebido {{resumo.recebido}} · {{resumo.entregues}} entregues · {{resumo.abertas}} OS abertas · pátio {{resumo.patio}}.")]),
+
+        new("summary.weekly", "Resumo da semana", GrupoResumos,
+            "Segunda, 08:00, para dono, gerente e comercial.",
+            [WT, WG, IA], [Dono, Gerente, Comercial], null, JN, UmaSemana, 0, false, Info,
+            [Grupo("📈 Semana {{resumo.periodo}} — {{oficina.nome}}\nFaturamento {{resumo.faturamento}} ({{resumo.variacao}} vs anterior) · Ticket {{resumo.ticket}}\nOS por mecânico: {{resumo.porMecanico}}\nTop serviços: {{resumo.topServicos}}\nOrçamentos a recuperar: {{resumo.recusados}} · Clientes sem retorno 6m+: {{resumo.inativos}}\nRadar: {{resumo.radarConversao}} de conversão"),
+             Sino("Resumo da semana", "Faturamento {{resumo.faturamento}} ({{resumo.variacao}}) · ticket {{resumo.ticket}}.")]),
+    ];
+
+    private static readonly Dictionary<string, EventoPadrao> PorChave =
+        Eventos.ToDictionary(e => e.Key, StringComparer.Ordinal);
+
+    public static EventoPadrao? Buscar(string? eventKey) =>
+        eventKey is not null && PorChave.TryGetValue(eventKey, out var e) ? e : null;
+
+    public static bool Existe(string? eventKey) => eventKey is not null && PorChave.ContainsKey(eventKey);
+
+    public static IReadOnlyList<string> Chaves => Eventos.Select(e => e.Key).ToList();
+
+    /// <summary>Monta a entidade da regra a partir do padrão (usado pelo seed e pelo "Restaurar padrão").</summary>
+    public static NotificationRule NovaRegra(Guid tenantId, EventoPadrao e)
+    {
+        var regra = new NotificationRule
+        {
+            TenantId = tenantId,
+            EventKey = e.Key,
+            Enabled = e.LigadoPorPadrao,
+            WindowKind = e.Janela,
+            GroupJid = null,
+            DedupeWindowMinutes = e.DedupeMinutos,
+            CoalesceMinutes = e.CoalesceMinutos,
+            IsMarketing = e.Marketing,
+            Severity = e.Severidade,
+            IsSystemDefault = true,
+        };
+        regra.DefinirCanais(e.Canais);
+        regra.DefinirPapeis(e.Papeis);
+        regra.DefinirPapeisFallback(e.PapeisFallback);
+        return regra;
+    }
+
+    public static MessageTemplate NovoTemplate(Guid tenantId, string eventKey, TemplatePadrao t) => new()
+    {
+        TenantId = tenantId,
+        EventKey = eventKey,
+        Channel = t.Canal,
+        Audience = t.Audiencia,
+        Subject = t.Assunto,
+        Body = t.Corpo,
+        IsSystemDefault = true,
+    };
+
+    /// <summary>Quantos templates o catálogo tem (conferido por teste).</summary>
+    public static int TotalDeTemplates => Eventos.Sum(e => e.Templates.Length);
+}

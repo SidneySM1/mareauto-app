@@ -1,5 +1,13 @@
 using MareAuto.API.Endpoints;
+using MareAuto.API.Endpoints.Auditoria;
 using MareAuto.API.Endpoints.Auth;
+using MareAuto.API.Endpoints.Catalogo;
+using MareAuto.API.Endpoints.Clientes;
+using MareAuto.API.Endpoints.Equipe;
+using MareAuto.API.Endpoints.Integracoes;
+using MareAuto.API.Endpoints.Manutencao;
+using MareAuto.API.Endpoints.Mensagens;
+using MareAuto.API.Endpoints.Vehicles;
 using MareAuto.API.Hospedagem;
 using MareAuto.Domain.Abstractions;
 using MareAuto.Infrastructure.Data;
@@ -38,7 +46,24 @@ try
     builder.Services.TryAddScoped<INotificationDispatcher, NoopNotificationDispatcher>(); // o módulo `mensagens` substitui
     builder.Services.AddHostedService<SchedulerWorker>();
 
-    // ── Módulos da Fase 1 (integrador): builder.Services.AddEquipe(); AddClientes(); … ──
+    // ── Módulos da Fase 1 ────────────────────────────────────────────────────
+    //
+    // A ORDEM AQUI É A ORDEM DOS HOOKS DE SEED, e só por isso ela importa: cada
+    // Add<Modulo>() empilha o que semear no provisionamento de uma oficina e no
+    // tenant de demonstração. Então `veiculos` vem depois de `clientes` (carro
+    // precisa de dono) e `manutencao` depois dos dois (o plano preventivo é
+    // recalculado a partir dos veículos e do histórico).
+    //
+    // Fora do seed, os módulos não dependem da ordem: as rotas entram pela
+    // varredura de IEndpointModule e quem precisa de outro resolve por interface.
+    builder.Services.AddIntegracoes(builder.Configuration);
+    builder.Services.AddMensagens();   // substitui o NoopNotificationDispatcher acima
+    builder.Services.AddEquipe();
+    builder.Services.AddClientes();
+    builder.Services.AddVeiculos();
+    builder.Services.AddCatalogo();
+    builder.Services.AddManutencao();
+    builder.Services.AddAuditoria();
 
     // ── Hospedagem ──
     builder.ConfigurarAutenticacao();

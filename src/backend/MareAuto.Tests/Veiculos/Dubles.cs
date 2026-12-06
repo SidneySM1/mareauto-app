@@ -1,0 +1,92 @@
+using System.Net;
+using System.Text;
+using MareAuto.Domain.Abstractions;
+
+namespace MareAuto.Tests.Veiculos;
+
+/// <summary>
+/// Dublês dos testes do módulo <c>veiculos</c>: rede e disco em memória, para medir a CADEIA de
+/// provedores e o cache sem depender de internet nem de arquivo de verdade.
+/// </summary>
+internal sealed class HandlerFalso : HttpMessageHandler
+{
+    private readonly Func<HttpRequestMessage, HttpResponseMessage> _responder;
+
+    public List<string> Chamadas { get; } = [];
+
+    public HandlerFalso(Func<HttpRequestMessage, HttpResponseMessage> responder) => _responder = responder;
+
+    /// <summary>Responde JSON em 200 para as URLs do mapa e 404 para o resto.</summary>
+    public static HandlerFalso Mapa(Dictionary<string, (HttpStatusCode Status, string ContentType, byte[] Corpo)> mapa) =>
+        new(req =>
+        {
+            var url = req.RequestUri!.ToString();
+            var chave = mapa.Keys.FirstOrDefault(k => url.Contains(k, StringComparison.OrdinalIgnoreCase));
+            if (chave is null) return new HttpResponseMessage(HttpStatusCode.NotFound);
+
+            var (status, tipo, corpo) = mapa[chave];
+            var resposta = new HttpResponseMessage(status) { Content = new ByteArrayContent(corpo) };
+            resposta.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(tipo);
+            return resposta;
+        });
+
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        Chamadas.Add(request.RequestUri!.ToString());
+        return Task.FromResult(_responder(request));
+    }
+
+    public static byte[] Texto(string valor) => Encoding.UTF8.GetBytes(valor);
+}
+
+/// <summary>Fábrica que devolve sempre o mesmo <see cref="HandlerFalso"/>, para qualquer nome de cliente.</summary>
+internal sealed class FabricaFalsa : IHttpClientFactory
+{
+    private readonly HandlerFalso _handler;
+
+    public FabricaFalsa(HandlerFalso handler) => _handler = handler;
+
+    public HandlerFalso Handler => _handler;
+
+    public HttpClient CreateClient(string name) => new(_handler, disposeHandler: false)
+    {
+        BaseAddress = null,
+        Timeout = TimeSpan.FromSeconds(5),
+    };
+}
+
+/// <summary>
+/// <see cref="IFileStorage"/> em memória. Guarda chave → (bytes, contentType) para o teste conferir
+/// que o cache em disco foi de fato gravado (exigência de INTEGRACOES §5: sem hotlink de CDN).
+/// </summary>
+internal sealed class ArmazenamentoFalso : IFileStorage
+{
+    public Dictionary<string, (byte[] Bytes, string ContentType)> Arquivos { get; } = new(StringComparer.Ordinal);
+
+    public string Provider => "Memoria";
+
+    public async Task<StoredFile> SaveAsync(string key, string contentType, Stream content, CancellationToken ct)
+    {
+        using var memoria = new MemoryStream();
+        await content.CopyToAsync(memoria, ct);
+        Arquivos[key] = (memoria.ToArray(), contentType);
+        return new StoredFile(key, GetUrl(key), contentType, memoria.Length);
+    }
+
+    public Task<FileContent?> OpenAsync(string key, CancellationToken ct) =>
+        Task.FromResult(Arquivos.TryGetValue(key, out var a)
+            ? new FileContent(new MemoryStream(a.Bytes), a.ContentType, a.Bytes.Length, Path.GetFileName(key))
+            : (FileContent?)null);
+
+    public Task<bool> ExistsAsync(string key, CancellationToken ct) => Task.FromResult(Arquivos.ContainsKey(key));
+
+    public Task DeleteAsync(string key, CancellationToken ct)
+    {
+        Arquivos.Remove(key);
+        return Task.CompletedTask;
+    }
+
+    public string GetUrl(string key, TimeSpan? ttl = null) => $"/api/arquivos/{key}";
+
+    public bool ValidateAccessToken(string key, string? token) => true;
+}

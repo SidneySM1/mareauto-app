@@ -6,6 +6,7 @@ import { Plus, SearchLg, XClose } from "@untitledui/icons";
 import { Dialog as AriaDialog, Modal as AriaModal, ModalOverlay as AriaModalOverlay } from "react-aria-components";
 import { NavItemBase } from "@/components/application/app-navigation/base-components/nav-item";
 import { Button } from "@/components/base/buttons/button";
+import { NotificationBell } from "@/components/features/mensagens/notification-bell";
 import { AccountCard } from "@/components/features/navigation/account-card";
 import { NOVA_ENTRADA_HREF, type NavBadgeKey, type NavItem, groupNavItems, isNavItemActive } from "@/components/features/navigation/nav-items";
 import type { MeUsuario, TenantResumo } from "@/lib/api/types";
@@ -51,8 +52,11 @@ export function SidebarContent({
 
     return (
         <>
-            <div className="px-1">
+            {/* O sino fica ao lado da logo: além de abrir as notificações, é ele que mantém o contador
+                de não lidas publicado em `navBadges`, de onde o item "Notificações" tira o selo. */}
+            <div className="flex items-center justify-between gap-2 px-1">
                 <BrandLogo />
+                <NotificationBell variant="compact" />
             </div>
 
             <button

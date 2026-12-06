@@ -45,6 +45,17 @@ public static class LimiteDeRequisicoes
 
             opt.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(ctx => Janela(ChaveUsuarioOuIp(ctx), api));
 
+            // A POLÍTICA `api` EXISTE MESMO HAVENDO O LIMITADOR GLOBAL ACIMA, e não é redundância
+            // inútil: a constante `Api` é pública, então todo módulo escreve
+            // `.RequireRateLimiting(LimiteDeRequisicoes.Api)` no seu grupo — e um nome exposto sem
+            // política registrada derruba a rota com 500 em tempo de execução, não no build.
+            // Aconteceu na integração dos módulos (06/12/2026): auditoria e integrações respondiam
+            // 500 "requires a rate limiting policy with name api".
+            //
+            // O teto não aperta: mesma chave de partição e mesmo número do global, então os dois
+            // baldes esvaziam juntos e o limite efetivo continua sendo `api` por minuto.
+            opt.AddPolicy(Api, ctx => Janela("api:" + ChaveUsuarioOuIp(ctx), api));
+
             opt.AddPolicy(Auth, ctx => Janela("auth:" + Usuario.Ip(ctx), auth));
             opt.AddPolicy(Public, ctx => Janela("pub:" + Usuario.Ip(ctx), pub));
             opt.AddPolicy(Upload, ctx => Janela("up:" + ChaveUsuarioOuIp(ctx), upload));

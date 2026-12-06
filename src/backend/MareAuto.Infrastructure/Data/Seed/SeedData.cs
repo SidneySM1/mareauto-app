@@ -254,6 +254,22 @@ public static partial class SeedData
         }
         await db.SaveChangesAsync(ct);
 
+        // OS PADRÕES POR OFICINA RODAM AQUI TAMBÉM, e não só no provisionamento.
+        //
+        // `ProvisionarTenantAsync` executa os hooks `PorTenant` uma vez, quando a oficina NASCE. Isso
+        // basta para uma oficina nova, e deixa de bastar em dois casos que acontecem de verdade:
+        //
+        //   · a oficina já existia quando o módulo entrou no sistema — foi o que ocorreu na integração
+        //     de 06/12/2026: o tenant de demonstração tinha sido criado antes de catálogo, manutenção e
+        //     mensagens existirem, então abriu sem nenhum serviço, sem os 23 tipos de manutenção e sem
+        //     as 58 regras de notificação, e nada no log denunciava a ausência;
+        //   · um módulo novo ganha padrões depois (um tipo de manutenção a mais, um template novo).
+        //
+        // Os hooks são idempotentes por contrato (cada um só cria o que falta e nunca sobrescreve o que
+        // a oficina editou), então repetir é seguro e é o que mantém os padrões completos.
+        foreach (var hook in PorTenant)
+            await hook(db, tenant.Id, ct);
+
         foreach (var hook in Demo)
             await hook(db, tenant.Id, ct);
 

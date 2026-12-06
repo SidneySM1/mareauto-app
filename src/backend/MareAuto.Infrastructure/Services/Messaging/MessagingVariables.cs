@@ -1,0 +1,150 @@
+namespace MareAuto.Infrastructure.Services.Messaging;
+
+/// <summary>
+/// Catálogo de variáveis de template (NOTIFICACOES §2): o que a tela Modelos oferece como "variáveis
+/// clicáveis", o que a validação do <c>PUT</c> considera conhecido e os dados FICTÍCIOS da prévia
+/// (<c>POST /api/mensagens/previa</c>) — a prévia nunca toca em dado real de cliente.
+/// </summary>
+public static class MessagingVariables
+{
+    public sealed record Variavel(string Nome, string Grupo, string Descricao, object? Exemplo, bool SoEmBloco = false);
+
+    /// <summary>Lista documentada, na ordem de NOTIFICACOES §2.</summary>
+    public static readonly IReadOnlyList<Variavel> Todas =
+    [
+        new("cliente.nome", "Cliente", "Nome completo do cliente", "Sidney Mota"),
+        new("cliente.primeiroNome", "Cliente", "Primeiro nome (use nas saudações)", "Sidney"),
+
+        new("veiculo.modelo", "Veículo", "Família do modelo (nome curto)", "Civic"),
+        new("veiculo.versao", "Veículo", "Versão completa", "Sed. LXL 1.8 Flex"),
+        new("veiculo.marca", "Veículo", "Marca", "Honda"),
+        new("veiculo.ano", "Veículo", "Ano do modelo", 2008),
+        new("veiculo.placa", "Veículo", "Placa formatada", "ABC-1D23"),
+        new("veiculo.placaParcial", "Veículo", "Placa parcial (grupo da oficina)", "ABC-1*23"),
+        new("veiculo.km", "Veículo", "Quilometragem atual", 146900),
+
+        new("os.numero", "OS", "Número da OS", 1234),
+        new("os.link", "OS", "Link público de acompanhamento", "https://app.mareauto.local/p/os/exemplo"),
+        new("os.status", "OS", "Status em pt-BR", "Em execução"),
+        new("os.total", "OS", "Total da OS", 1289.90m),
+        new("os.previsao", "OS", "Previsão de entrega", "amanhã às 18:00"),
+        new("os.queixa", "OS", "Queixa nas palavras do cliente", "Barulho na roda dianteira"),
+        new("os.motivo", "OS", "Motivo (cancelamento, reabertura, novo prazo)", "peça em falta no fornecedor"),
+        new("os.prontoEm", "OS", "Quando ficou pronto", "02/12/2026"),
+        new("os.prazo", "OS", "Prazo prometido", "05/12/2026 às 18:00"),
+        new("os.saldo", "OS", "Saldo em aberto", 289.90m),
+        new("os.origemRadar", "OS", "A OS nasceu de um match do Radar", true, SoEmBloco: true),
+
+        new("orcamento.total", "Orçamento", "Total do orçamento", 1289.90m),
+        new("orcamento.link", "Orçamento", "Link público de aprovação", "https://app.mareauto.local/p/os/exemplo/orcamento"),
+        new("orcamento.validade", "Orçamento", "Válido até", "13/12/2026"),
+        new("orcamento.itensAprovados", "Orçamento", "Itens aprovados", 2),
+        new("orcamento.itensTotal", "Orçamento", "Itens do orçamento", 4),
+        new("orcamento.itemExtra", "Orçamento", "Item adicional encontrado", "troca do rolamento dianteiro"),
+        new("orcamento.itemExtraValor", "Orçamento", "Valor do item adicional", 420.00m),
+        new("orcamento.motivoRecusa", "Orçamento", "Motivo da recusa em pt-BR", "Achou caro"),
+
+        new("agendamento.data", "Agendamento", "Data", "09/12/2026"),
+        new("agendamento.hora", "Agendamento", "Hora", "14:30"),
+        new("agendamento.servico", "Agendamento", "Serviço marcado", "revisão de 10 mil"),
+        new("agendamento.acao", "Agendamento", "\"remarcado\" ou \"cancelado\"", "remarcado"),
+
+        new("pagamento.valor", "Pagamento", "Valor pago", 600.00m),
+        new("pagamento.forma", "Pagamento", "Forma de pagamento", "PIX"),
+        new("pagamento.pix", "Pagamento", "Chave ou copia-e-cola do PIX", "oficina@mareauto.local"),
+        new("parcela.valor", "Pagamento", "Valor da parcela", 289.90m),
+        new("parcela.vencimento", "Pagamento", "Vencimento", "20/12/2026"),
+
+        new("oficina.nome", "Oficina", "Nome da oficina", "Maré Auto"),
+        new("oficina.telefone", "Oficina", "Telefone da oficina", "(85) 99999-0000"),
+        new("oficina.endereco", "Oficina", "Endereço", "Av. Beira Mar, 1200 — Fortaleza/CE"),
+        new("oficina.horario", "Oficina", "Horário de funcionamento", "seg a sex, 8h às 18h"),
+
+        new("mecanico.nome", "Equipe", "Mecânico responsável", "João"),
+        new("usuario.nome", "Equipe", "Quem fez a ação", "Recepção Demo"),
+        new("papel", "Equipe", "Papel do usuário em pt-BR", "Mecânico"),
+
+        new("peca.nome", "Peças", "Peça", "pastilha de freio dianteira"),
+        new("peca.qtd", "Peças", "Quantidade pedida", 2),
+        new("peca.saldo", "Peças", "Saldo em estoque", 1),
+        new("peca.minimo", "Peças", "Estoque mínimo", 4),
+        new("peca.bloqueante", "Peças", "O serviço não continua sem a peça", true, SoEmBloco: true),
+
+        new("manutencao.item", "Manutenção", "Item preventivo", "troca de óleo e filtro"),
+        new("manutencao.previsao", "Manutenção", "Previsão do vencimento", "em 15 dias ou 800 km"),
+
+        new("garantia.descricao", "Garantia", "O que está em garantia", "pastilhas de freio"),
+        new("garantia.fim", "Garantia", "Fim da garantia", "20/12/2026"),
+
+        new("radar.sugestao", "Radar", "Texto da sugestão (prévia aprovada por uma pessoa)", "Oi Sidney! O Civic está com a revisão de 40 mil vencida. Quer agendar?"),
+        new("radar.sinal", "Radar", "Sinal que gerou a sugestão", "Correia dentada vencida"),
+
+        new("pesquisa.link", "Pesquisa", "Link da pesquisa", "https://app.mareauto.local/p/pesquisa/exemplo"),
+        new("pesquisa.nota", "Pesquisa", "Nota de 0 a 10", 9),
+        new("pesquisa.comentario", "Pesquisa", "Comentário do cliente", "Atendimento rápido e honesto."),
+
+        new("convite.link", "Acesso", "Link do convite de equipe", "https://app.mareauto.local/convite/exemplo"),
+        new("senha.link", "Acesso", "Link de redefinição de senha", "https://app.mareauto.local/redefinir-senha/exemplo"),
+
+        new("integracao.nome", "Integrações", "Integração afetada", "KyLLM"),
+        new("integracao.erro", "Integrações", "Erro em pt-BR", "sem crédito"),
+        new("fila.pendentes", "Integrações", "Mensagens aguardando na fila", 7),
+        new("fila.falhas", "Integrações", "Mensagens que falharam", 2),
+
+        new("link.optout", "Links", "Link para deixar de receber mensagens", "https://app.mareauto.local/p/optout/exemplo"),
+        new("link.agenda", "Links", "Link para escolher horário", "https://app.mareauto.local/p/agenda"),
+
+        new("resumo.data", "Resumos", "Data do resumo", "06/12/2026"),
+        new("resumo.periodo", "Resumos", "Período do resumo semanal", "30/11 a 06/12"),
+        new("resumo.recebido", "Resumos", "Recebido no dia", 4820.00m),
+        new("resumo.aReceber", "Resumos", "A receber", 1290.00m),
+        new("resumo.abertas", "Resumos", "OS abertas", 12),
+        new("resumo.entregues", "Resumos", "OS entregues", 5),
+        new("resumo.orcEnviados", "Resumos", "Orçamentos enviados", 7),
+        new("resumo.orcAprovados", "Resumos", "Orçamentos aprovados", 4),
+        new("resumo.taxa", "Resumos", "Taxa de aprovação", "57%"),
+        new("resumo.patio", "Resumos", "Carros no pátio", 9),
+        new("resumo.patioParado", "Resumos", "Carros parados há mais de 3 dias", 2),
+        new("resumo.agendaAmanha", "Resumos", "Agendamentos de amanhã", 6),
+        new("resumo.agendaLista", "Resumos", "Agenda do dia em uma linha", "08:00 Sidney (Civic) revisão · 10:30 Ana (Onix) freios"),
+        new("resumo.matches", "Resumos", "Matches do Radar", 3),
+        new("resumo.avaliacoes", "Resumos", "Avaliações recebidas", 2),
+        new("resumo.faturamento", "Resumos", "Faturamento da semana", 23400.00m),
+        new("resumo.variacao", "Resumos", "Variação vs semana anterior", "+12%"),
+        new("resumo.ticket", "Resumos", "Ticket médio", 890.00m),
+        new("resumo.porMecanico", "Resumos", "OS por mecânico", "João 7 · Pedro 5"),
+        new("resumo.topServicos", "Resumos", "Serviços mais vendidos", "Troca de óleo, Freios, Alinhamento"),
+        new("resumo.recusados", "Resumos", "Orçamentos recusados a recuperar", 3),
+        new("resumo.inativos", "Resumos", "Clientes sem retorno há 6 meses", 18),
+        new("resumo.radarConversao", "Resumos", "Conversão do Radar", "22%"),
+        new("resumo.qtdParadas", "Resumos", "OS sem movimento", 4),
+        new("resumo.qtdLembretes", "Resumos", "Lembretes enviados hoje", 6),
+        new("resumo.qtdSugestoes", "Resumos", "Sugestões preparadas pelo Radar", 14),
+        new("resumo.osOriginal", "Resumos", "Número da OS original (garantia)", 1180),
+        new("resumo.tipoOptOut", "Resumos", "O que o cliente desativou", "mensagens de marketing"),
+    ];
+
+    private static readonly HashSet<string> Conhecidas =
+        Todas.Select(v => v.Nome).ToHashSet(StringComparer.Ordinal);
+
+    /// <summary>A variável existe no catálogo? Usado para o aviso "Variável desconhecida".</summary>
+    public static bool Conhece(string nome) => Conhecidas.Contains(nome);
+
+    /// <summary>Dados fictícios para a prévia (MSG-03): nenhum dado real de cliente.</summary>
+    public static IReadOnlyDictionary<string, object?> Exemplo()
+    {
+        var d = new Dictionary<string, object?>(StringComparer.Ordinal);
+        foreach (var v in Todas) d[v.Nome] = v.Exemplo;
+        return d;
+    }
+
+    /// <summary>
+    /// Avisos de variáveis desconhecidas num corpo, sem renderizar nada — é o que o
+    /// <c>PUT /api/mensagens/eventos/{eventKey}/templates/{canal}/{audiencia}</c> devolve.
+    /// </summary>
+    public static IReadOnlyList<string> Avisos(string? corpo) =>
+        TemplateRenderer.Citadas(corpo)
+            .Where(nome => !Conhece(nome))
+            .Select(nome => $"Variável desconhecida: {{{{{nome}}}}}")
+            .ToList();
+}

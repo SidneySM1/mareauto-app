@@ -1,6 +1,7 @@
 // Header do celular (TELAS §1.2): 56 px com [menu ☰] [logo] [lupa] [+ → /os/nova], alvos de 44 px.
 import { Menu01, Plus, SearchLg } from "@untitledui/icons";
 import { Link } from "react-router";
+import { NotificationBell } from "@/components/features/mensagens/notification-bell";
 import { BrandLogo } from "@/components/features/navigation/app-sidebar";
 import { NOVA_ENTRADA_HREF } from "@/components/features/navigation/nav-items";
 import { cx } from "@/utils/cx";
@@ -25,6 +26,7 @@ export function MobileHeader({ onOpenMenu, onOpenSearch, canCreate, className }:
             <Link to="/" aria-label="Início" className="flex min-w-0 flex-1 items-center">
                 <BrandLogo />
             </Link>
+            <NotificationBell />
             <button type="button" aria-label="Buscar" onClick={onOpenSearch} className={ICON_BUTTON}>
                 <SearchLg className="size-6" />
             </button>
