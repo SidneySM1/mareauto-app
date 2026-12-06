@@ -23,10 +23,10 @@ Documentação do produto e do plano em [`docs/`](docs/):
 # 1. Banco
 docker compose -f docker/docker-compose.local.yml up -d db
 
-# 2. API (http://localhost:5187, OpenAPI em /scalar em dev)
+# 2. API (http://localhost:5135 pelo launchSettings; OpenAPI em /scalar em dev)
 cd src/backend && dotnet run --project MareAuto.Host
 
-# 3. Front (http://localhost:5173, proxy /api → 5187)
+# 3. Front (http://localhost:5173, proxy /api → 5135)
 cd src/frontend && npm install && npm run dev
 ```
 
@@ -36,7 +36,7 @@ Login de demonstração (quando `Seed:Demo=true`): `demo@mareauto.local` / `Demo
 
 ```bash
 docker compose -f docker/docker-compose.local.yml up -d --build
-# Front em http://localhost:8087 · API em http://localhost:5187
+# Front em http://localhost:8087 · API em http://localhost:5187 (porta publicada pelo compose)
 ```
 
 ## Verificar

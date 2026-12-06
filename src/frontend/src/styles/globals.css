@@ -1,0 +1,231 @@
+@import "tailwindcss";
+@import "./theme.css";
+@import "./typography.css";
+
+@plugin "@tailwindcss/typography";
+@plugin "tailwindcss-react-aria-components";
+@plugin "tailwindcss-animate";
+
+@custom-variant dark (&:where(.dark-mode, .dark-mode *));
+@custom-variant label (& [data-label]);
+@custom-variant focus-input-within (&:has(input:focus));
+
+@utility scrollbar-hide {
+    /* For Webkit-based browsers (Chrome, Safari and Opera) */
+    &::-webkit-scrollbar {
+        display: none;
+        -webkit-appearance: none;
+    }
+
+    /* For IE, Edge and Firefox */
+    -ms-overflow-style: none; /* IE and Edge */
+    scrollbar-width: none; /* Firefox */
+}
+
+@utility transition-inherit-all {
+    transition-property: inherit;
+    transition-duration: inherit;
+    transition-timing-function: inherit;
+}
+
+html,
+body {
+    font-family: var(--font-body);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    -webkit-font-variant-ligatures: contextual;
+    font-variant-ligatures: contextual;
+    -webkit-font-kerning: normal;
+    font-kerning: normal;
+}
+
+/* ─── Scrollbar suave (alinha com Untitled UI) ───────────────────────────
+   Aplicado em tudo (html, body, divs que rolam). Fino, transparente no
+   trilho, thumb com cor neutra de baixa opacidade que escurece um pouco
+   no hover. Versões Webkit + Firefox. Mantém comportamento de scroll
+   nativo (apenas visual). */
+@media (pointer: fine) {
+    * {
+        scrollbar-width: thin;
+        scrollbar-color: color-mix(in srgb, var(--color-gray-400) 45%, transparent) transparent;
+    }
+    *::-webkit-scrollbar {
+        width: 10px;
+        height: 10px;
+    }
+    *::-webkit-scrollbar-track {
+        background: transparent;
+    }
+    *::-webkit-scrollbar-thumb {
+        background-color: color-mix(in srgb, var(--color-gray-400) 35%, transparent);
+        border-radius: 9999px;
+        border: 2px solid transparent;
+        background-clip: padding-box;
+        transition: background-color 150ms ease;
+    }
+    *::-webkit-scrollbar-thumb:hover {
+        background-color: color-mix(in srgb, var(--color-gray-500) 60%, transparent);
+    }
+    *::-webkit-scrollbar-corner {
+        background: transparent;
+    }
+}
+
+/* Barras ainda mais finas (kanban de OS). No Chrome e no Safari o `scrollbar-width: thin` de cima manda mais
+   que o ::-webkit-scrollbar, então aqui ele volta para auto e a largura vem do pseudo-elemento. O Firefox não conhece
+   o pseudo-elemento e continua no thin, que é o mínimo dele. */
+@media (pointer: fine) {
+    @supports selector(::-webkit-scrollbar) {
+        .scrollbar-slim {
+            scrollbar-width: auto;
+            scrollbar-color: auto; /* com cor definida o Chrome também ignora o ::-webkit-scrollbar */
+        }
+    }
+    .scrollbar-slim::-webkit-scrollbar {
+        width: 6px;
+        height: 6px;
+    }
+    .scrollbar-slim::-webkit-scrollbar-thumb {
+        border-width: 1px;
+    }
+    /* Dentro das colunas do kanban: fio de 5px, sem a margem transparente do thumb */
+    @supports selector(::-webkit-scrollbar) {
+        .scrollbar-hair {
+            scrollbar-width: auto;
+            scrollbar-color: auto; /* com cor definida o Chrome também ignora o ::-webkit-scrollbar */
+        }
+    }
+    .scrollbar-hair::-webkit-scrollbar {
+        width: 5px;
+        height: 5px;
+    }
+    .scrollbar-hair::-webkit-scrollbar-thumb {
+        border-width: 0;
+    }
+}
+
+/* Fundo das colunas do kanban: luz na cor da badge (--glow) em volta do cursor (--mx/--my, gravados pela coluna
+   no pointermove). Sem cursor na coluna, o gradiente fica fora da área (-400px). */
+.kanban-glow {
+    background: radial-gradient(
+        240px circle at var(--mx, -400px) var(--my, -400px),
+        color-mix(in srgb, var(--glow) 8%, transparent),
+        transparent
+    );
+}
+
+/* Scroll suave em programmatic scrolls (anchor jumps, scrollIntoView). */
+html {
+    scroll-behavior: smooth;
+}
+
+/* Hide the default expand arrow on Safari.  */
+details summary::-webkit-details-marker {
+    display: none;
+}
+
+/* Hide default arrows from number inputs. */
+/* Chrome, Safari, Edge, Opera */
+input::-webkit-outer-spin-button,
+input::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+/* Firefox */
+input[type="number"] {
+    -moz-appearance: textfield;
+}
+
+/* Hide the default clear button (X) from search inputs. */
+input[type="search"]::-webkit-search-cancel-button {
+    -webkit-appearance: none;
+}
+
+/* Autofill do browser (Chrome/Safari/Edge): mata o fundo amarelo/azul e mantém
+   o visual do sistema. O <input> é bg-transparent (o fundo vem do wrapper
+   .bg-primary); como o autofill ignora background-color, pintamos o próprio
+   input com um box-shadow inset da cor de fundo do sistema. -webkit-text-fill-color
+   corrige a cor do texto. A transition longuíssima adia a troca de cor do
+   autofill (evita o flash amarelo no 1º frame). Vale em light e dark — as vars
+   resolvem por modo. */
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus,
+input:-webkit-autofill:active,
+textarea:-webkit-autofill,
+select:-webkit-autofill {
+    -webkit-box-shadow: 0 0 0 1000px var(--color-bg-primary) inset !important;
+    box-shadow: 0 0 0 1000px var(--color-bg-primary) inset !important;
+    -webkit-text-fill-color: var(--color-text-primary) !important;
+    caret-color: var(--color-text-primary);
+    border-radius: inherit;
+    transition:
+        background-color 600000s 0s,
+        color 600000s 0s;
+}
+
+/* ── Tema do Maré Auto (azul-petróleo / teal) ──────────────────────────────
+   Todos os tokens de marca do theme.css derivam da escala --color-brand-*
+   (bg-brand-solid, text-brand-*, border-brand, featured icons, ring de foco…).
+   Sobrescrevendo a escala neste escopo, tudo que estiver dentro herda a cor
+   da maré — em light e dark — sem tocar em nenhum componente.
+
+   A classe fica no <html> (index.html) porque modais, slideouts e toasts
+   renderizam em portal no document.body, fora da árvore do React. */
+.theme-mare {
+    /* Escala Brand do Maré Auto. A cor-marca é a 600 (#0e7490), a mesma dos arquivos em
+       public/brand. O 25 é um meio-termo entre o branco e o 50, para fundos bem claros. */
+    --color-brand-25: #f5feff;
+    --color-brand-50: #ecfeff;
+    --color-brand-100: #cffafe;
+    --color-brand-200: #a5f3fc;
+    --color-brand-300: #67e8f9;
+    --color-brand-400: #22d3ee;
+    --color-brand-500: #06b6d4;
+    --color-brand-600: #0e7490;
+    --color-brand-700: #155e75;
+    --color-brand-800: #164e63;
+    --color-brand-900: #0f3f52;
+    --color-brand-950: #082f3b;
+
+    /* Fim do degradê do fundo das páginas */
+    --page-gradient-end: var(--color-brand-50);
+}
+
+/* No escuro, o Brand/50 (ciano claro) destoaria: o degradê termina num petróleo escuro discreto. */
+.theme-mare.dark-mode {
+    --page-gradient-end: color-mix(in srgb, var(--color-brand-600) 10%, var(--color-bg-primary));
+}
+
+/* Fundo das telas com menu lateral: cor primária até 75% e Brand/50 no canto inferior esquerdo. */
+@utility bg-page {
+    background-color: var(--color-bg-primary);
+    background-image: linear-gradient(to bottom left, var(--color-bg-primary) 75%, var(--page-gradient-end) 100%);
+}
+
+/* Sidebar do painel: item ativo/hover na cor da marca, no lugar do cinza padrão
+   do NavItemBase. brand-600 translúcido funciona em light e dark. */
+.app-sidebar a[aria-current="page"] {
+    background: color-mix(in srgb, var(--color-brand-600) 10%, transparent) !important;
+}
+.app-sidebar a[aria-current="page"] span,
+.app-sidebar a[aria-current="page"] svg {
+    color: var(--color-brand-600) !important;
+}
+
+/* Iniciais do avatar (sem foto) na cor da marca. */
+.theme-mare .avatar-initials {
+    color: var(--color-brand-600);
+}
+.theme-mare .avatar-initials-bg {
+    background-color: var(--color-brand-50);
+    outline-color: var(--color-brand-200);
+}
+.theme-mare.dark-mode .avatar-initials-bg {
+    background-color: var(--color-bg-tertiary);
+}
+
+/* Área segura do celular (barra inferior e botões fixos no rodapé). */
+@utility pb-safe {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+}

@@ -1,0 +1,312 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using MareAuto.Domain.Abstractions;
+using MareAuto.Domain.Common;
+using MareAuto.Domain.Entities;
+using MareAuto.Domain.Enums;
+using MareAuto.Infrastructure.Services.Common;
+using MareAuto.Infrastructure.Services.Security;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+
+namespace MareAuto.Infrastructure.Data.Seed;
+
+/// <summary>
+/// Orquestração de arranque e provisionamento (CONTEXTO §4.5; PLANO §4.1). Este arquivo é da
+/// fundação; cada módulo entrega <c>SeedData.&lt;Modulo&gt;.cs</c> (partial) e registra seus hooks em
+/// <see cref="PorTenant"/> (roda em TODO provisionamento: catálogo, tipos de manutenção, templates…)
+/// e <see cref="Demo"/> (só no tenant de demonstração: clientes, veículos, OS…) a partir do seu
+/// <c>Add&lt;Modulo&gt;()</c>. Os hooks DEVEM ser idempotentes: rodam a cada arranque com <c>Seed:Demo=true</c>.
+/// </summary>
+public static partial class SeedData
+{
+    /// <summary>Hooks executados dentro de <see cref="ProvisionarTenantAsync"/>, após as linhas da fundação existirem.</summary>
+    public static readonly List<Func<AppDbContext, Guid, CancellationToken, Task>> PorTenant = new();
+
+    /// <summary>Hooks executados em <see cref="SeedDemoAsync"/> para o tenant demo (idempotentes).</summary>
+    public static readonly List<Func<AppDbContext, Guid, CancellationToken, Task>> Demo = new();
+
+    public const string DemoSlug = "demo";
+    public const string DemoNome = "Maré Auto Demo";
+    public const string DemoEmail = "demo@mareauto.local";
+    public const string DemoSenha = "Demo@123";
+    public const string DemoDominio = "mareauto.local";
+
+    /// <summary>
+    /// Arranque: <c>MigrateAsync</c> e, com <c>Seed:Demo=true</c>, o tenant de demonstração.
+    /// Sem nenhuma migration no assembly (Fase 0, antes do integrador gerar a primeira) não há
+    /// tabelas para semear: avisa e sai, em vez de usar <c>EnsureCreated</c> e brigar com a migration depois.
+    /// </summary>
+    public static async Task InitializeAsync(IServiceProvider services, CancellationToken ct = default)
+    {
+        using var scope = services.CreateScope();
+        var sp = scope.ServiceProvider;
+        var db = sp.GetRequiredService<AppDbContext>();
+        var cfg = sp.GetRequiredService<IConfiguration>();
+        var log = sp.GetRequiredService<ILoggerFactory>().CreateLogger("MareAuto.Infrastructure.Seed");
+
+        if (!db.Database.IsRelational())
+            return;
+
+        var migrations = db.Database.GetMigrations().ToList();
+        if (migrations.Count == 0)
+        {
+            log.LogWarning("Nenhuma migration encontrada em MareAuto.Infrastructure. O banco não foi tocado e o seed não rodou. " +
+                           "Gere a migration (dotnet ef migrations add Inicial --project MareAuto.Infrastructure --startup-project MareAuto.Host --output-dir Data/Migrations).");
+            return;
+        }
+
+        await db.Database.MigrateAsync(ct);
+        log.LogInformation("Banco migrado ({Qtd} migrations).", migrations.Count);
+
+        if (cfg.GetValue("Seed:Demo", false))
+        {
+            sp.GetRequiredService<CurrentTenant>().Limpar();
+            await SeedDemoAsync(db, ct);
+            log.LogInformation("Tenant de demonstração '{Slug}' pronto ({Email} / {Senha}).", DemoSlug, DemoEmail, DemoSenha);
+        }
+    }
+
+    // ───────────────────────── Provisionamento ─────────────────────────
+
+    /// <summary>Pedido de nova oficina (API §1, <c>POST /api/admin/tenants</c>). <c>Senha</c> nula = convite ao Owner.</summary>
+    public sealed record NovoTenant(
+        string Nome,
+        string OwnerNome,
+        string OwnerEmail,
+        string? Slug = null,
+        string? NomeFantasia = null,
+        string? Cnpj = null,
+        string? Telefone = null,
+        string? Timezone = null,
+        string? OwnerTelefone = null,
+        string? Senha = null);
+
+    public sealed record TenantProvisionado(Tenant Tenant, AppUser Owner, Branch FilialPadrao, string? ConviteToken, DateTime? ConviteExpiraEm);
+
+    public static readonly TimeSpan ValidadeDoConvite = TimeSpan.FromDays(7);
+
+    /// <summary>
+    /// Cria Tenant + TenantSettings (padrões de DOMINIO §2.2) + filial padrão + sequências OS/PO + Owner
+    /// (ativo com senha, ou com convite pendente) e roda os hooks <see cref="PorTenant"/>. Tudo numa
+    /// transação quando o provedor suportar. Quem chama publica <c>team.invited</c> e grava o ActivityLog.
+    /// </summary>
+    public static async Task<TenantProvisionado> ProvisionarTenantAsync(AppDbContext db, NovoTenant pedido, CancellationToken ct)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(pedido.Nome);
+        ArgumentException.ThrowIfNullOrWhiteSpace(pedido.OwnerNome);
+        ArgumentException.ThrowIfNullOrWhiteSpace(pedido.OwnerEmail);
+
+        var senhas = new PasswordService();
+        var slug = await SlugUnicoAsync(db, pedido.Slug ?? pedido.NomeFantasia ?? pedido.Nome, ct);
+        var email = pedido.OwnerEmail.Trim().ToLowerInvariant();
+
+        var propria = db.Database.CurrentTransaction is null && db.Database.IsRelational();
+        var tx = propria ? await db.Database.BeginTransactionAsync(ct) : null;
+        try
+        {
+            var tenant = new Tenant
+            {
+                Name = pedido.Nome.Trim(),
+                TradeName = string.IsNullOrWhiteSpace(pedido.NomeFantasia) ? null : pedido.NomeFantasia.Trim(),
+                Document = Documentos.NormalizarCnpj(pedido.Cnpj),
+                Phone = Telefone.Normalizar(pedido.Telefone),
+                Timezone = FusoHorario.EhValido(pedido.Timezone) ? pedido.Timezone! : Tenant.FusoPadrao,
+                Slug = slug,
+                IsActive = true,
+                PublicTokenVersion = 1,
+            };
+            db.Tenants.Add(tenant);
+
+            db.TenantSettings.Add(new TenantSettings
+            {
+                TenantId = tenant.Id,
+                DeliveryTermText = TermoDeEntregaPadrao,
+                CheckInTermText = TermoDeCheckInPadrao,
+                ComplaintChipsJson = JsonSerializer.Serialize(ChipsDeQueixaPadrao),
+            });
+
+            var filial = new Branch
+            {
+                TenantId = tenant.Id,
+                Name = tenant.NomeExibicao,
+                Phone = tenant.Phone,
+                IsDefault = true,
+                IsActive = true,
+            };
+            db.Branches.Add(filial);
+
+            db.NumberSequences.Add(new NumberSequence { TenantId = tenant.Id, Key = NumberSequenceKeys.ServiceOrder, NextValue = 1 });
+            db.NumberSequences.Add(new NumberSequence { TenantId = tenant.Id, Key = NumberSequenceKeys.PurchaseOrder, NextValue = 1 });
+
+            var owner = new AppUser
+            {
+                TenantId = tenant.Id,
+                Name = pedido.OwnerNome.Trim(),
+                Email = email,
+                Role = UserRole.Owner,
+                Phone = Telefone.Normalizar(pedido.OwnerTelefone),
+                BranchId = filial.Id,
+                IsActive = true,
+                NotifyByWhatsApp = true,
+                CalendarColor = "#0e7490",
+            };
+
+            string? conviteToken = null;
+            DateTime? conviteExpira = null;
+            if (!string.IsNullOrEmpty(pedido.Senha))
+            {
+                owner.PasswordHash = senhas.Hash(owner, pedido.Senha);
+            }
+            else
+            {
+                var (token, hash) = senhas.NovoToken();
+                conviteToken = token;
+                conviteExpira = DateTime.UtcNow.Add(ValidadeDoConvite);
+                owner.InviteTokenHash = hash;
+                owner.InviteExpiresAt = conviteExpira;
+            }
+            db.AppUsers.Add(owner);
+
+            await db.SaveChangesAsync(ct);
+
+            foreach (var hook in PorTenant)
+                await hook(db, tenant.Id, ct);
+
+            if (tx is not null) await tx.CommitAsync(ct);
+            return new TenantProvisionado(tenant, owner, filial, conviteToken, conviteExpira);
+        }
+        catch
+        {
+            if (tx is not null) await tx.RollbackAsync(CancellationToken.None);
+            throw;
+        }
+        finally
+        {
+            if (tx is not null) await tx.DisposeAsync();
+        }
+    }
+
+    // ───────────────────────── Demo ─────────────────────────
+
+    /// <summary>Usuários demo além do Owner: (prefixo do e-mail, nome, papel) — PLANO §4.1.</summary>
+    public static readonly IReadOnlyList<(string Prefixo, string Nome, UserRole Papel)> UsuariosDemo =
+    [
+        ("gerente", "Gerente Demo", UserRole.Manager),
+        ("recepcao", "Recepção Demo", UserRole.Receptionist),
+        ("comercial", "Comercial Demo", UserRole.Sales),
+        ("mecanico", "Mecânico Demo", UserRole.Mechanic),
+        ("auxiliar", "Auxiliar Demo", UserRole.MechanicAssistant),
+        ("financeiro", "Financeiro Demo", UserRole.Finance),
+        ("estoque", "Estoquista Demo", UserRole.Stock),
+    ];
+
+    /// <summary>
+    /// Cria (se não existir) o tenant "Maré Auto Demo" com Owner <c>demo@mareauto.local / Demo@123</c>
+    /// e um usuário por papel com a mesma senha; depois roda os hooks <see cref="Demo"/> (idempotentes).
+    /// </summary>
+    public static async Task<Guid> SeedDemoAsync(AppDbContext db, CancellationToken ct)
+    {
+        var tenant = await db.Tenants.FirstOrDefaultAsync(t => t.Slug == DemoSlug, ct);
+        if (tenant is null)
+        {
+            var r = await ProvisionarTenantAsync(db, new NovoTenant(
+                Nome: DemoNome,
+                OwnerNome: "Sidney (Demo)",
+                OwnerEmail: DemoEmail,
+                Slug: DemoSlug,
+                NomeFantasia: DemoNome,
+                Telefone: "5585999990000",
+                Timezone: Tenant.FusoPadrao,
+                Senha: DemoSenha), ct);
+            tenant = r.Tenant;
+        }
+
+        var senhas = new PasswordService();
+        var filial = await db.Branches.IgnoreQueryFilters()
+            .Where(b => b.TenantId == tenant.Id && b.IsDefault).Select(b => (Guid?)b.Id).FirstOrDefaultAsync(ct);
+        var existentes = await db.AppUsers.IgnoreQueryFilters()
+            .Where(u => u.TenantId == tenant.Id).Select(u => u.Email).ToListAsync(ct);
+
+        var cores = new[] { "#b54708", "#027a48", "#175cd3", "#6941c6", "#c11574", "#b42318", "#344054" };
+        var i = 0;
+        foreach (var (prefixo, nome, papel) in UsuariosDemo)
+        {
+            var email = $"{prefixo}@{DemoDominio}";
+            var cor = cores[i++ % cores.Length];
+            if (existentes.Contains(email)) continue;
+            var u = new AppUser
+            {
+                TenantId = tenant.Id,
+                Name = nome,
+                Email = email,
+                Role = papel,
+                BranchId = filial,
+                IsActive = true,
+                CalendarColor = cor,
+                Specialties = papel == UserRole.Mechanic ? ["Freios", "Suspensão", "Motor"] : null,
+            };
+            u.PasswordHash = senhas.Hash(u, DemoSenha);
+            db.AppUsers.Add(u);
+        }
+        await db.SaveChangesAsync(ct);
+
+        foreach (var hook in Demo)
+            await hook(db, tenant.Id, ct);
+
+        return tenant.Id;
+    }
+
+    // ───────────────────────── Utilitários ─────────────────────────
+
+    /// <summary>Slug kebab-case sem acento (≤ 40), com sufixo numérico se já existir.</summary>
+    public static async Task<string> SlugUnicoAsync(AppDbContext db, string base_, CancellationToken ct)
+    {
+        var slug = Slugificar(base_);
+        if (slug.Length == 0) slug = "oficina";
+        var candidato = slug;
+        var n = 2;
+        while (await db.Tenants.AnyAsync(t => t.Slug == candidato, ct))
+        {
+            var sufixo = "-" + n++;
+            candidato = slug[..Math.Min(slug.Length, 40 - sufixo.Length)] + sufixo;
+        }
+        return candidato;
+    }
+
+    public static string Slugificar(string texto)
+    {
+        var semAcento = texto.Normalize(NormalizationForm.FormD)
+            .Where(c => CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark);
+        var sb = new StringBuilder();
+        var hifen = false;
+        foreach (var c in semAcento)
+        {
+            if (char.IsAsciiLetterOrDigit(c)) { sb.Append(char.ToLowerInvariant(c)); hifen = false; }
+            else if (!hifen && sb.Length > 0) { sb.Append('-'); hifen = true; }
+        }
+        var s = sb.ToString().TrimEnd('-');
+        return s.Length <= 40 ? s : s[..40].TrimEnd('-');
+    }
+
+    public static readonly string[] ChipsDeQueixaPadrao =
+    [
+        "Barulho", "Freio", "Motor falhando", "Luz no painel", "Vazamento", "Ar-condicionado",
+        "Suspensão", "Embreagem", "Não liga", "Superaquecimento", "Revisão", "Troca de óleo",
+        "Alinhamento/balanceamento", "Elétrica", "Pneus", "Outro",
+    ];
+
+    public const string TermoDeCheckInPadrao =
+        "Autorizo a {{oficina.nome}} a realizar a inspeção e o diagnóstico do veículo {{veiculo.modelo}}, placa {{veiculo.placa}}, " +
+        "inclusive teste em via pública quando necessário ao diagnóstico. Declaro que retirei do veículo objetos de valor e que os itens " +
+        "deixados estão relacionados no check-in. Estou ciente de que o veículo deve ser retirado em até 5 dias após o aviso de pronto, " +
+        "podendo ser cobrada diária de pátio após esse prazo, e de que a oficina não se responsabiliza por itens não relacionados.";
+
+    public const string TermoDeEntregaPadrao =
+        "Declaro ter recebido o veículo {{veiculo.modelo}}, placa {{veiculo.placa}}, com {{veiculo.km}} km, após a execução dos serviços " +
+        "relacionados na ordem de serviço nº {{os.numero}} da {{oficina.nome}}. Conferi o veículo e os itens deixados no check-in. " +
+        "Os serviços e peças têm garantia conforme indicado em cada item, válida mediante uso adequado do veículo e apresentação desta OS.";
+}

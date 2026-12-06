@@ -1,0 +1,6 @@
+<svg width="128" height="128" viewBox="0 0 128 128" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <rect width="128" height="128" rx="28" fill="#0e7490"/>
+  <!-- Onda estilizada da marca Maré Auto -->
+  <path d="M16 78c12-14 24-14 36 0s24 14 36 0 24-14 36 0" stroke="#ffffff" stroke-width="10" stroke-linecap="round" fill="none"/>
+  <path d="M16 56c12-14 24-14 36 0s24 14 36 0 24-14 36 0" stroke="#ffffff" stroke-opacity="0.45" stroke-width="10" stroke-linecap="round" fill="none"/>
+</svg>

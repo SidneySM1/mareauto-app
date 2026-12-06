@@ -1,0 +1,20 @@
+# .NET
+bin/
+obj/
+*.user
+*.suo
+*.swp
+.vs/
+.vscode/
+TestResults/
+*.binlog
+
+# Logs e artefatos locais
+logs/
+*.log
+appsettings.Local.json
+appsettings.*.Local.json
+
+# Design-time / ferramentas
+.idea/
+*.DotSettings.user

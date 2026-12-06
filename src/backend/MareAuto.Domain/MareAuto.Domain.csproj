@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Entidades, enums e eventos do Maré Auto. Sem dependência externa. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>MareAuto.Domain</RootNamespace>
+  </PropertyGroup>
+
+</Project>

@@ -1,0 +1,7 @@
+<Solution>
+  <Project Path="MareAuto.API/MareAuto.API.csproj" />
+  <Project Path="MareAuto.Domain/MareAuto.Domain.csproj" />
+  <Project Path="MareAuto.Host/MareAuto.Host.csproj" />
+  <Project Path="MareAuto.Infrastructure/MareAuto.Infrastructure.csproj" />
+  <Project Path="MareAuto.Tests/MareAuto.Tests.csproj" />
+</Solution>

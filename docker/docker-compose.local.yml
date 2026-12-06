@@ -4,6 +4,7 @@
 #   Tudo:                                           docker compose -f docker/docker-compose.local.yml up -d --build
 #
 # Portas no host: Postgres 5434 · API 5187 · Front 8087 (5432, 5433 e 5186 estão ocupados pelo neohub e pelo indiko).
+# Em `dotnet run` local (fora do Docker) a API usa http://localhost:5135 (launchSettings) e o Vite faz proxy para ela.
 name: mare-auto-local
 
 x-log: &log
