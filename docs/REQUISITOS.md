@@ -38,6 +38,7 @@
 | `configuracoes` | Oficina, módulos, parâmetros, termos, chips de queixa, baias/horários, checklists, intervalos (abas de Configurações) | não | — | — | — |
 | `auditoria` | Tela de auditoria sobre `ActivityLog` (filtros, diff, CSV) | não | — | — | — |
 | `filiais` | Multi-filial | sim (P2) | `MultiBranchEnabled` | desligado | Uma filial implícita (`Branch.IsDefault`) |
+| `niveis` | Níveis de cliente ("Cliente+") e níveis da equipe — classificação automática, benefícios e efeitos | sim (P2) | `TiersEnabled` (+ `CustomerTiersEnabled` e `TeamLevelsEnabled`) | desligado | Nenhum selo, desconto por nível, prioridade ou comissão por nível; tudo segue como hoje. Especificação em `NIVEIS.md` |
 
 ## 2. Requisitos por módulo
 

@@ -15,6 +15,7 @@ Documentação do produto e do plano em [`docs/`](docs/):
 | `docs/NOTIFICACOES.md` | Catálogo de eventos e mensagens (WhatsApp via uazapi + in-app) |
 | `docs/IA.md` | Usos do KyLLM e pipeline do Radar |
 | `docs/INTEGRACOES.md` | uazapi, KyLLM, FIPE, consulta de placa, imagens e logos |
+| `docs/NIVEIS.md` | Níveis de cliente ("Cliente+") e da equipe — previsto para o fim |
 | `docs/CONTEXTO.md` | Convenções técnicas obrigatórias para quem implementa |
 
 ## Rodar localmente
