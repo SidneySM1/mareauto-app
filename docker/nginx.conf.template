@@ -1,0 +1,46 @@
+# SPA do Maré Auto. O front chama /api na mesma origem; o nginx repassa para a API (API_UPSTREAM).
+server {
+    listen 8080;
+    server_name _;
+    root /usr/share/nginx/html;
+
+    server_tokens off;
+    # Fotos do check-in e do checklist vão até 15 MB por envio
+    client_max_body_size 20m;
+
+    gzip_static on;
+    gzip on;
+    gzip_comp_level 5;
+    gzip_min_length 1024;
+    gzip_vary on;
+    gzip_types text/plain text/css application/javascript application/json image/svg+xml;
+
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy strict-origin-when-cross-origin always;
+
+    location /api/ {
+        proxy_pass ${API_UPSTREAM};
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        # A IA (KyLLM) pode levar mais de 60 s para responder
+        proxy_read_timeout 180s;
+    }
+
+    # Arquivos com hash no nome: nunca mudam, cache de 1 ano
+    location /assets/ {
+        add_header Cache-Control "public, max-age=31536000, immutable";
+        add_header X-Content-Type-Options nosniff always;
+        try_files $uri =404;
+    }
+
+    # Rotas do React: sempre o index.html, sem cache, para pegar o deploy novo.
+    location / {
+        try_files $uri /index.html;
+        add_header Cache-Control "no-cache";
+        add_header X-Content-Type-Options nosniff always;
+        add_header Content-Security-Policy "frame-ancestors 'none'" always;
+    }
+}

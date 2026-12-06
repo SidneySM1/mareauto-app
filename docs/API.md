@@ -1,0 +1,567 @@
+# Maré Auto · Contrato REST
+
+> Contrato completo da API (`MareAuto.API`). Um arquivo por módulo em `Endpoints/<Modulo>/<Modulo>Endpoints.cs : IEndpointModule`; grupo `/api/<modulo>` com `RequireAuthorization()`; rotas públicas em `/api/public/...` com `AllowAnonymous` e token opaco. DTOs `record` em `Endpoints/<Modulo>/Dtos.cs`.
+
+## 0. Convenções
+
+- **Autenticação**: `Authorization: Bearer <access>`; claims `sub`, `tenant_id`, `role`, `name`, `email`, `jti` (`MapInboundClaims=false`). Helper `Usuario.TryTenant/UserId/Role`.
+- **Permissão**: cada rota lista a chave de `Permissoes` (REQUISITOS §3). Falta de permissão → `403 {"error":"Você não tem permissão para esta ação.","code":"sem_permissao"}`.
+- **JSON**: `camelCase`; datas ISO-8601 UTC (`2026-12-06T14:03:00Z`); datas sem hora `2026-12-06`; horas `08:00`; dinheiro número decimal (`189.9`); ids Guid; enums como string (valores de `DOMINIO.md` §7); km inteiro.
+- **Paginação**: query `page` (1), `pageSize` (20, máx. 100), `sort` (`campo` ou `-campo`), `q` (busca livre). Resposta `{ "items": [...], "total": 123, "page": 1, "pageSize": 20 }`.
+- **Erros**: sempre `{ "error": "mensagem em português dizendo o que fazer", "code": "snake_case" }`; validação de vários campos acrescenta `"fields": { "placa": "Placa inválida. Use AAA-9999 ou AAA9A99." }`. Códigos comuns: `400 validacao`, `401 nao_autenticado`, `403 sem_permissao`, `403 modulo_desligado`, `404 nao_encontrado`, `409 conflito_edicao`, `409 transicao_invalida`, `413 arquivo_grande`, `429 muitas_requisicoes` (+ `retryAfter` segundos), `502 provedor_indisponivel`.
+- **Concorrência**: entidades com `xmin` devolvem `rowVersion` (uint) e exigem o mesmo valor no `PUT`/ações de edição; divergência → `409 conflito_edicao`.
+- **Flags de módulo**: rota de módulo desligado → `403 modulo_desligado`.
+- **Idempotência**: ações que criam mensagens aceitam header `Idempotency-Key` (opcional; 24 h).
+- **ActivityLog**: todo `POST/PUT/PATCH/DELETE` grava; não há rota de escrita sem log.
+- **Rate limit** (política): `api` padrão; `auth` em `/api/auth/*`; `public` em `/api/public/*`; `integracoes-teste`; `ia`; `lookup-placa`; `upload`.
+
+Objetos resumidos reutilizados nas respostas:
+```json
+"ClienteResumo":  { "id": "…", "nome": "Sidney Mota", "telefone": "5585999990000", "telefoneMascarado": "(85) 9****-0000", "temWhatsApp": true, "tipo": "Individual" }
+"VeiculoResumo":  { "id": "…", "placa": "ABC1D23", "placaFormatada": "ABC-1D23", "formatoPlaca": "Mercosul", "marca": "Honda", "modelo": "Civic Sed. LXL 1.8 Flex", "familia": "Civic", "anoModelo": 2008, "cor": "Prata", "kmAtual": 146900, "imagemUrl": "/api/vehicles/preview/imagem?brand=Honda&model=Civic&year=2008", "logoUrl": "/api/vehicles/brands/Honda/logo" }
+"UsuarioResumo":  { "id": "…", "nome": "João", "papel": "Mechanic", "avatarUrl": null, "cor": "#0e7490" }
+"OsResumo":       { "id": "…", "numero": 1234, "status": "InProgress", "statusRotulo": "Em execução", "origem": "WalkIn", "cliente": ClienteResumo, "veiculo": VeiculoResumo, "mecanico": UsuarioResumo, "prazo": "2026-12-07T18:00:00Z", "atrasada": false, "clienteAguardando": false, "total": 1289.9, "temOrcamentoPendente": false, "atualizadoEm": "…" }
+```
+
+## 1. Autenticação e provisionamento (`/api/auth`, `/api/admin`) — módulo `fundacao`
+
+| Método | Rota | Acesso | Descrição |
+|---|---|---|---|
+| POST | `/api/auth/login` | anônimo (`auth`) | E-mail + senha → tokens |
+| POST | `/api/auth/refresh` | anônimo (`auth`) | Troca refresh por novo par; o antigo é revogado |
+| POST | `/api/auth/logout` | autenticado | Revoga o refresh informado |
+| GET | `/api/auth/me` | autenticado | Usuário, papel, tenant, settings resumidas, permissões efetivas |
+| POST | `/api/auth/recuperar-senha` | anônimo (`auth`) | `{email}` → sempre 204 (não revela existência); envia `team.password_reset` |
+| POST | `/api/auth/redefinir-senha` | anônimo (`auth`) | `{token, novaSenha}` |
+| GET | `/api/auth/convite/{token}` | anônimo | Dados do convite (oficina, papel, nome) ou `404 convite_invalido` / `410 convite_expirado` |
+| POST | `/api/auth/convite/{token}/aceitar` | anônimo (`auth`) | `{nome, senha}` → ativa usuário e devolve tokens |
+| POST | `/api/admin/tenants` | header `X-Admin-Key` | Cria oficina + Owner + seed |
+
+```json
+// POST /api/auth/login
+{ "email": "demo@mareauto.local", "senha": "Demo@123" }
+// 200
+{ "accessToken": "eyJ…", "expiresIn": 28800, "refreshToken": "b64url…", "usuario": { "id": "…", "nome": "Sidney", "email": "…", "papel": "Owner", "tenantId": "…", "oficina": "Maré Auto Demo" } }
+// 401 { "error": "E-mail ou senha incorretos.", "code": "credenciais_invalidas" } · 403 { "error": "Usuário desativado. Fale com o gerente.", "code": "usuario_inativo" }
+
+// GET /api/auth/me → 200
+{ "usuario": UsuarioResumo, "tenant": { "id": "…", "nome": "Maré Auto Demo", "timezone": "America/Sao_Paulo", "logoUrl": null, "telefone": "5585…" }, "modulos": { "estoque": false, "financeiro": false, "comissao": false, "pesquisa": true, "radar": true, "filiais": false }, "permissoes": ["os.criar", "os.checkin", "…"] }
+
+// POST /api/admin/tenants
+{ "nome": "Oficina do Zé", "nomeFantasia": "Zé Autocenter", "cnpj": "12345678000199", "telefone": "5585999990000", "timezone": "America/Sao_Paulo", "owner": { "nome": "José", "email": "ze@oficina.com", "telefone": "5585999990001" } }
+// 201 { "tenantId": "…", "slug": "ze-autocenter", "conviteUrl": "https://app/convite/…", "conviteExpiraEm": "…" }
+// 401 { "code": "admin_key_invalida" } · 409 { "code": "email_ja_cadastrado" }
+```
+
+## 2. Equipe (`/api/equipe`) — módulo `equipe`
+
+| Método | Rota | Permissão | Descrição |
+|---|---|---|---|
+| GET | `/api/equipe` | `equipe.ver` | Lista (`q`, `papel`, `ativo`) |
+| GET | `/api/equipe/{id}` | `equipe.ver` ou próprio | Detalhe |
+| POST | `/api/equipe/convites` | `equipe.convidar` | `{nome, email, telefone?, papel}` → `{usuarioId, conviteUrl, expiraEm}`; Manager não cria `Owner` (`400 papel_nao_permitido`) |
+| POST | `/api/equipe/{id}/reenviar-convite` | `equipe.convidar` | Novo token (7 dias) |
+| PUT | `/api/equipe/{id}` | `equipe.editar` | Nome, papel, telefone, especialidades, comissão padrão, cor, filial |
+| PATCH | `/api/equipe/{id}/ativo` | `equipe.editar` | `{ativo}`; último Owner ativo não pode ser desativado (`400 ultimo_owner`) |
+| GET/PUT | `/api/equipe/perfil` | próprio | Nome, avatar, telefone, `preferencias:{tema, densidade}` (→ `AppUser.PreferencesJson`), notificar por WhatsApp |
+| PUT | `/api/equipe/perfil/senha` | próprio | `{senhaAtual, novaSenha}` |
+| POST | `/api/equipe/{id}/reatribuir-os` | `execucao.reatribuir_lote` | `{paraUsuarioId, data?}` → `{reatribuidas: 4}`; dispara `service_order.assigned` |
+| GET/PUT | `/api/equipe/perfil/notificacoes` | próprio (P2) | Preferências por evento |
+
+## 3. Configurações (`/api/configuracoes`) — módulo `configuracoes`
+
+| Método | Rota | Permissão | Descrição |
+|---|---|---|---|
+| GET | `/api/configuracoes` | autenticado | `{ oficina, modulos, parametros, termos, chipsQueixa }` (todos os campos de `DOMINIO.md` §2.2); leitura liberada a todos para o front esconder campos |
+| PUT | `/api/configuracoes/oficina` | `configuracoes.editar` | Nome, fantasia, CNPJ, endereço, telefone, fuso, logo |
+| PUT | `/api/configuracoes/modulos` | `configuracoes.modulos` (Owner) | `{estoque, financeiro, comissao, pesquisa, radar, filiais}`; desligar Estoque com reservas abertas → `409 estoque_com_reservas` (lista) |
+| PUT | `/api/configuracoes/parametros` | `configuracoes.editar` | Parâmetros numéricos/horários (validação de faixas: `RadarDailyLimit` 10–100 etc.) |
+| PUT | `/api/configuracoes/termos` | `configuracoes.editar` | `{termoCheckIn, termoEntrega}` (≤ 8000 chars; variáveis permitidas) |
+| PUT | `/api/configuracoes/chips-queixa` | `configuracoes.editar` | `string[]` ≤ 20 |
+| GET/POST/PUT/DELETE | `/api/configuracoes/baias[/{id}]` | `configuracoes.editar` | Baias |
+| GET/PUT | `/api/configuracoes/horarios` | `configuracoes.editar` | 7 dias |
+| GET/POST/PUT/DELETE | `/api/configuracoes/checklists[/{id}]` | `configuracoes.editar` | Templates com itens aninhados `{nome, tipo:"CheckIn|Inspection", obrigatorioNoPronto, itens:[{rotulo, grupo, maintenanceTypeId?, catalogoId?, posicaoPneu?}]}` |
+| POST | `/api/configuracoes/checklists/restaurar-padrao` | `configuracoes.editar` | Recria templates do sistema que faltam |
+
+## 4. Clientes (`/api/clientes`) — módulo `clientes`
+
+| Método | Rota | Permissão | Descrição |
+|---|---|---|---|
+| GET | `/api/clientes` | `clientes.ver` | Paginado; `q` (nome/telefone/documento/placa), `tipo`, `tag`, `semVisitaDesde` |
+| GET | `/api/clientes/por-telefone?telefone=` | `clientes.ver` | `200 ClienteResumo + veiculos[]` ou `204` |
+| GET | `/api/clientes/{id}` | `clientes.ver` | Ficha completa (dados, contatos, consentimentos vigentes, veículos, resumo: OS abertas, última visita, ticket médio, NPS médio, saldo em aberto se Financeiro) |
+| POST | `/api/clientes` | `clientes.editar` | Cria (mínimo `{nome, telefone}`); duplicidade de telefone devolve `201` com `avisos:["Já existe cliente com este telefone: Maria (…)"]` |
+| PUT | `/api/clientes/{id}` | `clientes.editar` | Dados completos |
+| PATCH | `/api/clientes/{id}/ativo` | `clientes.editar` | |
+| GET/POST/PUT/DELETE | `/api/clientes/{id}/contatos[/{contatoId}]` | `clientes.editar` | Contatos PJ |
+| GET | `/api/clientes/{id}/consentimentos` | `clientes.ver` | Histórico |
+| POST | `/api/clientes/{id}/consentimentos` | `clientes.editar` | `{canal:"WhatsApp", finalidade:"Marketing", concedido:true, evidencia:"Autorizou por telefone em 06/12"}` |
+| GET | `/api/clientes/{id}/mensagens` | `clientes.ver` | Outbox do cliente (paginado) |
+| GET | `/api/clientes/{id}/lgpd/exportar` | `clientes.exportar` | JSON com tudo do cliente |
+| POST | `/api/clientes/{id}/lgpd/anonimizar` | `clientes.anonimizar` | `{confirmacao:"ANONIMIZAR"}` → 204 |
+| POST | `/api/clientes/{id}/veiculos/{veiculoId}/transferir` | `clientes.editar` | `{paraClienteId}` |
+| GET | `/api/clientes/importacao/modelo` | `clientes.editar` | CSV modelo |
+| POST | `/api/clientes/importacao/previa` | `clientes.editar` | multipart → `{colunas, mapeamentoSugerido, linhas: 120, erros:[{linha, campo, mensagem}]}` |
+| POST | `/api/clientes/importacao` | `clientes.editar` | `{arquivoId, mapeamento}` → `{clientes: 118, veiculos: 130, registros: 95, ignorados: 2}` |
+| GET | `/api/clientes/cep/{cep}` | autenticado | Proxy BrasilAPI/ViaCEP → `{logradouro, bairro, cidade, uf}` ou `404 cep_nao_encontrado` |
+| GET | `/api/clientes/cnpj/{cnpj}` | autenticado | Proxy BrasilAPI → `{razaoSocial, fantasia, endereco…}` |
+
+```json
+// POST /api/clientes
+{ "nome": "Sidney Mota", "telefone": "(85) 99999-0000", "temWhatsApp": true, "tipo": "Individual", "documento": "12345678909", "email": null, "origem": "Passante" }
+// 201 { "id": "…", "nome": "Sidney Mota", "telefone": "5585999990000", "temWhatsApp": true, "consentimentos": { "transacional": true, "marketing": false }, "avisos": [] }
+// 400 { "error": "CPF inválido. Confira os dígitos.", "code": "validacao", "fields": { "documento": "CPF inválido." } }
+// 409 { "error": "Já existe um cliente com este CPF.", "code": "documento_duplicado", "clienteId": "…" }
+```
+
+### 4.1 Público — opt-out (`/api/public/optout/{token}`) — AllowAnonymous, política `public`, módulo `clientes`
+
+Token de escopo `optout` (FUN-11) sobre `Customer.PublicTokenVersion`; usado por `{{link.optout}}` em toda mensagem de marketing (RN-33), pela palavra SAIR do webhook e por "Não quero receber mensagens" em `/p/os/{token}`. Vive em `clientes` (Onda 1, sempre ligado) porque a Onda 1 já envia marketing (`radar.matched`, `maintenance.due`, `warranty.expiring`).
+
+| Método | Rota | Descrição |
+|---|---|---|
+| GET | `/api/public/optout/{token}` | `{cliente:{primeiroNome}, oficina:{nome, logoUrl}, marketingAtivo, transacionalAtivo}` · `404 link_invalido` |
+| POST | `/api/public/optout/{token}` | `{marketing:false, transacional?:false}` → grava `CustomerConsent` (`Source=PublicLink`, `Ip`), recalcula flags, dispara `customer.opted_out` → `{ok:true}` |
+
+## 5. Veículos (`/api/vehicles`) — módulo `veiculos`
+
+Rotas de dados de veículo mantêm o prefixo `/api/vehicles` exigido por `CONTEXTO.md` §4.6 (`/preview`, `/preview/imagem`, `/brands/{brand}/logo`). As duas rotas de imagem (`/preview/imagem`, `/brands/{brand}/logo`) são `AllowAnonymous` por exceção nominal (`CONTEXTO.md` §4.4): servem `<img src>` nas páginas internas e públicas `/p/*`; não devolvem dado de cliente. Os endpoints de teste `/api/integracoes/{placa,fipe,imagens}/*` (§16) também pertencem a este módulo (arquivo `Endpoints/Vehicles/IntegracoesVeiculosEndpoints.cs`).
+
+| Método | Rota | Permissão | Descrição |
+|---|---|---|---|
+| GET | `/api/vehicles` | `veiculos.ver` | Paginado; `q`, `clienteId`, `status`, `planoStatus` (`Overdue`, `DueSoon`) |
+| GET | `/api/vehicles/por-placa/{placa}` | `veiculos.ver` | `200 { veiculo: VeiculoResumo, cliente: ClienteResumo, osAberta: OsResumo|null, ultimaVisita }` ou `204` |
+| GET | `/api/vehicles/{id}` | `veiculos.ver` | Ficha (dados, FIPE, km e histórico, plano preventivo com status por tipo, garantias vigentes, OS, sugestões do Radar, fotos) |
+| POST | `/api/vehicles` | `veiculos.editar` | Cria (mínimo `{clienteId, categoria, marca, modelo}` + placa opcional) |
+| PUT | `/api/vehicles/{id}` | `veiculos.editar` | |
+| PATCH | `/api/vehicles/{id}/status` | `veiculos.editar` | `{status:"Sold", motivo?}` |
+| PATCH | `/api/vehicles/{id}/radar` | `veiculos.editar` | `{excluido:true, motivo}` |
+| POST | `/api/vehicles/{id}/km` | `veiculos.editar` | `{km, origem:"Manual", correcao?:true, motivoCorrecao?}` → `{aviso?: "Km menor que o último registrado (146.900)."}` quando sem `correcao` (não grava) ou grava com `IsCorrection` |
+| GET | `/api/vehicles/{id}/km` | `veiculos.ver` | Histórico |
+| POST | `/api/vehicles/{id}/imagem` | `veiculos.editar` | multipart → override da prévia |
+| POST | `/api/vehicles/{id}/fipe/atualizar` | `veiculos.editar` | Refaz a consulta FIPE pelos códigos salvos (`FipeBrandCode/FipeModelCode/FipeYearCode`) → atualiza `FipeValue`, `FipeReferenceMonth` e devolve `{valor, mesReferencia, anterior}`; `409 fipe_sem_codigos` quando o veículo não tem códigos; `502 provedor_indisponivel` |
+| GET | `/api/vehicles/lookup/{placa}` | `veiculos.consultar_placa` (`lookup-placa`) | `200 VehicleLookupResult` · `204` sem provedor · `404 placa_nao_encontrada` · `502 provedor_indisponivel` |
+| GET | `/api/vehicles/fipe/marcas?categoria=Car` | autenticado | `[{id:"25", label:"Honda", logoUrl:"/api/vehicles/brands/Honda/logo"}]` |
+| GET | `/api/vehicles/fipe/marcas/{marca}/modelos?categoria=&q=` | autenticado | `[{id:"5149", label:"Civic Sed. LXL/ LXL SE 1.8 Flex 16V Aut.", familia:"Civic"}]` filtrado no backend sem acento |
+| GET | `/api/vehicles/fipe/marcas/{marca}/modelos/{modelo}/anos?categoria=` | autenticado | `[{id:"2013-1", label:"2013 Gasolina"}]` |
+| GET | `/api/vehicles/fipe/marcas/{marca}/modelos/{modelo}/anos/{ano}?categoria=` | autenticado | `FipeVehicle` |
+| GET | `/api/vehicles/preview?brand=&model=&year=` | autenticado | `200 { imagemUrl:"/api/vehicles/preview/imagem?…", source:"wikipedia", title }` ou `204`; `model` = família. Só para o wizard exibir fonte/título; **nunca** devolve URL da Wikimedia |
+| GET | `/api/vehicles/preview/imagem?brand=&model=&year=` | anônimo | Devolve `image/*` do cache em disco (`VehicleModelImage.StorageKey`, `storage/vehicle-images/`), `Cache-Control: public, max-age=2592000` (30 dias); primeira chamada baixa e grava; `204` quando não houver imagem (front usa silhueta por categoria + `BrandLogo`). É o valor de `VeiculoResumo.imagemUrl`; funciona em `<img src>` e nas páginas `/p/*` |
+| GET | `/api/vehicles/brands/{brand}/logo` | anônimo | `image/svg+xml`/`image/png`, `Cache-Control: public, max-age=604800`; nunca 404 (SVG de iniciais) |
+
+```json
+// GET /api/vehicles/lookup/ABC1D23 → 200
+{ "plate": "ABC1D23", "brand": "Honda", "model": "Civic Sed. LXL/ LXL SE 1.8 Flex 16V Aut.", "modelFamily": "Civic", "version": null, "modelYear": 2008, "manufactureYear": 2008, "color": "Prata", "fuel": "Flex", "chassis": "93HFA66…", "renavam": null, "city": "Fortaleza", "state": "CE", "fipeCode": "014065-1", "fipeModelName": "Civic Sed. LXL/ LXL SE 1.8 Flex 16V Aut.", "fipePrice": 38500.00, "fipeReferenceMonth": "dezembro de 2026", "source": "apiplacas", "confidence": "High", "fetchedAt": "…", "fromCache": false }
+
+// GET /api/vehicles/fipe/marcas/25/modelos/5149/anos/2008-3?categoria=Car → 200 (FipeVehicle)
+{ "brandCode": "25", "brandName": "Honda", "modelCode": "5149", "modelName": "Civic Sed. LXL/ LXL SE 1.8 Flex 16V Aut.", "modelFamily": "Civic", "yearCode": "2008-3", "modelYear": 2008, "fuel": "Flex", "fuelAcronym": "G", "price": 38500.00, "codeFipe": "014065-1", "referenceMonth": "dezembro de 2026" }
+
+// POST /api/vehicles
+{ "clienteId": "…", "categoria": "Car", "placa": "ABC-1D23", "marca": "Honda", "modelo": "Civic Sed. LXL/ LXL SE 1.8 Flex 16V Aut.", "familia": "Civic", "anoModelo": 2008, "anoFabricacao": 2008, "cor": "Prata", "combustivel": "Flex", "kmAtual": 146900, "fipe": { "codigo": "014065-1", "valor": 38500.00, "mesReferencia": "dezembro de 2026", "marcaCodigo": "25", "modeloCodigo": "5149", "anoCodigo": "2008-3" }, "chassi": null, "temCorreiaDentada": true }
+// 201 VeiculoResumo + { "planoPreventivo": [{ "tipo": "OilChange", "status": "NoRecord" }, …] }
+// 409 { "error": "Já existe um veículo ativo com a placa ABC-1D23 (cliente Maria).", "code": "placa_duplicada", "veiculoId": "…" }
+```
+
+## 6. Catálogo (`/api/catalogo`) — módulo `catalogo`
+
+| Método | Rota | Permissão | Descrição |
+|---|---|---|---|
+| GET | `/api/catalogo/busca?q=&tipos=servico,peca,kit&limite=20` | `catalogo.ver` | `[{ tipo:"servico|peca|kit", id, codigo, nome, preco, minutos?, saldo? (só Estoque), garantiaDias?, maintenanceTypeId? }]` ordenado por `usageCount`; custo de peça só com `catalogo.ver_custo_peca` |
+| GET/POST/PUT | `/api/catalogo/servicos[/{id}]` | `catalogo.ver` / `catalogo.editar` | CRUD; `PATCH …/ativo` |
+| GET/POST/PUT | `/api/catalogo/pecas[/{id}]` | idem | Campos de estoque ignorados quando `StockEnabled=false` |
+| GET/POST/PUT | `/api/catalogo/kits[/{id}]` | idem | `{codigo, nome, itens:[{servicoId?|pecaId?, quantidade}]}` |
+| POST | `/api/catalogo/reajuste` | `catalogo.reajustar` | `{alvo:"servicos|pecas", percentual: 8.5, categoria?, previa:true}` → lista antes/depois; `previa:false` aplica |
+| POST | `/api/catalogo/restaurar-padrao` | `catalogo.editar` | Adiciona serviços/kits padrão que faltam → `{servicosCriados, kitsCriados}` |
+| GET/POST/PUT | `/api/catalogo/fornecedores[/{id}]` | `catalogo.ver` / `catalogo.editar` | `Supplier` (CAT-06): `{nome, documento?, telefone?, email?, contato?, prazoEntregaDias?, observacoes?}`; `GET` aceita `q`, `ativo`; `PATCH …/ativo`. Usado pelo seletor de fornecedor do item `ThirdParty` (§8) e pelas compras (§17) |
+
+## 7. Ordem de serviço (`/api/os`) — módulo `os`
+
+| Método | Rota | Permissão | Descrição |
+|---|---|---|---|
+| GET | `/api/os` | `os.ver` | Paginado; `status[]`, `mecanicoId`, `baiaId`, `origem`, `de`, `ate`, `clienteAguardando`, `q`, `fechadas=true` |
+| GET | `/api/os/kanban` | `os.ver` | `{ colunas: [{ status, total, itens: OsResumo[] (até 50) }] }` nos 9 status abertos |
+| GET | `/api/os/{id}` | `os.ver` (p) | Detalhe completo: dados, check-in, quote vigente e versões, itens, work logs abertos, pedidos de peça, anexos, aceites, tentativas de contato, garantias, pagamentos (se Financeiro), `acoesPermitidas: ["enviar_orcamento","cancelar"]`, `transicoesPermitidas: ["QuoteSent","Cancelled"]`, `linkPublico` |
+| POST | `/api/os/entrada` | `os.criar` | **Nova entrada** (wizard) — ver exemplo. Fotos do passo 4 sobem antes por `POST /api/arquivos` (§23) e entram em `arquivos[]` → convertidas em `Attachment(Stage=CheckIn, Slot, UploadStatus=Uploaded)`; `fotosPendentes` reserva ids só para fotos ainda não enviadas (offline/rede lenta). `garantiaOsId`/`garantiaItemIds` (vindos de `/garantia/abrir`) criam a OS com `Origin=Warranty` |
+| POST | `/api/os/contato` | `os.criar` | `{clienteId, veiculoId, queixa, filaPapel?, responsavelId?}` → OS `Contact` manual |
+| PUT | `/api/os/{id}` | `os.ver`+edição por campo | Queixa, prioridade, `clienteAguardando`, baia, notas internas, nota fiscal (`{fiscal:{tipo, numero, emitidaEm, url}}`) |
+| POST | `/api/os/{id}/transicao` | conforme T01–T29 | `{para:"Ready", motivo?, justificativa?, dados?}` → aplica máquina de estados; `409 transicao_invalida` com `{motivos:["2 itens aprovados não foram concluídos nem justificados"]}` |
+| POST | `/api/os/{id}/atribuir` | `os.atribuir` | `{mecanicoId, baiaId?}` → `service_order.assigned` |
+| POST | `/api/os/{id}/prazo` | `os.alterar_prazo` | `{prazo, motivo}` → `service_order.eta_changed` |
+| GET/PUT | `/api/os/{id}/checkin` | `os.checkin` | Check-in completo: `{km, combustivel(0-8), itensDeixados, observacoes, clientePresente, avarias:[{zona, tipo, severidade, descricao?, preExistente, anexoId?}], concluir:true}`; `concluir` zera `CheckInIncomplete` |
+| POST | `/api/os/{id}/checkin/aceite` | `os.checkin` | `{nomeAssinante, assinaturaBase64?, consentimentoMarketing: true}` → `AcceptanceRecord` CheckIn |
+| POST | `/api/os/{id}/diagnostico` | `os.diagnosticar` | `{texto, dtc?: ["P0301"], diagnosticoJson?}` |
+| POST | `/api/os/{id}/diagnostico/estruturar` | `os.diagnosticar` (`ia`) | IA-01 → `{sintomas[], sistemasProvaveis[], hipoteses[], verificacoes[], urgencia, perguntas[]}` ou `{fallback:true}` |
+| GET/POST | `/api/os/{id}/notas` | `os.notas` | `{texto, visibilidade:"Internal|Customer"}` |
+| GET/POST | `/api/os/{id}/contatos` | `os.contato_registrar` | `ContactAttempt` `{canal, resultado, nota?, proximaTentativa?}`; `resultado=WantsSchedule` devolve `sugestao:"agendar"` |
+| GET | `/api/os/{id}/timeline` | `os.ver` | Eventos mesclados (status, mensagens com estado, aceites, fotos, apontamentos, notas, contatos) ordem inversa |
+| POST | `/api/os/{id}/anexos` | `os.ver` (p) (`upload`) | multipart `arquivo`, `stage`, `slot?`, `legenda?`, `visivelCliente?`, `quoteItemId?`, `checklistResultId?` → `Attachment` (`UploadStatus=Uploaded`) |
+| POST | `/api/os/{id}/anexos/pendentes` | idem | Reserva ids para upload em segundo plano: `{quantidade:4, stage:"CheckIn", slots:[…]}` → ids `Pending` |
+| PUT | `/api/os/{id}/anexos/{anexoId}` | idem | multipart (conclui upload pendente) ou `{legenda, visivelCliente}` |
+| DELETE | `/api/os/{id}/anexos/{anexoId}` | `os.ver` (p) | Soft delete + ActivityLog |
+| GET | `/api/os/{id}/entrega` | `os.entregar` | Pré-conferência: itens com `executado`, pertences, km de entrada, saldo (se Financeiro), termo renderizado, garantias que serão geradas, `rascunho` (`DeliveryDraftJson`) e `aguardandoAssinatura:{solicitadoEm, linkPublico, aceite: {id, nome, aceitoEm}|null}` — a tela faz polling (5 s) até `aceite` chegar |
+| POST | `/api/os/{id}/entrega` | `os.entregar` | Ver exemplo; aplica T26. Com `aceite.metodo="PublicLink"` **sem** `aceiteId`: grava `DeliveryDraftJson`, `DeliverySignatureRequestedAt`, envia o link por `service_order.manual_message` (texto padrão de `Rotulos`, editável) e devolve `202 {aguardandoAssinatura:true}` — a OS continua `Ready`. Com `aceiteId` (do aceite público): conclui T26 usando o rascunho + corpo |
+| POST | `/api/os/{id}/entrega/cancelar-assinatura` | `os.entregar` | Limpa `DeliverySignatureRequestedAt` (trocar o método) |
+| POST | `/api/os/{id}/liberar-sem-servico` | `os.liberar_sem_servico` | T17 |
+| POST | `/api/os/{id}/garantia/abrir` | `garantia.acionar` | `{garantiaIds:[…]}` → valida garantias `Active` do veículo e devolve `{wizardUrl:"/os/nova?garantia=<osId>&itens=<quoteItemIds>"}`; o wizard cria a OS via `POST /api/os/entrada` com `garantiaOsId`/`garantiaItemIds` → `Origin=Warranty`, `WarrantyOfServiceOrderId`, Quote v1 `Draft` com itens cobertos (`Source=Warranty`, `IsCoveredByWarranty=true`, `UnitPrice=0`); garantia original vai a `Claimed` em `Delivered` (RN-28) |
+| GET | `/api/os/{id}/imprimir` | `os.ver` | HTML de impressão (mesmo conteúdo do público) |
+| POST | `/api/os/{id}/link/rotacionar` | `os.ver` (R,C,G,O) | Incrementa `PublicTokenVersion`; links antigos param |
+| POST | `/api/os/{id}/mensagem` | `mensagens.enviar_avulsa` | `{texto, destinatario?: "cliente|contatoId", midiaAnexoId?}` → `OutboxMessage` (`EventKey=service_order.manual_message`) |
+
+```json
+// POST /api/os/entrada  (Nova entrada — tudo em uma transação)
+{
+  "veiculo": { "id": null, "placa": "ABC-1D23", "categoria": "Car", "marca": "Honda", "modelo": "Civic Sed. LXL/ LXL SE 1.8 Flex 16V Aut.", "familia": "Civic", "anoModelo": 2008, "cor": "Prata", "combustivel": "Flex", "fipe": { "codigo": "014065-1", "valor": 38500.0, "mesReferencia": "dezembro de 2026" } },
+  "cliente": { "id": null, "nome": "Sidney Mota", "telefone": "(85) 99999-0000", "temWhatsApp": true },
+  "queixa": "Barulho na frente ao frear e luz do óleo acendendo",
+  "km": 146900, "combustivel": 4, "clienteAguardando": false,
+  "prazo": "2026-12-07T18:00:00Z", "mecanicoId": null, "prioridade": "Normal",
+  "arquivos": [{ "arquivoId": "…", "slot": "Front" }, { "arquivoId": "…", "slot": "Dashboard" }],
+  "fotosPendentes": 1,
+  "enviarWhatsApp": true, "mensagemWhatsApp": "Olá Sidney! Recebemos seu Civic (ABC-1D23)…",
+  "agendamentoId": null, "osContatoId": null, "garantiaOsId": null, "garantiaItemIds": []
+}
+// 201
+{ "os": OsResumo, "clienteCriado": true, "veiculoCriado": true, "anexos": ["idA","idB"], "anexosPendentes": ["idC"], "linkPublico": "https://app/p/os/…", "mensagem": { "outboxId": "…", "status": "Pending", "agendadaPara": "2026-12-06T14:03:10Z" }, "checkInIncompleto": true, "avisos": ["Veículo já teve a OS #1180 cancelada há 3 dias."] }
+// 409 { "error": "Já existe a OS #1234 em execução para esta placa. Abra a OS ou crie outra marcando 'criar mesmo assim'.", "code": "os_aberta_para_veiculo", "osId": "…", "osNumero": 1234 }  (enviar "criarMesmoAssim": true para ignorar)
+
+// POST /api/os/{id}/transicao
+{ "para": "Cancelled", "motivo": "cliente_desistiu", "justificativa": "Vai fazer na concessionária", "rowVersion": 18 }
+// 200 { "os": OsResumo, "historicoId": "…", "eventos": ["service_order.cancelled"] }
+// 409 { "error": "A OS não pode ir para Pronto: 2 itens aprovados não foram concluídos nem justificados.", "code": "transicao_invalida", "motivos": ["item: Pastilhas dianteiras (NotStarted)", "item: Fluido de freio (InProgress)"] }
+
+// POST /api/os/{id}/entrega
+{
+  "kmSaida": 147010,
+  "itens": [{ "quoteItemId": "…", "executado": true }, { "quoteItemId": "…", "executado": false, "justificativa": "Peça não chegou; cliente vai voltar" }],
+  "pertencesConferidos": true,
+  "pagamentos": [{ "metodo": "Pix", "valor": 889.9, "referencia": "E123…" }],
+  "pagarDepois": null,
+  "aceite": { "metodo": "ScreenSignature", "nomeAssinante": "Sidney Mota", "assinaturaBase64": "data:image/png;base64,…", "documento": null, "vinculo": null, "aceiteId": null },
+  "fiscal": { "tipo": "NFSe", "numero": "2026/1234", "url": null },
+  "rowVersion": 23
+}
+// 200 { "os": OsResumo, "garantias": [{ "id": "…", "descricao": "Pastilhas dianteiras", "ate": "2027-03-06", "ateKm": 152010 }], "comissoes": 1, "mensagens": ["service_order.delivered"], "linkPublico": "…" }
+// 400 { "error": "Com o módulo Financeiro ligado, a entrega exige pagamento total ou 'Pagar depois' autorizado.", "code": "pagamento_pendente", "saldo": 889.9 }
+// 400 { "error": "Para 'assinatura recusada' informe a testemunha (usuário logado é usado) e o nome de quem retirou.", "code": "aceite_incompleto" }
+```
+
+### 7.1 Público — acompanhamento (`/api/public/os/{token}`) — AllowAnonymous, política `public`
+
+| Método | Rota | Descrição |
+|---|---|---|
+| GET | `/api/public/os/{token}` | `{ oficina:{nome, telefone, logoUrl, endereco, horario}, os:{numero, status, statusRotulo, etapas:[…], previsao, queixa, kmEntrada}, veiculo: VeiculoResumo (sem km se nulo; `imagemUrl` anônima), fotos:[{url, legenda, stage}] (só `VisibleToCustomer`), itensAprovados:[…], orcamento:{status, versao, linkAprovacao} , termo:{aceitoEm, url}, entrega:{aguardandoAssinatura, assinadoEm}|null, garantias:[…], pesquisa:{linkOuNull}, podeAtualizarKm, optoutLink }` · `404 link_invalido` · `410 link_expirado` (com nome da oficina e telefone) |
+| POST | `/api/public/os/{token}/km` | `{km}` → `VehicleMileageLog(Customer)` (aviso se menor) |
+| GET | `/api/public/os/{token}/entrega` | Termo de entrega renderizado (`DeliveryTermText` + itens executados + garantias + ressalvas), km de saída, `nomeSugerido`; só quando `DeliverySignatureRequestedAt` está preenchido e ainda não há aceite → senão `409 entrega_nao_disponivel` / `409 entrega_ja_assinada` |
+| POST | `/api/public/os/{token}/entrega/aceite` | `{nome, assinaturaBase64?, aceiteTermo:true}` → `AcceptanceRecord(Kind=Delivery, Method=PublicLink, SignerName, Ip, UserAgent, DocumentHash, TermTextSnapshot, SignatureAttachmentId?)` → `{aceiteId, aceitoEm}`; a tela interna (polling de `GET /api/os/{id}/entrega`) conclui T26 com `aceiteId`; `409 entrega_ja_assinada` |
+| GET | `/api/public/os/{token}/imprimir` | HTML de impressão (OS, check-in, orçamento, termo, recibo) |
+| GET | `/api/public/os/{token}/anexos/{anexoId}` | Arquivo (só `VisibleToCustomer`) |
+
+Token: ver `REQUISITOS.md` FUN-11. Inválido → resposta genérica sem dados.
+
+## 8. Orçamento (`/api/os/{osId}/orcamento`) — módulo `orcamento`
+
+| Método | Rota | Permissão | Descrição |
+|---|---|---|---|
+| GET | `/api/os/{osId}/orcamento` | `os.ver` | Quote vigente + versões anteriores (resumo) |
+| GET | `/api/os/{osId}/orcamento/versoes/{versao}` | `os.ver` | Versão específica completa |
+| POST | `/api/os/{osId}/orcamento` | `orcamento.editar` | Cria Quote `Draft` v1 (ou `{estimativa:true}` em Contact/Scheduled) |
+| POST | `/api/os/{osId}/orcamento/itens` | `orcamento.editar` | Adiciona item (catálogo, peça, kit, avulso); em `InProgress`/`WaitingParts` entra no `Round+1` |
+| PUT | `/api/os/{osId}/orcamento/itens/{itemId}` | `orcamento.editar` | Quantidade, preço, desconto, urgência, explicação, sourcing, fornecedor/custo (ThirdParty), executor; item `Approved` só G/O e com `Highlight` |
+| DELETE | `/api/os/{osId}/orcamento/itens/{itemId}` | `orcamento.editar` | Só `Pending` (aprovado → recusar/skip) |
+| PUT | `/api/os/{osId}/orcamento/desconto` | `orcamento.editar` | `{tipo:"percentual|valor", valor}` → item `Discount`; acima do limite sem G/O → `400 desconto_requer_aprovacao` |
+| POST | `/api/os/{osId}/orcamento/enviar` | `orcamento.enviar` | `{validadeDias:7, destinatario:{telefone?, contatoId?}, mensagem}` → T11/T13/T16; `400 orcamento_vazio`; `400 fotos_minimas` / `400 checkin_incompleto` quando exigido |
+| POST | `/api/os/{osId}/orcamento/nova-versao` | `orcamento.editar` | Copia itens (aprovados mantidos) → `Draft` vN+1; anterior `Superseded` |
+| POST | `/api/os/{osId}/orcamento/renovar-validade` | `orcamento.enviar` | `{dias}` em `Expired` → volta `Sent` |
+| POST | `/api/os/{osId}/orcamento/round/enviar` | `orcamento.enviar` | Envia itens `Pending` do round atual ao cliente (`quote.additional_authorization`) |
+| POST | `/api/os/{osId}/orcamento/aprovacao-manual` | `orcamento.aprovar_manual` | `{decisoes:[{itemId, status:"Approved|Rejected|Deferred", confirmacaoSeguranca?}], canal:"WhatsApp|Phone|InPerson", nomeAprovador, evidenciaAnexoId?, motivoRecusa?:"TooExpensive|WillThink|Elsewhere|Other", observacaoRecusa?}` → T15 ou decide round; todos `Rejected` → Quote `Rejected` com `RejectionReason`/`RejectionNote` (obrigatório `motivoRecusa` nesse caso) |
+| POST | `/api/os/{osId}/orcamento/aprovar-no-balcao` | `orcamento.aprovar_manual` | Mesmo corpo do público + `assinaturaBase64` → `AcceptanceRecord(Method=ScreenSignature, DecisionChannel=Counter)` |
+| POST | `/api/os/{osId}/orcamento/estimativa/confirmar` | `orcamento.enviar` | T09 ao dar entrada com estimativa pré-aprovada |
+| POST | `/api/os/{osId}/orcamento/sugerir-itens` | `orcamento.editar` (`ia`) | IA-02 → itens `Draft` `Source=Ai` |
+| POST | `/api/os/{osId}/orcamento/itens/{itemId}/terceiro/retornou` | `execucao.apontar` | `ThirdParty` → `Done` (desbloqueia) |
+
+```json
+// POST /api/os/{osId}/orcamento/itens
+{ "tipo": "Labor", "servicoId": "…", "quantidade": 1, "urgencia": "Safety", "explicacao": "Pastilha com 2 mm; risco de danificar o disco", "rowVersion": 5 }
+// ou peça: { "tipo": "Part", "pecaId": "…", "quantidade": 2, "origemPeca": "Stock" }
+// ou kit:  { "kitId": "…" } → devolve vários itens
+// ou avulso: { "tipo": "Labor", "descricao": "Limpeza de bicos", "quantidade": 1, "precoUnitario": 180, "minutos": 60, "salvarNoCatalogo": true }
+// ou terceiro: { "tipo": "ThirdParty", "descricao": "Retífica de cabeçote", "precoUnitario": 1800, "custo": 1200, "fornecedorId": "…" /* de GET /api/catalogo/fornecedores */, "previsaoRetorno": "2026-12-10" }
+// 201 { "itens": [ { "id": "…", "round": 1, "tipo": "Labor", "descricao": "Troca de pastilhas dianteiras", "quantidade": 1, "precoUnitario": 189.9, "desconto": 0, "total": 189.9, "urgencia": "Safety", "aprovacao": "Pending", "execucao": "NotStarted", "rowVersion": 1 } ], "totais": { "maoDeObra": 189.9, "pecas": 0, "taxas": 0, "terceiros": 0, "descontos": 0, "total": 189.9, "aprovado": 0 }, "quoteRowVersion": 6 }
+
+// POST /api/os/{osId}/orcamento/enviar
+{ "validadeDias": 7, "destinatario": { "telefone": "5585999990000" }, "mensagem": "Sidney, o orçamento do seu Civic ficou em R$ 889,90…", "rowVersion": 6 }
+// 200 { "quote": { "id": "…", "versao": 1, "status": "Sent", "validaAte": "2026-12-13T14:00:00Z", "linkAprovacao": "https://app/p/os/…/orcamento" }, "os": OsResumo, "mensagem": { "outboxId": "…", "status": "Pending" } }
+```
+
+### 8.1 Público — aprovação (`/api/public/os/{token}/orcamento`)
+
+| Método | Rota | Descrição |
+|---|---|---|
+| GET | `/api/public/os/{token}/orcamento` | `{ estado:"aberto|respondido|expirado|cancelado", oficina, veiculo, quote:{versao, validaAte, estimativa, round, grupos:{ recomendadoAgora:[item…], podeEsperar:[item…] }, totais}, fotos, sinal:{percentual, valor, pixCopiaECola, pixQrSvg}|null (QR em SVG gerado por `IPixPayloadBuilder` com o valor do sinal), nomeSugerido, consentimentoTexto }`; item: `{id, descricao, explicacao, quantidade, precoUnitario, total, urgencia, aprovacao, fotos[], bloqueadoParaDecisao}` |
+| POST | `/api/public/os/{token}/orcamento/decidir` | `{ decisoes:[{itemId, status:"Approved|Rejected|Deferred"}], confirmacaoSegurancaItens:[itemId…], nome:"Sidney Mota", aceiteTermo:true, motivoRecusaTotal?:"TooExpensive|WillThink|Elsewhere|Other", observacaoRecusa? }` → `{ resultado:"Approved|PartiallyApproved|Rejected", totalAprovado, previsao, redirect:"/p/os/{token}" }`; grava IP/user-agent/hash; T15 ou decisão de round; resultado `Rejected` grava `Quote.RejectionReason/RejectionNote` (`motivoRecusaTotal` obrigatório quando nenhum item foi aprovado); `409 orcamento_ja_respondido`, `410 orcamento_expirado` (com `podePedirAtualizacao:true`) |
+| POST | `/api/public/os/{token}/orcamento/pedir-atualizacao` | Em expirado → `Notification` à Recepção (`quote.update_requested`) |
+
+## 9. Execução (`/api/execucao`) — módulo `execucao`
+
+| Método | Rota | Permissão | Descrição |
+|---|---|---|---|
+| GET | `/api/execucao/patio?filtro=hoje|todas|aguardando_pecas&mecanicoId=` | `os.ver` (p) / `execucao.patio_geral` | Cards do pátio: `OsResumo + { acaoPrimaria:"iniciar|pausar|retomar|marcar_pronto|ver", cronometro:{ativo, inicioEm, minutosAcumulados}, itensResumo:{total, concluidos, bloqueados}, pedidosPeca:{abertos} }` ordenado por em execução → `clienteAguardando` → prazo |
+| GET | `/api/execucao/os/{osId}` | `os.ver` (p) | Visão do mecânico: itens com execução, work logs, checklists disponíveis/resultados, pedidos de peça, fotos por etapa |
+| POST | `/api/execucao/os/{osId}/cronometro/iniciar` | `execucao.apontar` | `{tipo:"Diagnosis|Work|Rework", quoteItemId?}` → fecha aberto anterior (`OtherJob`); dispara T10/T19 |
+| POST | `/api/execucao/os/{osId}/cronometro/pausar` | `execucao.apontar` | `{motivo:"WaitingPart|WaitingApproval|Break|OtherJob|Other", nota?}`; `WaitingPart` devolve `sugestao:"aguardando_pecas"` |
+| POST | `/api/execucao/os/{osId}/cronometro/retomar` | `execucao.apontar` | Novo `WorkLog` mesmo item |
+| POST | `/api/execucao/os/{osId}/apontamento-manual` | `execucao.apontar_manual` | `{tipo, quoteItemId?, inicio, fim, nota}` (`Source=Manual`) |
+| GET | `/api/execucao/os/{osId}/apontamentos` | `os.ver` | Lista `WorkLog` com totais por item e por usuário |
+| PATCH | `/api/execucao/os/{osId}/itens/{itemId}/execucao` | `execucao.apontar` | `{status:"InProgress|Done|Skipped|Blocked", motivoSkip?, bloqueio?:"Part|ThirdParty|Approval", executorId?}` |
+| GET/POST | `/api/execucao/os/{osId}/pedidos-peca` | `execucao.pedir_peca` | `{pecaId?|descricao, quantidade, urgencia:"Normal|Blocking", quoteItemId?, previsao?}`; `Blocking` → T20/T22 + pausa |
+| PATCH | `/api/execucao/pedidos-peca/{id}` | `execucao.separar_peca` | `{status:"Picked|Delivered|Cancelled", nota?}`; último `Delivered` bloqueante → T25 |
+| GET | `/api/execucao/pedidos-peca?status=` | `execucao.separar_peca` | Fila do estoquista/recepção |
+| GET | `/api/execucao/os/{osId}/checklists` | `execucao.checklist` | Templates aplicáveis + resultados existentes (progresso `8/20`) |
+| PUT | `/api/execucao/os/{osId}/checklists/{templateId}/itens/{itemId}` | `execucao.checklist` | `{estado:"Ok|Attention|Replace|Missing", nota?, twiOk?, pressaoPsi?}` → upsert; resposta inclui `podeAdicionarAoOrcamento` |
+| POST | `/api/execucao/os/{osId}/checklists/resultados/{resultadoId}/adicionar-ao-orcamento` | `orcamento.editar` | Cria item `Source=Checklist` |
+| POST | `/api/execucao/os/{osId}/marcar-pronto` | `execucao.marcar_pronto` | `{marcarTodosComoExecutados?: true}` → valida e aplica T23; `409 transicao_invalida` com motivos |
+
+```json
+// POST /api/execucao/os/{osId}/cronometro/iniciar
+{ "tipo": "Work", "quoteItemId": "…" }
+// 200 { "workLogId": "…", "inicioEm": "2026-12-06T13:02:11Z", "fechouAnterior": { "osNumero": 1230, "motivo": "OtherJob" }, "os": OsResumo (status InProgress) }
+```
+
+## 10. Agenda (`/api/agenda`) — módulo `agenda`
+
+| Método | Rota | Permissão | Descrição |
+|---|---|---|---|
+| GET | `/api/agenda?de=2026-12-08&ate=2026-12-14&recurso=baia|mecanico&baiaId=&mecanicoId=` | `agenda.ver` (p) | `{ dias:[{data, horario:{abre, fecha, almoco}, bloqueios:[…], agendamentos:[{id, inicio, fim, status, cliente, veiculo, servicos, mecanico, baia, osId, osNumero, podeDarEntrada}]}] }` |
+| GET | `/api/agenda/disponibilidade?data=&minutos=&baiaId=&mecanicoId=` | `agenda.ver` | Slots livres |
+| POST | `/api/agenda` | `agenda.editar` | `{osId?, clienteId?, veiculoId?, contatoNome?, contatoTelefone?, data, inicio, minutos, servicoIds[], baiaId?, mecanicoId?, motivo, origem, enviarConfirmacao:true}`. Com `osId` (OS em `Contact`): vincula o `Appointment` à OS existente e aplica **T04** (`Contact→Scheduled`) **sem criar outra OS** — equivalente a `POST /api/os/{id}/transicao {para:"Scheduled", dados:{data, inicio, minutos, baiaId?, mecanicoId?}}`; é o caminho da ação "Agendar" na OS em Contato e do "Agendar já" do MatchSheet (T01→T04). Sem `osId`: cria OS `Scheduled` (T02) quando cliente+veículo; se o veículo já tiver OS aberta → `409 os_aberta_para_veiculo` (front oferece "Agendar nesta OS"). Conflito de horário → `200` com `avisos` (ou `409 conflito_agenda` se sem `agenda.sobre_reservar` e `forcar=false`) |
+| PUT | `/api/agenda/{id}` | `agenda.editar` | Reagendar/editar (`appointment.rescheduled_or_cancelled`) |
+| POST | `/api/agenda/{id}/confirmar` | `agenda.editar` | → `Confirmed` |
+| POST | `/api/agenda/{id}/chegou` | `os.criar` | → `Arrived`; devolve `{wizardUrl:"/os/nova?agendamento=…"}` ou aplica T07 quando a OS já existe |
+| POST | `/api/agenda/{id}/nao-compareceu` | `agenda.editar` | → `NoShow`, T08, lembrete de reagendar |
+| POST | `/api/agenda/{id}/cancelar` | `agenda.editar` | `{motivo}` → T08 |
+| GET/POST/PUT/DELETE | `/api/agenda/bloqueios[/{id}]` | `agenda.editar` | `{baiaId?, mecanicoId?, inicio, fim, motivo, rrule?}` |
+
+## 11. Manutenção (`/api/manutencao`) — módulo `manutencao`
+
+| Método | Rota | Permissão | Descrição |
+|---|---|---|---|
+| GET/PUT | `/api/manutencao/tipos[/{id}]` | `manutencao.ver` / `manutencao.editar_intervalos` | Tipos (intervalos, ativo) |
+| POST | `/api/manutencao/tipos/restaurar-padrao` | `manutencao.editar_intervalos` | |
+| GET | `/api/manutencao/veiculos/{veiculoId}/plano` | `manutencao.ver` | `[{tipo, nome, criticidade, intervaloKm, intervaloMeses, ultimaEm, ultimaKm, ultimaOrigem, proximoKm, proximoEm, status, kmProjetado}]` |
+| PUT | `/api/manutencao/veiculos/{veiculoId}/plano/{tipoId}` | `manutencao.editar_intervalos` | Sobrescreve intervalo / snooze |
+| GET | `/api/manutencao/veiculos/{veiculoId}/historico` | `manutencao.ver` | `MaintenanceRecord` por km |
+| POST | `/api/manutencao/veiculos/{veiculoId}/registros` | `manutencao.registrar_declarado` | `{tipoId, data, km?, realizadoPor?, observacao?}` (`Source=Declared`) → recalcula |
+| POST | `/api/manutencao/veiculos/{veiculoId}/recalcular` | `manutencao.ver` | Força recálculo |
+| GET | `/api/manutencao/vencendo?status=Overdue,DueSoon&page=` | `manutencao.ver` | Veículos com plano vencido/vencendo |
+
+## 12. Garantia (`/api/garantias`) — módulo `garantia`
+
+| Método | Rota | Permissão | Descrição |
+|---|---|---|---|
+| GET | `/api/garantias?status=&placa=&expirandoEmDias=` | `garantia.ver` | Paginado |
+| GET | `/api/garantias/veiculo/{veiculoId}` | `garantia.ver` | Vigentes/expiradas/acionadas |
+| PUT | `/api/garantias/{id}` | `garantia.editar` (O,G) | `{ateData?, ateKm?, termos?}` ou `{status:"Void", motivo}` → `ServiceWarranty.VoidReason` (obrigatório); ActivityLog `Highlight` |
+
+## 13. Lembretes (`/api/lembretes`) — módulo `lembretes`
+
+| Método | Rota | Permissão | Descrição |
+|---|---|---|---|
+| GET | `/api/lembretes?data=hoje&tipo=&status=&clienteId=&veiculoId=` | `lembretes.ver` | Fila; `clienteId`/`veiculoId` alimentam a ficha do cliente (TELAS §3.14) e do veículo |
+| POST | `/api/lembretes` | `lembretes.editar` | Manual `{clienteId, veiculoId?, tipo:"Custom", vencimento, canal, mensagem, responsavelId?}` |
+| POST | `/api/lembretes/{id}/enviar` | `lembretes.editar` | Agora (respeita consentimento/janela; devolve `agendadaPara`) |
+| POST | `/api/lembretes/{id}/adiar` | `lembretes.editar` | `{dias}` |
+| POST | `/api/lembretes/{id}/concluir` · `/cancelar` | `lembretes.editar` | |
+| POST | `/api/lembretes/enviar-lote` | `lembretes.editar` | `{ids[]}` → por item `{id, status, agendadaPara|motivoSupressao}` |
+
+## 14. Radar (`/api/radar`) — módulo `radar`
+
+| Método | Rota | Permissão | Descrição |
+|---|---|---|---|
+| GET | `/api/radar/fila?cursor=&limite=10&incluirPuladas=false&prioridade=&sinal=` | `radar.ver` | Cards na ordem do usuário (Crítica primeiro; embaralhado estável); dispara refil se < 10; `incluirPuladas=true` devolve só as que o usuário pulou ("Ver as que pulei"); `prioridade` (`Critical|High|Medium|Low`) e `sinal` (código de §5.2 do DOMINIO) filtram (painel esquerdo do desktop); `{ items:[Card], proximoCursor, totalHoje, vistosHoje, matchesHoje, puladasHoje, whatsappConectado, iaDisponivel }` |
+| GET | `/api/radar/sugestoes/{id}` | `radar.ver` | Card + painel lateral (histórico do veículo: últimas 5 OS, plano completo, últimas mensagens, sugestões anteriores) |
+| POST | `/api/radar/sugestoes/{id}/exibida` | `radar.ver` | Incrementa `ShownCount` (batched pelo front) |
+| GET | `/api/radar/sugestoes/{id}/previa` | `radar.match` | `{ mensagem (variáveis resolvidas, com rodapé de opt-out), destinatario:{nome, telefoneMascarado, temWhatsApp, consentimentoMarketing}, agendadaPara (se fora da janela), itensSugeridos:[{servicoId, nome, preco}], filas:["Receptionist","Sales"], filaPadrao, responsaveis:[UsuarioResumo], modelos:[{id, nome, corpo}] (templates WhatsApp do evento `radar.matched` já resolvidos — fonte do "Usar modelo", sem exigir `mensagens.templates`), bloqueios:[] | ["os_aberta"], enviavel:true }` |
+| POST | `/api/radar/sugestoes/{id}/regenerar` | `radar.match` (`ia`) | IA-R2 (`IA.md` §3) → `{tom:"curto|caloroso|direto"}` → nova `messagePreview` (texto anterior preservado em falha) |
+| POST | `/api/radar/sugestoes/{id}/match` | `radar.match` | Ver exemplo |
+| POST | `/api/radar/sugestoes/{id}/pular` | `radar.ver` | Adiciona usuário em `SkippedByUserIds` → `{desfazerAte}` |
+| POST | `/api/radar/sugestoes/{id}/adiar` | `radar.ver` | `{dias:7|30|90}` → `Snoozed` |
+| POST | `/api/radar/sugestoes/{id}/nao-se-aplica` | `radar.ver` | `{motivo:"DoneElsewhere|VehicleSold|WrongData|CustomerDeclined|Other", detalhe?, registros?:[{tipoId, data?, km?}]}` |
+| POST | `/api/radar/sugestoes/{id}/desfazer` | `radar.ver` | Até 5 s após pular/adiar/não se aplica (reverte, sem desfazer match) |
+| POST | `/api/radar/gerar` | `radar.gerar_mais` | Até 3×/dia → `{geradas, limiteRestanteHoje}`; `429 limite_geracao_diaria` |
+| GET | `/api/radar/metricas?de=&ate=` | `relatorios.gerencial` / Sales | Funil |
+| GET | `/api/radar/regras/alertas` | `manutencao.editar_intervalos` | Sinais com 3+ "não se aplica" seguidos (`[{sinal, vezes, ultimaEm, motivos[], tipoManutencaoId}]`); a notificação correspondente é `radar.rule_review` |
+
+```json
+// Card (item de /api/radar/fila)
+{ "id": "…", "prioridade": "High", "score": 356, "veiculo": VeiculoResumo, "cliente": { "id": "…", "primeiroNome": "Sidney", "nome": "Sidney Mota", "temWhatsApp": true, "consentimentoMarketing": true, "ultimaVisitaEm": "2026-03-14", "totalOs": 4 },
+  "headline": "Civic 2008 de Sidney: hora do óleo e sem registro da correia de acessórios",
+  "body": "Última troca de óleo em 20/11/2025 a 137.800 km; km projetado 148.200 (cerca de). Sem registro de correia de acessórios em 148 mil km — vale inspecionar.",
+  "messagePreview": "Oi Sidney, aqui é da Maré Auto. Olhando o histórico do seu Civic 2008, a última troca de óleo foi há 11 meses e não temos registro da correia de acessórios. Quer agendar uma olhada? É só responder por aqui.",
+  "sinais": [{ "code": "oil_overdue", "priority": "High", "label": "Último óleo há 11 meses", "detail": "137.800 km em 20/11/2025", "sourceEntityType": "ServiceOrder", "sourceEntityId": "…", "sourceDate": "2025-11-20" }, { "code": "no_record_high_km", "priority": "Medium", "label": "Sem registro de correia de acessórios", "sourceEntityType": "MaintenancePlan", "sourceEntityId": "…" }],
+  "servicosSugeridos": [{ "id": "…", "nome": "Troca de óleo e filtro", "preco": 189.9 }, { "id": "…", "nome": "Inspeção da correia de acessórios", "preco": 60 }],
+  "kmEstimado": 148200, "kmEhEstimado": true, "enviavel": true, "iaFallback": false, "expiraEm": "2026-12-13T03:00:00Z", "puladaPorMim": false }
+
+// POST /api/radar/sugestoes/{id}/match
+{ "mensagem": "Oi Sidney, aqui é da Maré Auto…", "servicoIds": ["…","…"], "filaPapel": "Receptionist", "responsavelId": null, "enviarMensagem": true, "agendamento": null }
+// 201 { "os": OsResumo (status Contact, origem Radar), "outbox": { "id": "…", "status": "Pending", "agendadaPara": "2026-12-06T14:05:00Z" } | null, "sugestao": { "id": "…", "status": "Matched" }, "notificados": ["Receptionist"] }
+// 409 { "error": "Este veículo já tem a OS #1240 aberta. Abra a OS existente.", "code": "sugestao_invalida", "motivo": "os_aberta", "osId": "…" }
+// 400 { "error": "Mensagem com mais de 1000 caracteres.", "code": "mensagem_longa" }
+```
+
+## 15. Mensagens, notificações e webhooks — módulo `mensagens`
+
+### 15.1 Regras e templates (`/api/mensagens`)
+| Método | Rota | Permissão | Descrição |
+|---|---|---|---|
+| GET | `/api/mensagens/eventos` | `mensagens.templates` | Catálogo: `[{eventKey, rotulo, grupo, descricao, variaveis[], regra:{enabled, canais[], papeis[], papeisFallback[], grupoJid, janela, dedupeMin (null = 1× por entidade), coalesceMin, marketing, severidade}, templates:[{canal, audiencia, corpo, padrao}]}]` |
+| PUT | `/api/mensagens/eventos/{eventKey}/regra` | `mensagens.regras` | Regra |
+| PUT | `/api/mensagens/eventos/{eventKey}/templates/{canal}/{audiencia}` | `mensagens.templates` | `{corpo, assunto?}` → valida variáveis (`avisos:["Variável desconhecida: {{cliente.apelido}}"]`), ≤ 1000 chars |
+| POST | `/api/mensagens/eventos/{eventKey}/templates/{canal}/{audiencia}/restaurar` | `mensagens.templates` | Volta ao seed |
+| POST | `/api/mensagens/previa` | `mensagens.templates` | `{corpo, eventKey}` → `{renderizado, avisos}` com dados fictícios |
+| POST | `/api/mensagens/teste` | `mensagens.templates` (`integracoes-teste`) | `{eventKey, canal}` → envia para o telefone do usuário logado |
+| GET | `/api/mensagens/variaveis` | `mensagens.templates` | Lista documentada |
+
+### 15.2 Fila (`/api/mensagens/fila`)
+| Método | Rota | Permissão | Descrição |
+|---|---|---|---|
+| GET | `/api/mensagens/fila?status=&canal=&clienteId=&entidadeTipo=&entidadeId=&de=&ate=&eventKey=` | `mensagens.fila` (a aba Mensagens da OS usa `entidadeTipo=ServiceOrder&entidadeId=` e é liberada a quem tem `os.ver` daquela OS) | Paginado `{id, criadaEm, agendadaPara, destino (mascarado), eventKey, canal, status, motivoSupressao, tentativas, ultimoErro, enviadaEm, providerMessageId, entidade:{tipo,id,rotulo}}` + `contadores:{pendentes, aguardandoJanela, falhas24h, suprimidas24h}` |
+| GET | `/api/mensagens/fila/{id}` | `mensagens.fila` | Corpo completo + erro bruto |
+| POST | `/api/mensagens/fila/{id}/reenviar` | `mensagens.fila` | `Failed`/`Suppressed`/`Cancelled` → `Pending` agora (ignora dedupe; respeita opt-out) |
+| POST | `/api/mensagens/fila/{id}/cancelar` | `mensagens.fila` | `Pending`/`Retry` → `Cancelled` |
+| POST | `/api/mensagens/avulsa` | `mensagens.enviar_avulsa` | `{clienteId|telefone, texto, osId?, midiaAnexoId?}` |
+| POST | `/api/mensagens/redigir` | `mensagens.enviar_avulsa` (`ia`) | IA-03 `{objetivo, osId?, contexto?}` → `{mensagem, tom}` ou `{fallback:true, mensagem}` |
+
+### 15.3 Notificações in-app (`/api/notificacoes`)
+| Método | Rota | Descrição |
+|---|---|---|
+| GET | `/api/notificacoes?naoLidas=true&eventKey=&page=` | Do usuário logado; `eventKey` = "filtro por tipo" da tela; `{items, total, naoLidas, tipos:[{eventKey, rotulo, total}]}` |
+| GET | `/api/notificacoes/contador` | `{naoLidas: 3}` (polling 30 s) |
+| POST | `/api/notificacoes/{id}/lida` · `/api/notificacoes/lidas` | Marca uma/todas |
+
+### 15.4 Webhook de entrada (`/api/webhooks/uazapi/{tenantKey}`) — AllowAnonymous
+`tenantKey` = `Tenant.Slug` + `-` + 12 chars de `HMAC-SHA256(chave, "webhook‖tenantId‖Tenant.PublicTokenVersion")` (configurado no painel da uazapi; exibido no card WhatsApp; incrementar `Tenant.PublicTokenVersion` em `POST /api/integracoes/uazapi/webhook/rotacionar` troca a URL). `POST` com corpo bruto da uazapi (varrido de forma tolerante: número de origem em `from|sender|chatid|key.remoteJid`, texto em `text|body|message.conversation|caption`). Efeitos: grava `InboundMessage`; casa cliente por telefone; marca `CustomerRepliedAt` em OS `Contact`/`QuoteSent` do cliente e `Notification` `inbound.customer_replied` à fila/recepção; texto exatamente `SAIR`/`PARAR` (case-insensitive) → opt-out de marketing (`customer.opted_out`); responde `200 {ok:true}` sempre (inclusive tenantKey inválido, para não vazar). Rate limit `public`.
+
+## 16. Integrações (`/api/integracoes`) — módulo `integracoes`
+
+| Método | Rota | Permissão | Descrição |
+|---|---|---|---|
+| GET | `/api/integracoes` | `integracoes.ver` | `[{provider, rotulo, enabled, status, statusDetail, lastCheckedAt, hint, temSegredo, disponivel:true|"em_breve"}]` |
+| GET | `/api/integracoes/{provider}` | `integracoes.ver` | `{enabled, config:{…não secreto…}, segredos:{token:{configurado:true, final4:"a9f3"}}, status, statusDetail, lastCheckedAt, extras}` (uazapi: `extras.sessao`, `extras.numeroPareado`, `extras.webhookUrl`; kyllm: `extras.uso`) |
+| PUT | `/api/integracoes/{provider}` | `integracoes.editar` | `{enabled, config:{…}, segredos:{token:"novo"|null|""}, limparSegredos:["token"]}` — `null` não mexe, `""` limpa, ausente não mexe; valida https; testa após salvar sem bloquear; devolve o mesmo do GET + `teste:{ok, detalhe}` |
+| POST | `/api/integracoes/uazapi/testar` | `integracoes.testar` (`integracoes-teste`) | `{numero, texto}` → envia direto (sem outbox/dedupe) → `{ok, providerMessageId, erro}`; traduz 401 |
+| GET | `/api/integracoes/uazapi/status` | `integracoes.ver` (+ cache 60 s para `radar.ver`) | `IWhatsAppSender.GetStatusAsync` → `{estado:"connected|connecting|disconnected|hibernated|unknown", numero, verificadoEm, provedor:"uazapi"}` |
+| POST | `/api/integracoes/uazapi/grupos` | `integracoes.editar` | `/group/list` → `[{id: jid, label: nome}]` |
+| POST | `/api/integracoes/kyllm/testar` | `integracoes.testar` | `{prompt?: "Responda ok"}` (≤ 200 chars) → `{ok, modelo, latenciaMs, tokens, resposta, chaveDeTeste}` |
+| GET | `/api/integracoes/kyllm/uso?periodo=7d` | `integracoes.ver` | Agregado de `AiCallLog` por caso de uso `{chamadas, tokens, erros, fallbacks, custoEstimado}` |
+| POST | `/api/integracoes/uazapi/webhook/rotacionar` | `integracoes.editar` | Incrementa `Tenant.PublicTokenVersion` → novo `webhookUrl` (§15.4) |
+| POST | `/api/integracoes/placa/testar` | `integracoes.testar` (`lookup-placa`) — **módulo `veiculos`** (`Endpoints/Vehicles/IntegracoesVeiculosEndpoints.cs`) | `{placa}` → `VehicleLookupResult` normalizado + `raw` (mascarado) |
+| GET | `/api/integracoes/fipe/status` | `integracoes.ver` — módulo `veiculos` | `{fonte:"parallelum", mesReferencia, cache:{itens, idadeMin}, reserva:"brasilapi"}` |
+| POST | `/api/integracoes/fipe/limpar-cache` | `integracoes.editar` — módulo `veiculos` | |
+| POST | `/api/integracoes/imagens/testar` | `integracoes.testar` — módulo `veiculos` | `{marca, modelo}` → `{imagemUrl (rota /preview/imagem), logoUrl, fontes}` |
+| POST | `/api/integracoes/imagens/limpar-cache` | `integracoes.editar` — módulo `veiculos` | Apaga `VehicleModelImage` e arquivos em `storage/vehicle-images/` |
+| POST | `/api/integracoes/pix/previa` | `integracoes.ver` | `{valor?}` → `{copiaECola, qrSvg}` |
+| POST | `/api/integracoes/email/testar` | `integracoes.testar` (P2) | Envia para o usuário logado |
+
+```json
+// PUT /api/integracoes/uazapi
+{ "enabled": true, "config": { "baseUrl": "https://minha.uazapi.com", "grupoJid": "1203…@g.us", "delayMinMs": 2000, "delayMaxMs": 4000, "maxPorMinuto": 20 }, "segredos": { "token": "4f1c…" } }
+// 200 { "provider": "uazapi", "enabled": true, "config": { … }, "segredos": { "token": { "configurado": true, "final4": "c9e2" } }, "status": "Ok", "statusDetail": "Sessão connected · número 5585999990000", "lastCheckedAt": "…", "extras": { "sessao": "connected", "numeroPareado": "5585999990000", "webhookUrl": "https://api/.../api/webhooks/uazapi/mare-demo-7f3a9c1b2d4e" }, "teste": { "ok": true } }
+// 200 com erro de teste: "status":"Error", "statusDetail":"Token inválido. Confira se é o token da INSTÂNCIA (não o token de servidor/admintoken).", "teste": { "ok": false, "codigo": "token_invalido" }
+// 400 { "error": "A URL do servidor precisa começar com https://", "code": "url_invalida" } · 400 { "code": "url_bloqueada" } (IP privado/loopback)
+```
+
+## 17. Estoque (`/api/estoque`) — módulo `estoque` (flag `StockEnabled`)
+
+| Método | Rota | Permissão | Descrição |
+|---|---|---|---|
+| GET | `/api/estoque/saldos?abaixoDoMinimo=true&q=` | `estoque.ver` | `{pecaId, sku, nome, saldo, reservado, disponivel, minimo, localizacao, custoMedio}` |
+| GET | `/api/estoque/movimentos?pecaId=&tipo=&de=&ate=` | `estoque.ver` | Paginado |
+| POST | `/api/estoque/movimentos` | `estoque.movimentar` | `{pecaId, tipo:"In|Out|Adjustment|Return", quantidade, custoUnitario?, motivo}` |
+| POST | `/api/estoque/inventario` | `estoque.movimentar` (P2) | `{contagens:[{pecaId, contado}]}` → ajustes em lote |
+| GET/POST/PUT | `/api/estoque/fornecedores[/{id}]` | `estoque.comprar` | **Atalho**: delega a `/api/catalogo/fornecedores` (§6); a entidade `Supplier` é do catálogo |
+| GET/POST/PUT | `/api/estoque/compras[/{id}]` | `estoque.comprar` | `{fornecedorId, previsao, osId?, itens:[{pecaId?|descricao, quantidade, custoUnitario, partRequestId?}]}` |
+| POST | `/api/estoque/compras/{id}/enviar` · `/cancelar` | `estoque.comprar` | |
+| POST | `/api/estoque/compras/{id}/receber` | `estoque.movimentar` | `{itens:[{itemId, quantidadeRecebida, custoUnitario?}]}` → `In`, status, destrava `PartRequest`/T25 |
+| GET | `/api/estoque/reposicao` | `estoque.ver` | Sugestão de compra (abaixo do mínimo + pedidos abertos) |
+
+## 18. Financeiro (`/api/financeiro`) — módulo `financeiro` (flag `FinanceEnabled`)
+
+| Método | Rota | Permissão | Descrição |
+|---|---|---|---|
+| GET | `/api/financeiro/resumo?data=` | `financeiro.ver` | Recebido no dia por forma, a receber, vencidos, OS prontas sem pagamento |
+| GET | `/api/financeiro/os/{osId}` | `financeiro.ver` / `os.entregar` | Total, pago, saldo, pagamentos, parcelas, `pixCopiaECola` e `pixQrSvg` (BR Code com o valor do saldo, gerados por `IPixPayloadBuilder`; `null` sem PIX configurado) — é daqui que Recepção/Financeiro exibem o QR no passo Pagamento (TELAS §3.9), sem precisar de `integracoes.ver` |
+| POST | `/api/financeiro/os/{osId}/pagamentos` | `financeiro.receber` | `{tipo:"Advance|Settlement", metodo, valor, parcelas?, taxaPercent?, referencia?, troco?}` → `payment.received` |
+| POST | `/api/financeiro/pagamentos/{id}/estornar` | `financeiro.receber` (G,O,F) | `{motivo}` → `Refund` |
+| POST | `/api/financeiro/os/{osId}/pagar-depois` | `financeiro.pagar_depois` | `{parcelas:[{vencimento, valor}]}` → `Receivable[]`, `PaymentStatus=Later` |
+| GET | `/api/financeiro/receber?status=&vencidasAte=` | `financeiro.ver` | Paginado |
+| POST | `/api/financeiro/receber/{id}/quitar` | `financeiro.receber` | `{metodo, valor, referencia?}` |
+| POST | `/api/financeiro/receber/{id}/cobrar` | `financeiro.receber` | WhatsApp `receivable.overdue` manual |
+| GET | `/api/financeiro/comissoes?periodo=2026-12&usuarioId=` | `financeiro.comissoes` | Por mecânico com status |
+| POST | `/api/financeiro/comissoes/fechar` | `financeiro.comissoes` (G,O,F) | `{periodo, usuarioId?, status:"Approved|Paid"}` |
+| GET | `/api/financeiro/recibo/{pagamentoId}` | `financeiro.ver` | HTML de impressão |
+
+## 19. Pesquisa (`/api/pesquisas`) — módulo `pesquisa` (flag `SurveyEnabled`)
+
+| Método | Rota | Permissão | Descrição |
+|---|---|---|---|
+| GET | `/api/pesquisas?de=&ate=&mecanicoId=&notaMax=` | `pesquisa.ver` | Respostas + `nps` do período (promotores − detratores) |
+| POST | `/api/pesquisas/{id}/retorno` | `pesquisa.ver` | `{nota, feitoPor}` → fecha `FollowUpRequired` |
+| GET | `/api/public/pesquisa/{token}` | anônimo | `{oficina, veiculo, respondida, perguntaTexto}` |
+| POST | `/api/public/pesquisa/{token}` | anônimo | `{nota:0-10, comentario?}` → `{obrigado, linkAvaliacao?}`; `409 pesquisa_respondida`; dispara `survey.answered` / `survey.low_score` |
+
+Opt-out público (`/api/public/optout/{token}`) é do módulo `clientes` — ver §4.1. As rotas públicas da pesquisa (`survey.sent` + `/p/pesquisa`) são Onda 1 (SAT-01a); as rotas internas `/api/pesquisas/*` são Onda 2 (SAT-01b).
+
+## 20. Relatórios e Início (`/api/relatorios`, `/api/inicio`) — módulo `relatorios`
+
+| Método | Rota | Permissão | Descrição |
+|---|---|---|---|
+| GET | `/api/inicio` | `relatorios.operacional` | Por papel: `{ kpis:{patioPorStatus, aguardandoCliente, prontos, atrasadas, faturamentoDia?}, atencao:[{tipo, rotulo, link, severidade}], agendaHoje:[…], radar:{novasHoje, matchesHoje}, integracoesComErro:[…], firstRun:{itens:[{chave, feito, link}]}|null, meuDia (mecânico):[cards], funilRadar (comercial):{…} }` |
+| GET | `/api/relatorios/faturamento?de=&ate=&agrupar=dia|semana|mes` | `relatorios.gerencial` | Mão de obra × peças × terceiros × taxas − descontos |
+| GET | `/api/relatorios/os?de=&ate=` | `relatorios.gerencial` | Por status, origem (quantas do Radar), tempo médio por etapa (de `ServiceOrderStatusHistory`), taxa de aprovação (orçamentos e itens) |
+| GET | `/api/relatorios/mecanicos?de=&ate=` | `relatorios.gerencial` | Horas apontadas × vendidas, OS concluídas, retrabalho (garantia), ticket, NPS |
+| GET | `/api/relatorios/clientes?de=&ate=` | `relatorios.gerencial` | Ticket médio, recorrência 12 m, novos × recorrentes, sem retorno 6 m+ |
+| GET | `/api/relatorios/catalogo?de=&ate=` | `relatorios.gerencial` | Top serviços/peças, kits, itens mais recusados |
+| GET | `/api/relatorios/radar?de=&ate=` | `relatorios.gerencial` / Sales | Funil: geradas → exibidas → match → respondidas → agendadas → entregues → receita; por usuário |
+| GET | `/api/relatorios/financeiro?de=&ate=` | `relatorios.gerencial` (Finance) | Recebimentos por forma, inadimplência, comissões |
+| GET | `/api/relatorios/estoque` | `relatorios.gerencial` | Parado > 180 dias, abaixo do mínimo, giro |
+| GET | `/api/relatorios/*/csv` | idem | Mesmos filtros, `text/csv` |
+| GET/POST | `/api/relatorios/resumos[/enviar-agora]` | `relatorios.gerencial` (P2) | Histórico `ScheduledReportRun`; envio manual do diário |
+
+## 21. Auditoria (`/api/auditoria`) — módulo `auditoria`
+
+| Método | Rota | Permissão | Descrição |
+|---|---|---|---|
+| GET | `/api/auditoria?entidade=&entidadeId=&acao=&atorId=&de=&ate=&destaque=true` | `auditoria.ver` | Paginado `{id, at, entidade, entidadeId, entidadeRotulo, acao, ator, destaque, resumo}` |
+| GET | `/api/auditoria/{id}` | `auditoria.ver` | `changesJson` completo (segredos nunca presentes) |
+| GET | `/api/auditoria/csv` | `auditoria.ver` | |
+
+## 22. Busca global (`/api/busca`) — módulo `busca`
+
+`GET /api/busca?q=` (mín. 2 chars; `api`) → `{ tipoDetectado:"placa|telefone|numero|texto", acoes:[{tipo:"nova_entrada", placa:"ABC1D23"}], os:[OsResumo…≤5], veiculos:[{VeiculoResumo, cliente, ultimaVisita}…≤5], clientes:[{ClienteResumo, veiculos:2}…≤5] }`. Placa detectada e inexistente → `acoes` com "Nova entrada com a placa". Ordem dos grupos conforme `tipoDetectado`. Meta < 300 ms (índices GIN em `SearchText`).
+
+## 23. Uploads e arquivos (`/api/arquivos`) — módulo `fundacao`
+
+| Método | Rota | Descrição |
+|---|---|---|
+| POST | `/api/arquivos` (`upload`) | multipart genérico (logo da oficina, avatar, prévia de veículo, importação, **fotos do wizard de Nova entrada antes de a OS existir**) → `{id, url, contentType, sizeBytes}`; ≤ `MaxUploadMb`; tipos: imagem, pdf, csv, xlsx, mp4. Arquivo sem dono (não referenciado por `Attachment`/entidade) é apagado após 24 h |
+| GET | `/api/arquivos/{storageKey}?t=` | Serve arquivo local com token assinado curto (1 h) quando `storage=Local`; S3 devolve URL pré-assinada |
+
+## 24. Códigos de erro consolidados
+
+| HTTP | code | Quando |
+|---|---|---|
+| 400 | `validacao` | Campo inválido (+ `fields`) |
+| 400 | `telefone_invalido` | Telefone não normalizável por `Telefone.Normalizar` (INTEGRACOES §1) |
+| 400 | `desconto_requer_aprovacao` | Desconto acima do limite sem G/O |
+| 400 | `orcamento_vazio` · `fotos_minimas` · `checkin_incompleto` | Pré-condições de envio |
+| 400 | `pagamento_pendente` · `aceite_incompleto` · `km_saida_invalido` | Entrega |
+| 400 | `mensagem_longa` · `variavel_desconhecida` | Templates/mensagens |
+| 400 | `url_invalida` · `url_bloqueada` · `papel_nao_permitido` · `ultimo_owner` · `admin_key_invalida`(401) | Config/equipe |
+| 401 | `nao_autenticado` · `credenciais_invalidas` · `token_expirado` | Auth |
+| 403 | `sem_permissao` · `modulo_desligado` · `usuario_inativo` | |
+| 404 | `nao_encontrado` · `placa_nao_encontrada` · `cep_nao_encontrado` · `convite_invalido` · `link_invalido` | |
+| 409 | `conflito_edicao` · `transicao_invalida` · `os_aberta_para_veiculo` · `placa_duplicada` · `documento_duplicado` · `email_ja_cadastrado` · `conflito_agenda` · `estoque_com_reservas` · `sugestao_invalida` · `orcamento_ja_respondido` · `pesquisa_respondida` · `entrega_nao_disponivel` · `entrega_ja_assinada` · `fipe_sem_codigos` | |
+| 410 | `convite_expirado` · `link_expirado` · `orcamento_expirado` | |
+| 413 | `arquivo_grande` | |
+| 429 | `muitas_requisicoes` · `limite_geracao_diaria` | |
+| 502 | `provedor_indisponivel` · `ia_indisponivel` (com `fallback:true` no corpo quando houver) | |
