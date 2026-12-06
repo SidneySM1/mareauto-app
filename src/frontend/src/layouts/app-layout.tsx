@@ -13,6 +13,7 @@ import { CommandPalette, commandPalette } from "@/components/shared/command-pale
 import { OfflineBanner } from "@/components/shared/offline-banner";
 import { useAuth } from "@/lib/auth";
 import { SettingsProvider, useSettings } from "@/lib/settings";
+import { agendaNavItems } from "@/pages/agenda/routes";
 import { auditoriaNavItems } from "@/pages/auditoria/routes";
 import { catalogoNavItems } from "@/pages/catalogo/routes";
 import { clientesNavItems } from "@/pages/clientes/routes";
@@ -20,6 +21,8 @@ import { equipeNavItems } from "@/pages/equipe/routes";
 import { integracoesNavItems } from "@/pages/integracoes/routes";
 import { manutencaoNavItems } from "@/pages/manutencao/routes";
 import { mensagensNavItems } from "@/pages/mensagens/routes";
+import { osNavItems } from "@/pages/os/routes";
+import { pesquisaNavItems } from "@/pages/pesquisas/routes";
 import { veiculosNavItems } from "@/pages/veiculos/routes";
 import { cx } from "@/utils/cx";
 
@@ -35,6 +38,9 @@ const NAV_ITEMS: NavItem[] = mergeNavItems(
     integracoesNavItems,
     auditoriaNavItems,
     manutencaoNavItems,
+    osNavItems,
+    agendaNavItems,
+    pesquisaNavItems,
 );
 
 /** Teclas de atalho não valem dentro de campos de texto nem com modificadores. */

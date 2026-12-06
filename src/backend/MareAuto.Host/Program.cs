@@ -5,14 +5,19 @@ using MareAuto.API.Endpoints.Catalogo;
 using MareAuto.API.Endpoints.Clientes;
 using MareAuto.API.Endpoints.Equipe;
 using MareAuto.API.Endpoints.Integracoes;
+using MareAuto.API.Endpoints.Agenda;
 using MareAuto.API.Endpoints.Manutencao;
 using MareAuto.API.Endpoints.Mensagens;
+using MareAuto.API.Endpoints.Os;
+using MareAuto.API.Endpoints.Pesquisa;
 using MareAuto.API.Endpoints.Vehicles;
 using MareAuto.API.Hospedagem;
 using MareAuto.Domain.Abstractions;
 using MareAuto.Infrastructure.Data;
 using MareAuto.Infrastructure.Data.Seed;
+using MareAuto.Infrastructure.Services.Integracao;
 using MareAuto.Infrastructure.Services.Notifications;
+using MareAuto.Infrastructure.Services.Schedule;
 using MareAuto.Infrastructure.Workers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -61,8 +66,18 @@ try
     builder.Services.AddEquipe();
     builder.Services.AddClientes();
     builder.Services.AddVeiculos();
-    builder.Services.AddCatalogo();
+    // Manutenção ANTES do catálogo: o catálogo liga cada serviço ao seu tipo de manutenção pelo
+    // código, e para isso os 23 tipos têm de existir. O plano em si é calculado no fim de tudo,
+    // fora da fila de hooks — ver SeedData.RecalcularPlanoPreventivoAsync.
     builder.Services.AddManutencao();
+    builder.Services.AddCatalogo();
+    builder.Services.AddOs();
+    // O adaptador vem ANTES de AddAgenda: a agenda registra a implementação neutra com
+    // TryAddScoped, que então não faz nada. Registrar depois também funcionaria (o último vence),
+    // mas assim a intenção fica escrita na ordem.
+    builder.Services.AddScoped<IAgendaServiceOrderPort, AgendaParaOs>();
+    builder.Services.AddAgenda();
+    builder.Services.AddPesquisa();    // depois de AddOs: as pesquisas demo saem de OS entregues
     builder.Services.AddAuditoria();
 
     // ── Hospedagem ──

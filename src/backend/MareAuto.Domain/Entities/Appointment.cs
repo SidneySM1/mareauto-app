@@ -1,0 +1,90 @@
+using MareAuto.Domain.Common;
+using MareAuto.Domain.Enums;
+
+namespace MareAuto.Domain.Entities;
+
+/// <summary>
+/// Horário marcado (DOMINIO §2.9; AGE-02). Duas formas de nascer, e a diferença importa:
+/// <list type="bullet">
+/// <item>com <see cref="CustomerId"/> e <see cref="VehicleId"/>, o agendamento cria uma OS em
+///   <c>Scheduled</c> na mesma transação (T02) e guarda o id em <see cref="ServiceOrderId"/>;</item>
+/// <item>só com <see cref="ContactName"/> e <see cref="ContactPhone"/> ("o rapaz do Gol prata liga
+///   amanhã"), NÃO existe OS até alguém dar entrada — o wizard cria tudo em <c>CheckedIn</c>.</item>
+/// </list>
+///
+/// <see cref="ServiceOrderId"/> é Guid SOLTO de propósito: <c>ServiceOrder</c> é do módulo <c>os</c>
+/// e este módulo não referencia a entidade dele (PLANO §3). Quem cria/vincula a OS é a porta
+/// <c>IAgendaServiceOrderPort</c>.
+///
+/// <see cref="Status"/> não tem <c>Completed</c> (decisão 16 do PLANO): depois de
+/// <see cref="AppointmentStatus.Arrived"/> quem conta a história é a OS.
+/// Data e horas ficam no FUSO DA OFICINA (<see cref="DateOnly"/>/<see cref="TimeOnly"/>), que é como
+/// a recepção fala; só os instantes de auditoria (<see cref="ConfirmedAt"/> etc.) são UTC.
+/// </summary>
+public class Appointment : TenantEntity
+{
+    /// <summary>Cliente cadastrado; nulo no agendamento só com nome e telefone.</summary>
+    public Guid? CustomerId { get; set; }
+
+    /// <summary>Veículo cadastrado; nulo no agendamento só com nome e telefone.</summary>
+    public Guid? VehicleId { get; set; }
+
+    /// <summary>OS vinculada (<c>service_orders.id</c>, módulo <c>os</c>); nulo enquanto não houver OS.</summary>
+    public Guid? ServiceOrderId { get; set; }
+
+    /// <summary>Nome informado quando o cliente ainda não está cadastrado (RN-01 mínimo).</summary>
+    public string? ContactName { get; set; }
+
+    /// <summary>E.164 sem <c>+</c>, normalizado por <see cref="Telefone"/>.</summary>
+    public string? ContactPhone { get; set; }
+
+    public Guid? BayId { get; set; }
+
+    /// <summary>Mecânico reservado (<c>app_users.id</c>).</summary>
+    public Guid? MechanicId { get; set; }
+
+    public Guid? BranchId { get; set; }
+
+    public DateOnly Date { get; set; }
+
+    public TimeOnly StartTime { get; set; }
+
+    public TimeOnly EndTime { get; set; }
+
+    public AppointmentStatus Status { get; set; } = AppointmentStatus.Scheduled;
+
+    /// <summary>Motivo nas palavras de quem atendeu ("revisão de 10 mil", "barulho na frente").</summary>
+    public string Reason { get; set; } = string.Empty;
+
+    /// <summary>Serviços do catálogo marcados; a soma de <c>StandardMinutes</c> sugere a duração.</summary>
+    public Guid[] ServiceCatalogItemIds { get; set; } = [];
+
+    /// <summary>Duração reservada em minutos (o que define <see cref="EndTime"/>).</summary>
+    public int EstimatedMinutes { get; set; }
+
+    public AppointmentSource Source { get; set; } = AppointmentSource.Phone;
+
+    public string? Notes { get; set; }
+
+    public DateTime? ConfirmedAt { get; set; }
+
+    /// <summary>Marcado pelo <c>AppointmentReminderJob</c> do módulo <c>lembretes</c> (dedupe do 24 h).</summary>
+    public DateTime? ReminderSentAt { get; set; }
+
+    public DateTime? ArrivedAt { get; set; }
+
+    public string? CancelReason { get; set; }
+
+    /// <summary>Ocupa agenda (conta conflito e aparece como card cheio).</summary>
+    public bool Ativo => Status is AppointmentStatus.Scheduled or AppointmentStatus.Confirmed or AppointmentStatus.Arrived;
+
+    /// <summary>Nome a exibir: cliente cadastrado quando houver, senão o contato avulso.</summary>
+    public string NomeExibicao(string? nomeDoCliente) =>
+        !string.IsNullOrWhiteSpace(nomeDoCliente) ? nomeDoCliente!
+        : !string.IsNullOrWhiteSpace(ContactName) ? ContactName!
+        : "Sem nome";
+
+    /// <summary>Início como instante UTC, para comparar com bloqueios e jobs.</summary>
+    public DateTime InicioUtc(TimeZoneInfo fuso) =>
+        TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(Date.ToDateTime(StartTime), DateTimeKind.Unspecified), fuso);
+}

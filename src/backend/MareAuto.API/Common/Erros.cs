@@ -32,6 +32,27 @@ public static class Erros
         public const string PapelNaoPermitido = "papel_nao_permitido";
         public const string UltimoOwner = "ultimo_owner";
         public const string ErroInterno = "erro_interno";
+
+        // ── Códigos que os módulos trouxeram (integração das Ondas 1 e 2) ────────
+        //
+        // Nasceram como constante local dentro de cada módulo porque a lista acima não os tinha, e
+        // três módulos diferentes esbarraram nisso. Ficam aqui para o próximo módulo ENCONTRAR em
+        // vez de inventar um sinônimo: `os_ja_aberta` e `os_aberta_para_veiculo` para a mesma coisa
+        // seriam dois contratos para o front tratar. As constantes locais seguem válidas — são as
+        // mesmas strings —, e migrá-las é troca de referência, não de comportamento.
+        public const string OperacaoInvalida = "operacao_invalida";
+        public const string OsAbertaParaVeiculo = "os_aberta_para_veiculo";
+        public const string OsNaoDisponivel = "os_nao_disponivel";
+        public const string CheckinIncompleto = "checkin_incompleto";
+        public const string FotosMinimas = "fotos_minimas";
+        public const string AceiteIncompleto = "aceite_incompleto";
+        public const string KmSaidaInvalido = "km_saida_invalido";
+        public const string PagamentoPendente = "pagamento_pendente";
+        public const string EntregaNaoDisponivel = "entrega_nao_disponivel";
+        public const string EntregaJaAssinada = "entrega_ja_assinada";
+        public const string OrcamentoVazio = "orcamento_vazio";
+        public const string PesquisaRespondida = "pesquisa_respondida";
+        public const string ConflitoAgenda = "conflito_agenda";
     }
 
     public static IResult BadRequest(string mensagem, string code = Codigos.Validacao, IDictionary<string, string>? fields = null) =>

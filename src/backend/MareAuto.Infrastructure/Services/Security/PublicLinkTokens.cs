@@ -19,8 +19,13 @@ public sealed class PublicLinkTokens : IPublicLinkTokens
 
     private readonly byte[] _chave;
 
+    // `is { Length: > 0 }` e não `??`: a chave costuma estar PRESENTE E VAZIA no appsettings (é o
+    // campo que o deploy preenche), e `??` só cai na alternativa quando o valor é NULO. Com o `??`
+    // o vazio passava adiante, a derivação recusava por tamanho e TODA rota que gera link público
+    // respondia 500 — detalhe da OS, agenda, pesquisas e o tick do agendador juntos, com uma
+    // mensagem sobre segredo curto que não apontava para a configuração vazia.
     public PublicLinkTokens(IConfiguration cfg)
-        : this(cfg["PublicLinks:Secret"] ?? cfg["Encryption:Key"]) { }
+        : this(cfg["PublicLinks:Secret"] is { Length: > 0 } proprio ? proprio : cfg["Encryption:Key"]) { }
 
     public PublicLinkTokens(string? segredo)
     {

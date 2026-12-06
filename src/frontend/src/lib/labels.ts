@@ -15,4 +15,7 @@ export * from "./labels/equipe";
 export * from "./labels/integracoes";
 export * from "./labels/manutencao";
 export * from "./labels/mensagens";
+export * from "./labels/os";
+export * from "./labels/agenda";
+export * from "./labels/pesquisa";
 export * from "./labels/veiculos";

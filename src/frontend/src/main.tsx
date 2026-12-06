@@ -10,6 +10,7 @@ import { type AccessRule, RoleGate } from "@/components/shared/role-gate";
 import AppLayout from "@/layouts/app-layout";
 import { AuthProvider } from "@/lib/auth";
 import { queryClient } from "@/lib/query";
+import { agendaRoutes } from "@/pages/agenda/routes";
 import { auditoriaRoutes } from "@/pages/auditoria/routes";
 import ConvitePage from "@/pages/auth/convite";
 import LoginPage from "@/pages/auth/login";
@@ -22,6 +23,8 @@ import { integracoesRoutes } from "@/pages/integracoes/routes";
 import { manutencaoRoutes } from "@/pages/manutencao/routes";
 import { mensagensRoutes } from "@/pages/mensagens/routes";
 import NaoEncontradoPage from "@/pages/nao-encontrado";
+import { osPublicRoutes, osRoutes } from "@/pages/os/routes";
+import { pesquisaPublicRoutes, pesquisaRoutes } from "@/pages/pesquisas/routes";
 import PlaceholderPage, { PublicPlaceholderPage } from "@/pages/placeholder";
 import SemAcessoPage from "@/pages/sem-acesso";
 import { veiculosRoutes } from "@/pages/veiculos/routes";
@@ -66,10 +69,13 @@ const MODULE_ROUTES: RouteObject[] = [
     ...integracoesRoutes,
     ...auditoriaRoutes,
     ...manutencaoRoutes,
+    ...osRoutes,
+    ...agendaRoutes,
+    ...pesquisaRoutes,
 ];
 
 // Públicas dos módulos: ficam FORA do AppLayout (sem sessão, sem menu).
-const MODULE_PUBLIC_ROUTES: RouteObject[] = [...clientesPublicRoutes];
+const MODULE_PUBLIC_ROUTES: RouteObject[] = [...clientesPublicRoutes, ...osPublicRoutes, ...pesquisaPublicRoutes];
 
 createRoot(document.getElementById("root")!).render(
     <QueryClientProvider client={queryClient}>
@@ -88,10 +94,7 @@ createRoot(document.getElementById("root")!).render(
                                 <Route path="/redefinir-senha/:token" element={<RedefinirSenhaPage />} />
 
                                 {/* Públicas (/p/*, TELAS §3.32) — placeholders até os módulos os/orcamento/pesquisa/clientes entregarem */}
-                                <Route path="/p/os/:token" element={<PublicPlaceholderPage title="Acompanhamento do serviço" />} />
                                 <Route path="/p/os/:token/orcamento" element={<PublicPlaceholderPage title="Aprovação do orçamento" />} />
-                                <Route path="/p/os/:token/imprimir" element={<PublicPlaceholderPage title="Impressão da ordem de serviço" />} />
-                                <Route path="/p/pesquisa/:token" element={<PublicPlaceholderPage title="Pesquisa de satisfação" />} />
                                 {renderRouteObjects(MODULE_PUBLIC_ROUTES)}
 
                                 {/* App (com sessão) */}
@@ -99,15 +102,9 @@ createRoot(document.getElementById("root")!).render(
                                     {/* ── MÓDULOS: início dos placeholders (TELAS §3) ── */}
                                     <Route path="/" element={ph("Início", "Painel da oficina por papel.")} />
                                     <Route path="/patio" element={gate(ph("Pátio"), { roles: PATIO_ROLES })} />
-                                    <Route path="/os" element={gate(ph("Ordens de serviço"), { permission: "os.ver" })} />
-                                    <Route path="/os/nova" element={gate(ph("Nova entrada"), { permission: "os.criar" })} />
-                                    <Route path="/os/:id" element={gate(ph("Detalhe da OS"), { permission: "os.ver" })} />
+                                    {/* os: rotas reais em MODULE_ROUTES; só a aba de orçamento segue placeholder */}
                                     <Route path="/os/:id/orcamento" element={gate(ph("Orçamento"), { permission: "os.ver" })} />
-                                    <Route path="/os/:id/checkin" element={gate(ph("Completar check-in"), { permission: "os.checkin" })} />
-                                    <Route path="/os/:id/entrega" element={gate(ph("Entrega"), { permission: "os.entregar" })} />
-                                    <Route path="/os/:id/imprimir" element={gate(ph("Impressão"), { permission: "os.ver" })} />
                                     <Route path="/radar" element={gate(ph("Radar"), { permission: "radar.ver", module: "radar" })} />
-                                    <Route path="/agenda" element={gate(ph("Agenda"), { permission: "agenda.ver" })} />
                                     {/* clientes, veiculos e catalogo: rotas reais em MODULE_ROUTES */}
                                     <Route path="/estoque" element={gate(ph("Estoque"), { permission: "estoque.ver", module: "estoque" })} />
                                     <Route path="/estoque/compras" element={gate(ph("Compras"), { permission: "estoque.comprar", module: "estoque" })} />
@@ -120,7 +117,6 @@ createRoot(document.getElementById("root")!).render(
                                     />
                                     <Route path="/garantias" element={gate(ph("Garantias"), { permission: "garantia.ver" })} />
                                     <Route path="/lembretes" element={gate(ph("Lembretes"), { permission: "lembretes.ver" })} />
-                                    <Route path="/pesquisas" element={gate(ph("Satisfação"), { permission: "pesquisa.ver", module: "pesquisa" })} />
                                     <Route path="/relatorios" element={gate(ph("Relatórios"), { permission: "relatorios.gerencial" })} />
                                     {/* equipe, perfil, mensagens, notificacoes, integracoes e auditoria: rotas reais em MODULE_ROUTES */}
                                     <Route path="/configuracoes" element={gate(ph("Configurações"), { permission: "configuracoes.editar" })} />

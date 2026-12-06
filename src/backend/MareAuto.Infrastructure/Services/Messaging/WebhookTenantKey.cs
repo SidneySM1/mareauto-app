@@ -21,7 +21,10 @@ public sealed class WebhookTenantKey
 
     private readonly byte[] _chave;
 
-    public WebhookTenantKey(IConfiguration cfg) : this(cfg["PublicLinks:Secret"] ?? cfg["Encryption:Key"]) { }
+    // `is { Length: > 0 }` e não `??`: no appsettings a chave costuma existir VAZIA, e `??` só cai na
+    // alternativa quando é nula. Mesmo defeito que derrubou o PublicLinkTokens na integração.
+    public WebhookTenantKey(IConfiguration cfg)
+        : this(cfg["PublicLinks:Secret"] is { Length: > 0 } proprio ? proprio : cfg["Encryption:Key"]) { }
 
     public WebhookTenantKey(string? segredo)
     {

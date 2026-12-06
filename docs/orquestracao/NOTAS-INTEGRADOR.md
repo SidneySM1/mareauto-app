@@ -117,4 +117,88 @@ docker run --rm -v "//c/Users/Sidney/mare-auto/src/backend://src:ro" mcr.microso
 13. **Status "sem registro" do plano** se chama `PlanStatus.NoRecord` (nome de `DOMINIO.md` §7), não `Unknown`. Rótulo: "Sem registro".
 14. **Adiamento de item do plano** (`SnoozedUntil`): enquanto vale, o item não escala para "vencendo"/"vencido" (fica "ok" com o previsto visível), para o Radar não insistir. Decisão do módulo, documentada no cálculo.
 15. **Plano de item inaplicável é removido** no recálculo (ex.: velas em veículo diesel) quando não há histórico nem ajuste manual; um registro existente prova a aplicabilidade e o plano fica.
-16. **Fora da Onda 1, por decisão dos módulos**: importação de clientes por planilha (endpoints respondem 501 `importacao_em_breve`, download do modelo CSV funciona), `GET /api/equipe/perfil/notificacoes` (P2), retenção de 2 anos da auditoria (AUD-01, precisa de job de expurgo) e geração de intervalos por IA / `MaintenanceSchedule` por modelo (MAN-04 e IA-05, P2 — a entidade existe, só a leitura).
+16. **`pesquisa_respondida` também falta em `Erros.Codigos`** (o módulo usa constante local, como `equipe` fez com `operacao_invalida`). É o segundo módulo a esbarrar nisso: ao acrescentar os dois códigos, vale revisar se a lista da fundação cobre os casos dos módulos.
+17. **Fora da Onda 1, por decisão dos módulos**: importação de clientes por planilha (endpoints respondem 501 `importacao_em_breve`, download do modelo CSV funciona), `GET /api/equipe/perfil/notificacoes` (P2), retenção de 2 anos da auditoria (AUD-01, precisa de job de expurgo) e geração de intervalos por IA / `MaintenanceSchedule` por modelo (MAN-04 e IA-05, P2 — a entidade existe, só a leitura).
+
+---
+
+# Onda 2
+
+## Registro de DI em `Program.cs`
+
+| Módulo | Chamada | Observação |
+|---|---|---|
+| pesquisa | `services.AddPesquisa();` | **depois de `AddMensagens()`**, para `survey.sent` cair no dispatcher real. Registra IPesquisaOsPort, ISurveyService e o SurveySendJob (tudo com escopo, porque dependem do AppDbContext) |
+
+## Rotas, menu, API e rótulos
+
+| Módulo | Rotas | Menu | API e rótulos |
+|---|---|---|---|
+| pesquisa | `pesquisaRoutes` (`/pesquisas`) e **`pesquisaPublicRoutes`** (`/p/pesquisa/:token`, fora do AppLayout — substituir o placeholder) | `pesquisaNavItems` (key `pesquisas`, grupo gestao) | `pesquisasApi` (+ `pesquisasKeys`); `export * from "./labels/pesquisa"` |
+
+## Ordem dos hooks de seed
+
+`SeedPesquisaDemoAsync` **precisa rodar depois do hook demo de `os`**: ele amarra as 4 pesquisas a ordens entregues reais. Se rodar antes, não semeia nada e completa no arranque seguinte. Como a ordem vem da ordem dos `Add<Modulo>()`, basta `AddOs()` antes de `AddPesquisa()`.
+
+## Migration da Onda 2
+
+- `satisfaction_surveys`: único `(TenantId, ServiceOrderId)` — é o que garante uma pesquisa por ordem —, mais índices por data de resposta, cliente, mecânico, `FollowUpRequired` e data de envio. O índice de `FollowUpRequired` ficou comum e não parcial de propósito: parcial quebra o SQLite dos testes.
+
+## Decisões dos módulos da Onda 2 (registrar no DOMINIO quando consolidar)
+
+1. **`NpsCategory`** (Promotor / Neutro / Detrator) é enum novo, criado porque back e front precisavam da mesma faixa num lugar só. Não está em `DOMINIO.md` §7.
+2. **Pesquisa sem consentimento não é criada** (em vez de criada e suprimida no envio), para a taxa de resposta não ser poluída por convite que nunca poderia sair. Fácil de inverter.
+3. **A rota pública da pesquisa não confere a flag do módulo**, de propósito: o convite só sai com a flag ligada, e desligar o módulo depois não deve transformar em erro um link que o cliente já recebeu. As rotas internas conferem.
+4. **`FollowUpDoneAt` não existe**: "retorno feito em" usa o `UpdatedAt`, já que a única atualização após a resposta é o retorno. Virar coluna própria é fácil se incomodar.
+5. **Resumo do período (NPS, média, taxa de resposta) é calculado em memória** sobre no máximo 5.000 linhas do recorte, para sair do período inteiro e não da página. Serve de sobra para uma oficina; se crescer, troca-se por agregação no banco sem mexer no contrato.
+
+## Módulo `os` — frontend entregue antes do backend: RECONCILIAR O CONTRATO
+
+O front e o back do módulo `os` foram escritos em paralelo contra `docs/API.md` §7. O front terminou primeiro e apontou **nove pontos em que o documento não decide**. Na integração, comparar linha a linha com o que o backend entregou e corrigir o lado que se afastou — e depois escrever a decisão em `API.md`, para o documento parar de ser ambíguo.
+
+| # | Ponto | Risco | O que o front assumiu |
+|---|---|---|---|
+| 1 | **`GET /api/os/{id}` não tem schema** em §7 (está em prosa) | **O maior**: nome de campo diferente quebra a tela em silêncio | `{os, checkin, orcamento, versoesOrcamento, itens, workLogsAbertos, pedidosDePeca, anexos, aceites, contatos, notas, garantias, pagamentos, acoesPermitidas, transicoesPermitidas, linkPublico}`, com `os` = `OsResumo` + campos de DOMINIO §2.6 em camelCase |
+| 2 | Checklist no check-in: §7 não aceita resultados no `PUT /checkin`, mas TELAS §3.8 põe o checklist como passo 1 | Decidir: ou §7 ganha `checklist[]`, ou TELAS vira 3 passos | check-in em 3 passos, checklist só em leitura (quem grava é `execucao`, API §9) |
+| 3 | **"Chegou" de uma OS agendada (T07)**: `POST /api/os/entrada` tem `osContatoId` (T05) mas nada para a OS agendada | **OS duplicada** se o backend não tratar | `agendamentoId` faz o backend aplicar T07 na OS existente |
+| 4 | Pré-preencher o wizard por `?agendamento=id`: TELAS §3.5 pede, mas não há rota documentada para ler o agendamento | Funciona por `?os=`, `?placa=`, `?cliente=` | só repassa o id |
+| 5 | Snapshot do termo de entrega na resposta (a impressão precisa) | | `os.termoEntrega` |
+| 6 | `pagarDepois` aparece como `null` sem schema | | `{parcelas?, vencimento?, observacao?}` (campo do financeiro) |
+| 7 | Nome do campo multipart no `PUT` que conclui anexo pendente | | `arquivo`, igual ao `POST` |
+| 8 | `filaPapel` em `POST /api/os/contato` sem domínio declarado | | `UserRole` (`Receptionist`/`Sales`) |
+| 9 | Corpo do `410 link_expirado` (§7.1) deve trazer nome e telefone da oficina | | lê `error.data.{oficina,telefone}` |
+
+### Decisões do front do `os` que valem registrar
+
+1. **Kanban sem `@dnd-kit`** (a dependência não está no `package.json`, que é do integrador): arraste por HTML5 nativo no desktop + menu "Mover para" para teclado e toque. Trocar depois é local a `components/shared/kanban.tsx`.
+2. **O `CustomerLookup` do módulo `clientes` já cria o cliente** quando o telefone não existe, então a entrada manda `cliente:{id}` e a criação do cliente deixa de ser transacional com a OS. Se incomodar, o ajuste é no `CustomerLookup`, não no `os`.
+3. **Pontes de leitura** em `osApi`: `mecanicos()` → `GET /api/equipe` e `baias()` → `GET /api/configuracoes/baias`, com falha virando lista vazia (mesmo padrão de `veiculosApi.buscarClientes`).
+4. Abas que a tela de detalhe espera receber: `orcamento` (20), `execucao` (30), `financeiro` (70, com `module:"financeiro"`), `garantias` (80). Passo da entrega: `pagamento` (20) do financeiro — sem ele, a conferência mostra o toggle informativo.
+
+## Módulo `agenda`
+
+- **DI**: `services.AddAgenda();` — registra AvailabilityService, AppointmentService, o `DailyAgendaJob` (sem worker próprio; o SchedulerWorker da fundação executa) e, com `TryAddScoped`, a implementação neutra da porta para o `os`. Tudo com escopo.
+- **Front**: `agendaRoutes` (`/agenda`), `agendaNavItems` (key `agenda`, grupo operacao), `agendaApi` (+ `agendaKeys`), `export * from "./labels/agenda"`. Componentes reaproveitáveis: `WeekView`, `DayList`, `AppointmentCard`, `AppointmentSlideout`, `BlockSheet`.
+- **Seed**: `PorTenant` cria 4 baias e os 7 horários da semana (seg–sex 08–18 com almoço, sábado até meio-dia, domingo fechado), idempotente e servindo de "restaurar padrão" para o módulo `configuracoes`; `Demo` cria 2 agendamentos futuros.
+- **Migration**: `bays`, `working_hours`, `schedule_blocks`, `appointments` (com `xmin`). `appointments.service_catalog_item_ids` é coleção primitiva → `uuid[]` no PostgreSQL e JSON no SQLite dos testes. `Appointment.ServiceOrderId` é `Guid?` sem FK nem navegação, de propósito.
+
+### ADAPTADOR QUE EU PRECISO ESCREVER: `IAgendaServiceOrderPort` → `IServiceOrderService`
+
+A agenda declarou a porta `MareAuto.Infrastructure.Services.Schedule.IAgendaServiceOrderPort` com `Disponivel`, `OsAbertaDoVeiculoAsync`, `GarantirOsAgendadaAsync(contexto, osId?)` (osId informado = T04 na OS existente; nulo = T02 cria Agendada), `AplicarChegadaAsync` (T07), `CancelarOsDoAgendamentoAsync` (T08), `ResumosAsync` e `PatioPorStatusAsync`. Registrar o adaptador **antes** (ou com `Replace`), já que o padrão usa `TryAddScoped`.
+
+Quatro regras do contrato, que o adaptador tem de respeitar:
+1. usa o **mesmo `AppDbContext` e a mesma transação** do chamador — sem `SaveChanges` nem transação própria; quem confirma é a agenda, com `IUnitOfWork.CommitAsync`;
+2. o adaptador **não** publica `appointment.created` (a agenda publica, uma vez só); publica os eventos da OS da transição (`service_order.checked_in` em T07, `service_order.cancelled` em T08);
+3. o adaptador grava o histórico de status e o `ActivityLog` **da OS**; a agenda grava o do agendamento;
+4. o `Codigo` devolvido usa os códigos de `API.md` §24 — a agenda mapeia `transicao_invalida` para 409 e o resto para 400.
+
+### Respostas e pendências que a agenda trouxe
+
+- **Resolve a ambiguidade nº 4 do `os`**: o wizard de Nova entrada lê o agendamento por `GET /api/agenda/{id}` (rota extra, a documentar em `API.md` §10).
+- Outra rota extra a documentar: `GET /api/agenda/opcoes` (baias, mecânicos, serviços com duração, horários, flags do usuário).
+- **`503 os_nao_disponivel` não está em `API.md` §24** — código novo para distinguir "módulo não ligado" de erro de validação. Decidir: documentar ou trocar por 400.
+- **Baias e horários não têm rota na agenda**: são `/api/configuracoes/baias` e `/horarios`, do módulo `configuracoes` (Onda 2c), que pode reusar `AgendaSeedDefaults` no "restaurar padrão". Até lá, o `baias()` do `osApi` devolve lista vazia, como previsto.
+- **Arrastar para reagendar não foi feito** de propósito: mover o card em silêncio esconderia o conflito de baia/mecânico. O reagendamento passa pelo slideout, que mostra o aviso e o "Agendar mesmo assim". O arraste pode entrar depois chamando a mesma rota.
+- `enviarConfirmacao=false` hoje suprime o evento inteiro, inclusive o aviso interno à Recepção. Suprimir só o canal do cliente exige um gancho por canal no dispatcher (módulo `mensagens`).
+- O lembrete de reagendar após não comparecer é do módulo `lembretes`: a agenda só publica `appointment.no_show`.
+- `team.daily_agenda` está fixo em 07:30 (`DailyAgendaJob.Horario`); virar configurável exige um campo em `TenantSettings`.

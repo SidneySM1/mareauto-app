@@ -1,0 +1,272 @@
+using MareAuto.Domain.Abstractions;
+using MareAuto.Domain.Entities;
+using MareAuto.Domain.Enums;
+using MareAuto.Domain.Events;
+using MareAuto.Infrastructure.Data;
+using MareAuto.Infrastructure.Services.Vehicles;
+using Microsoft.EntityFrameworkCore;
+
+namespace MareAuto.Infrastructure.Services.ServiceOrders;
+
+/// <summary>
+/// Check-in completo (OS-04): o que a Nova entrada deixou pela metade. Guarda km e combustível,
+/// as avarias no mapa de 18 zonas, os itens deixados no carro e o termo de entrada assinado.
+///
+/// <c>Concluir=true</c> é o que zera <c>ServiceOrder.CheckInIncomplete</c> — e é esse campo que os
+/// gates <c>RequireFullCheckIn</c>/<c>RequireCheckInPhotos</c> consultam antes de deixar enviar o
+/// orçamento (T11/T13). O checklist de entrada em si é do módulo <c>execucao</c>
+/// (<c>ChecklistResult</c> com <c>ChecklistKind.CheckIn</c>).
+/// </summary>
+public sealed class CheckInService
+{
+    private readonly AppDbContext _db;
+    private readonly IUnitOfWork _uow;
+    private readonly IActivityLogger _log;
+    private readonly AcceptanceService _aceites;
+    private readonly AttachmentService _anexos;
+    private readonly OsTermos _termos;
+    private readonly MileageService? _km;
+
+    public CheckInService(AppDbContext db, IUnitOfWork uow, IActivityLogger log, AcceptanceService aceites,
+        AttachmentService anexos, OsTermos termos, MileageService? km = null)
+    {
+        _db = db;
+        _uow = uow;
+        _log = log;
+        _aceites = aceites;
+        _anexos = anexos;
+        _termos = termos;
+        _km = km;
+    }
+
+    /// <summary>Uma avaria marcada no mapa.</summary>
+    /// <param name="Zona">Código de uma das 18 zonas (DOMINIO §2.6).</param>
+    /// <param name="Tipo">Risco, amassado, trincado…</param>
+    /// <param name="Severidade">Leve, média, grave.</param>
+    /// <param name="Descricao">Observação livre.</param>
+    /// <param name="PreExistente">Já estava no carro na entrada (padrão).</param>
+    /// <param name="AnexoId">Foto da avaria.</param>
+    public sealed record AvariaInformada(string Zona, DamageType Tipo, DamageSeverity Severidade,
+        string? Descricao = null, bool PreExistente = true, Guid? AnexoId = null);
+
+    /// <summary>Check-in a gravar (PUT de API §7).</summary>
+    public sealed record PedidoDeCheckIn(
+        Guid TenantId,
+        Guid OsId,
+        int? Km = null,
+        short? Combustivel = null,
+        string? ItensDeixados = null,
+        string? Observacoes = null,
+        bool? ClientePresente = null,
+        IReadOnlyList<AvariaInformada>? Avarias = null,
+        bool Concluir = false,
+        bool CorrigirKm = false,
+        Guid? AtorId = null,
+        string? AtorNome = null);
+
+    /// <summary>Check-in como está hoje, para a tela abrir preenchida.</summary>
+    public sealed record CheckInAtual(
+        Guid? InspecaoId,
+        int? Km,
+        short? Combustivel,
+        string? ItensDeixados,
+        string? Observacoes,
+        bool ClientePresente,
+        bool Concluido,
+        DateTime? ConcluidoEm,
+        IReadOnlyList<VehicleDamage> Avarias,
+        IReadOnlyList<Attachment> Fotos,
+        AcceptanceRecord? Aceite,
+        string TermoTexto,
+        int FotosMinimas,
+        bool ExigeFotos,
+        bool ExigeCheckInCompleto);
+
+    public async Task<CheckInAtual?> ObterAsync(Guid tenantId, Guid osId, CancellationToken ct)
+    {
+        var os = await _db.ServiceOrders.AsNoTracking().FirstOrDefaultAsync(o => o.Id == osId && o.TenantId == tenantId, ct);
+        if (os is null) return null;
+
+        var inspecao = await _db.CheckInInspections.AsNoTracking().FirstOrDefaultAsync(i => i.ServiceOrderId == osId, ct);
+        var avarias = inspecao is null
+            ? []
+            : await _db.VehicleDamages.AsNoTracking().Where(d => d.InspectionId == inspecao.Id).ToListAsync(ct);
+        var fotos = await _anexos.DaOsAsync(tenantId, osId, ct);
+        var aceite = (await _aceites.DaOsAsync(tenantId, osId, ct, AcceptanceKind.CheckIn)).FirstOrDefault();
+        var settings = await SettingsAsync(tenantId, ct);
+
+        return new CheckInAtual(
+            inspecao?.Id,
+            inspecao?.Mileage ?? os.MileageIn,
+            inspecao?.FuelLevel ?? os.FuelLevelIn,
+            os.ItemsLeftInVehicle,
+            inspecao?.GeneralNotes,
+            inspecao?.CustomerPresent ?? true,
+            inspecao?.CompletedAt is not null && !os.CheckInIncomplete,
+            inspecao?.CompletedAt,
+            avarias,
+            fotos.Where(f => f.Stage == AttachmentStage.CheckIn).ToList(),
+            aceite,
+            await _termos.TermoDeEntradaAsync(os, ct),
+            settings.MinCheckInPhotos,
+            settings.RequireCheckInPhotos,
+            settings.RequireFullCheckIn);
+    }
+
+    /// <summary>
+    /// Grava (ou completa) o check-in. Com <c>Concluir=true</c> confere os gates da oficina antes de
+    /// marcar como completo: fotos mínimas quando <c>RequireCheckInPhotos</c> está ligado.
+    /// </summary>
+    public async Task<(CheckInInspection? Inspecao, IReadOnlyList<string> Avisos, OsErro? Erro)> SalvarAsync(
+        PedidoDeCheckIn pedido, CancellationToken ct)
+    {
+        var os = await _db.ServiceOrders.FirstOrDefaultAsync(o => o.Id == pedido.OsId && o.TenantId == pedido.TenantId, ct);
+        if (os is null) return (null, [], new OsErro(CodigosDeErro.NaoEncontrado, "OS não encontrada."));
+        if (os.Status is ServiceOrderStatus.Cancelled)
+            return (null, [], new OsErro(CodigosDeErro.TransicaoInvalida, "Esta OS está cancelada."));
+
+        var avisos = new List<string>();
+        var settings = await SettingsAsync(pedido.TenantId, ct);
+
+        var inspecao = await _db.CheckInInspections.FirstOrDefaultAsync(i => i.ServiceOrderId == os.Id, ct);
+        if (inspecao is null)
+        {
+            inspecao = new CheckInInspection
+            {
+                TenantId = os.TenantId,
+                ServiceOrderId = os.Id,
+                Mileage = pedido.Km ?? os.MileageIn ?? 0,
+                FuelLevel = pedido.Combustivel ?? os.FuelLevelIn ?? 4,
+                PerformedById = pedido.AtorId,
+                PerformedAt = DateTime.UtcNow,
+                CustomerPresent = pedido.ClientePresente ?? true,
+            };
+            _db.CheckInInspections.Add(inspecao);
+        }
+
+        if (pedido.Km is { } km)
+        {
+            inspecao.Mileage = km;
+            os.MileageIn = km;
+
+            var veiculo = await _db.Vehicles.FirstOrDefaultAsync(v => v.Id == os.VehicleId && v.TenantId == os.TenantId, ct);
+            if (veiculo is not null && _km is not null)
+            {
+                var r = await _km.RegistrarAsync(veiculo, km, MileageSource.CheckIn, pedido.AtorId,
+                    correcao: pedido.CorrigirKm, motivoCorrecao: "Check-in da OS", osId: os.Id, ct: ct);
+                if (!r.Gravado && r.Aviso is not null) avisos.Add(r.Aviso);
+            }
+        }
+
+        if (pedido.Combustivel is { } combustivel)
+        {
+            var nivel = (short)Math.Clamp((int)combustivel, 0, 8);
+            inspecao.FuelLevel = nivel;
+            os.FuelLevelIn = nivel;
+        }
+
+        if (pedido.Observacoes is not null) inspecao.GeneralNotes = Corta(pedido.Observacoes, 2000);
+        if (pedido.ClientePresente is { } presente) inspecao.CustomerPresent = presente;
+        if (pedido.ItensDeixados is not null) os.ItemsLeftInVehicle = Corta(pedido.ItensDeixados, 1000);
+
+        // Avarias são substituídas por completo: a tela manda o mapa inteiro a cada gravação.
+        if (pedido.Avarias is not null)
+        {
+            var zonaInvalida = pedido.Avarias.FirstOrDefault(a => !VehicleDamage.ZonaValida(a.Zona));
+            if (zonaInvalida is not null)
+                return (null, avisos, new OsErro(CodigosDeErro.Validacao,
+                    $"Zona de avaria desconhecida: {zonaInvalida.Zona}."));
+
+            // SaveChanges antes de apagar/recriar: a inspeção pode ter acabado de nascer e as avarias
+            // precisam do Id dela.
+            await _db.SaveChangesAsync(ct);
+
+            var antigas = await _db.VehicleDamages.Where(d => d.InspectionId == inspecao.Id).ToListAsync(ct);
+            _db.VehicleDamages.RemoveRange(antigas);
+
+            foreach (var a in pedido.Avarias)
+                _db.VehicleDamages.Add(new VehicleDamage
+                {
+                    TenantId = os.TenantId,
+                    InspectionId = inspecao.Id,
+                    Zone = a.Zona,
+                    DamageType = a.Tipo,
+                    Severity = a.Severidade,
+                    Description = Corta(a.Descricao, 300),
+                    PreExisting = a.PreExistente,
+                    AttachmentId = a.AnexoId,
+                });
+        }
+
+        if (pedido.Concluir)
+        {
+            if (settings.RequireCheckInPhotos)
+            {
+                var fotos = await _db.Attachments.CountAsync(a =>
+                    a.ServiceOrderId == os.Id && a.Stage == AttachmentStage.CheckIn && a.Kind == AttachmentKind.Photo
+                    && a.DeletedAt == null && a.UploadStatus != UploadStatus.Failed, ct);
+                if (fotos < settings.MinCheckInPhotos)
+                    return (null, avisos, new OsErro(CodigosDeErro.FotosMinimas,
+                        $"Esta oficina pede {settings.MinCheckInPhotos} fotos na entrada; há {fotos}."));
+            }
+
+            inspecao.CompletedAt = DateTime.UtcNow;
+            os.CheckInIncomplete = false;
+        }
+
+        _log.Log(os.TenantId, pedido.AtorId, pedido.AtorNome ?? "Usuário", OsEventKeys.EntidadeOs, os.Id,
+            pedido.Concluir ? "checkin.concluido" : "checkin.salvo",
+            new { km = pedido.Km, combustivel = pedido.Combustivel, avarias = pedido.Avarias?.Count ?? 0, concluir = pedido.Concluir });
+
+        await _uow.CommitAsync(ct);
+        return (inspecao, avisos, null);
+    }
+
+    /// <summary>
+    /// Termo de entrada aceito (<c>POST /api/os/{id}/checkin/aceite</c>): grava o
+    /// <see cref="AcceptanceRecord"/> <c>CheckIn</c> com o texto exato e o consentimento de marketing.
+    /// </summary>
+    public async Task<(AcceptanceRecord? Aceite, OsErro? Erro)> RegistrarAceiteAsync(
+        Guid tenantId, Guid osId, string nomeAssinante, string? assinaturaBase64, bool consentimentoMarketing,
+        AcceptanceMethod metodo, string? documento, string? vinculo, Guid? testemunhaId,
+        string? ip, string? userAgent, Guid? atorId, string? atorNome, CancellationToken ct)
+    {
+        var os = await _db.ServiceOrders.FirstOrDefaultAsync(o => o.Id == osId && o.TenantId == tenantId, ct);
+        if (os is null) return (null, new OsErro(CodigosDeErro.NaoEncontrado, "OS não encontrada."));
+
+        var termo = await _termos.TermoDeEntradaAsync(os, ct);
+        var (aceite, erro) = await _aceites.RegistrarAsync(new AcceptanceService.PedidoDeAceite(
+            TenantId: tenantId,
+            OsId: osId,
+            Tipo: AcceptanceKind.CheckIn,
+            Metodo: metodo,
+            NomeAssinante: nomeAssinante,
+            Documento: documento,
+            Vinculo: vinculo,
+            TestemunhaId: testemunhaId ?? atorId,
+            Ip: ip,
+            UserAgent: userAgent,
+            TermoTexto: termo,
+            ConteudoAceito: [$"km:{os.MileageIn}", $"combustivel:{os.FuelLevelIn}", $"itens:{os.ItemsLeftInVehicle}"],
+            AssinaturaBase64: assinaturaBase64,
+            ConsentimentoMarketing: consentimentoMarketing,
+            AtorId: atorId,
+            AtorNome: atorNome), ct);
+
+        if (erro is not null) return (null, erro);
+
+        await _uow.CommitAsync(ct);
+        return (aceite, null);
+    }
+
+    private async Task<TenantSettings> SettingsAsync(Guid tenantId, CancellationToken ct) =>
+        await _db.TenantSettings.IgnoreQueryFilters().AsNoTracking().FirstOrDefaultAsync(s => s.TenantId == tenantId, ct)
+        ?? new TenantSettings { TenantId = tenantId };
+
+    private static string? Corta(string? valor, int max)
+    {
+        if (string.IsNullOrWhiteSpace(valor)) return null;
+        var limpo = valor.Trim();
+        return limpo.Length <= max ? limpo : limpo[..max];
+    }
+}

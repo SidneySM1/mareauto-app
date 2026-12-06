@@ -65,8 +65,43 @@ public static partial class SeedData
         if (cfg.GetValue("Seed:Demo", false))
         {
             sp.GetRequiredService<CurrentTenant>().Limpar();
-            await SeedDemoAsync(db, ct);
+            var tenantDemo = await SeedDemoAsync(db, ct);
+            await RecalcularPlanoPreventivoAsync(sp, tenantDemo, log, ct);
             log.LogInformation("Tenant de demonstração '{Slug}' pronto ({Email} / {Senha}).", DemoSlug, DemoEmail, DemoSenha);
+        }
+    }
+
+    /// <summary>
+    /// Recalcula o plano preventivo do tenant depois de TODOS os hooks, e não como um hook a mais.
+    /// </summary>
+    /// <remarks>
+    /// ── POR QUE FORA DA FILA DE HOOKS (integração, 06/12/2026) ──────────────────
+    ///
+    /// Os hooks rodam na ordem em que os módulos são registrados, e aqui duas necessidades se
+    /// cruzam: os TIPOS de manutenção precisam existir ANTES do catálogo (que liga cada serviço ao
+    /// seu tipo por código), e o PLANO precisa ser calculado DEPOIS das ordens de serviço (que
+    /// criam o histórico de manutenção). Como manutenção registra os dois hooks de uma vez, não há
+    /// ordem única que satisfaça as duas — então o cálculo sai da fila e acontece no fim.
+    ///
+    /// Sem isto, o tenant de demonstração abriria com todo item "sem registro" e o Radar nasceria
+    /// sem nada a sugerir, embora o histórico estivesse ali. O worker das 02:00 arrumaria sozinho,
+    /// mas só no dia seguinte — tarde demais para quem acabou de subir o sistema para ver.
+    ///
+    /// Silencioso de propósito quando o módulo de manutenção não está registrado: é opcional.
+    /// </remarks>
+    private static async Task RecalcularPlanoPreventivoAsync(IServiceProvider sp, Guid tenantId, ILogger log, CancellationToken ct)
+    {
+        var calculadora = sp.GetService<Services.Maintenance.IMaintenancePlanCalculator>();
+        if (calculadora is null) return;
+
+        try
+        {
+            await calculadora.RecalcularTenantAsync(tenantId, ct);
+        }
+        catch (Exception ex)
+        {
+            // O seed não pode derrubar o arranque: o plano é consequência, não pré-requisito.
+            log.LogWarning(ex, "Não foi possível recalcular o plano preventivo do tenant de demonstração.");
         }
     }
 

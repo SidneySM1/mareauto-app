@@ -69,8 +69,16 @@ public class PublicLinkTokensTests
     {
         var tokens = new PublicLinkTokens(Segredo);
         var token = tokens.Create(PublicLinkScopes.ServiceOrder, Guid.NewGuid(), 1);
-        var ultimo = token[^1] == 'A' ? 'B' : 'A';
-        var adulterado = token[..^1] + ultimo;
+
+        // TROCA UM CARACTERE DO MEIO, e não o último: no Base64Url o último caractere carrega bits
+        // de preenchimento que nem sempre pertencem a um byte do conteúdo, então trocá-lo às vezes
+        // decodifica para exatamente os mesmos bytes e o token continua válido. O teste passava
+        // quase sempre e falhava sozinho de vez em quando, dependendo do Guid sorteado.
+        var meio = token.Length / 2;
+        var trocado = token[meio] == 'A' ? 'B' : 'A';
+        var adulterado = token[..meio] + trocado + token[(meio + 1)..];
+
+        Assert.NotEqual(token, adulterado);
         Assert.False(tokens.Validate(adulterado, PublicLinkScopes.ServiceOrder, 1));
     }
 
