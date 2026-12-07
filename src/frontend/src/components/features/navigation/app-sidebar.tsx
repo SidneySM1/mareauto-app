@@ -1,13 +1,14 @@
 // Sidebar fixa de 280 px (≥ lg) e a mesma lista na gaveta do celular (TELAS §1.1/§1.2): logo → busca (abre a
 // CommandPalette, mostra Ctrl K) → botão Nova entrada → grupos de itens → AccountCard. O destaque do item ativo vem
 // do CSS `.app-sidebar` em globals.css. Itens já chegam filtrados por permissão/flag (filterNavItems).
-import { Fragment, useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Plus, SearchLg, XClose } from "@untitledui/icons";
 import { Dialog as AriaDialog, Modal as AriaModal, ModalOverlay as AriaModalOverlay } from "react-aria-components";
 import { NavItemBase } from "@/components/application/app-navigation/base-components/nav-item";
 import { Button } from "@/components/base/buttons/button";
 import { NotificationBell } from "@/components/features/mensagens/notification-bell";
 import { AccountCard } from "@/components/features/navigation/account-card";
+import { IconeMagico } from "@/components/shared/icone-magico";
 import { NOVA_ENTRADA_HREF, type NavBadgeKey, type NavItem, groupNavItems, isNavItemActive } from "@/components/features/navigation/nav-items";
 import type { MeUsuario, TenantResumo } from "@/lib/api/types";
 import { cx } from "@/utils/cx";
@@ -82,27 +83,23 @@ export function SidebarContent({
                         <p className="px-2 pb-1 text-xs font-semibold tracking-wide text-quaternary uppercase">{group.label}</p>
                         {group.items.map((item) => {
                             const badge = item.badge ? badges?.[item.badge] : undefined;
-                            const link = (
+                            return (
                                 <NavItemBase
+                                    key={item.key}
                                     type="link"
                                     href={item.href}
                                     icon={item.icon}
                                     badge={badge && badge > 0 ? badge : undefined}
                                     current={isNavItemActive(item.href, activeUrl)}
                                 >
-                                    {item.label}
+                                    {/* A varinha vai DENTRO do rótulo, à direita, porque o NavItemBase
+                                        não tem encaixe para adorno no fim e mexer nele atenderia uma
+                                        tela à custa do menu inteiro. `ml-auto` empurra para a borda. */}
+                                    <span className="flex w-full items-center gap-2">
+                                        <span className="truncate">{item.label}</span>
+                                        {item.destaque && <IconeMagico className="ml-auto size-4 shrink-0" />}
+                                    </span>
                                 </NavItemBase>
-                            );
-                            // O destaque é por CSS num invólucro (`.nav-destaque` em globals.css) em
-                            // vez de prop nova no NavItemBase: aquele componente é base do Untitled
-                            // UI, usado por todo o menu, e mexer nele para atender uma tela só é
-                            // trocar um problema local por um global.
-                            return item.destaque ? (
-                                <div key={item.key} className="nav-destaque rounded-md">
-                                    {link}
-                                </div>
-                            ) : (
-                                <Fragment key={item.key}>{link}</Fragment>
                             );
                         })}
                     </div>

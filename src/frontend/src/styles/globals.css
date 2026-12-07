@@ -291,45 +291,30 @@ select:-webkit-autofill {
         0 2px 8px -2px color-mix(in srgb, var(--color-radar-to) 40%, transparent);
 }
 
+/* Fim do degradê da varinha: um violeta que o degradê do Radar não alcança. O do
+   Radar cobre áreas grandes (botão de Match, borda do cartão, cabeçalho do deck) e
+   por isso é sóbrio; a varinha tem 16 px e pode ser viva — é o que faz ela parecer
+   mágica em vez de mais um ícone cinza no menu. */
+.theme-mare {
+    --color-varinha-fim: #a855f7;
+}
+
+/* Traço do ícone no degradê (ver components/shared/icone-magico.tsx). Ícone do Untitled UI é SVG de
+   contorno, e `background-clip: text` não vale para traço: o caminho é apontar o `stroke` para um
+   <linearGradient> do documento. Regra de CSS vence atributo de apresentação, então o
+   `stroke="currentColor"` que o componente escreve cede sem precisar reescrever o ícone. */
+.icone-magico {
+    stroke: url(#gradiente-varinha-magica);
+}
+
 /* ── Item de menu em destaque ───────────────────────────────────────────────
-   Hoje só o Radar. O ícone sai do cinza padrão e ganha a cor do degradê, com um
-   fundo translúcido de 7%, para a feature principal ser achada sem procurar. A
-   especificidade precisa passar da regra de `a[aria-current="page"]` que já
-   existe mais acima, por isso `.app-sidebar .nav-destaque`. */
-.nav-destaque {
-    position: relative;
-}
+   Hoje só o Radar, e o selo é A VARINHA à direita — mais nada.
 
-/* A barra no degradê é o que de fato distingue o Radar. O fundo translúcido
-   sozinho ficava parecido demais com o item ATIVO do menu, e aí o destaque
-   passava a dizer "você está aqui" em vez de "isto aqui é especial" — dois
-   significados diferentes competindo pelo mesmo sinal visual. A barra não
-   existe em nenhum outro item, então não há o que confundir. */
-.nav-destaque::before {
-    content: "";
-    position: absolute;
-    top: 50%;
-    left: 0;
-    height: 60%;
-    width: 3px;
-    transform: translateY(-50%);
-    border-radius: 999px;
-    background-image: var(--gradient-radar);
-}
-
-.nav-destaque a svg {
-    color: var(--color-radar-via);
-}
-.nav-destaque a:not([aria-current="page"]) {
-    background: color-mix(in srgb, var(--color-radar-via) 5%, transparent);
-}
-.app-sidebar .nav-destaque a[aria-current="page"] {
-    background: color-mix(in srgb, var(--color-radar-via) 16%, transparent) !important;
-}
-.app-sidebar .nav-destaque a[aria-current="page"] svg,
-.app-sidebar .nav-destaque a[aria-current="page"] span {
-    color: var(--color-radar-to) !important;
-}
+   Antes havia fundo translúcido e uma barra em degradê à esquerda. O fundo era o erro: deixava o
+   item parecendo SELECIONADO o tempo todo, competindo com o item que de fato está ativo. Dizia
+   "você está aqui" quando queria dizer "isto é especial", que são significados diferentes
+   disputando o mesmo sinal visual. Fundo e barra saíram; o ícone da esquerda voltou à cor normal,
+   para a varinha ser o único acento. */
 
 /* ── Controles de uma linha de filtros: todos com a MESMA altura ────────────
    Medido na lista de OS antes da correção: campo de busca com 40 px, dois

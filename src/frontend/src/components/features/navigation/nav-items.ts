@@ -68,9 +68,10 @@ export interface NavItem {
     /** Esconde no MoreSheet do celular (itens de Operação já estão na barra inferior). */
     hideInMoreSheet?: boolean;
     /**
-     * Item em destaque no menu: ícone no degradê do Radar e fundo translúcido
-     * (`.nav-destaque` em globals.css). É deliberadamente raro — hoje só o Radar, que é a
-     * feature principal do sistema. Dois itens em destaque não destacam nenhum.
+     * Item em destaque no menu: ganha a VARINHA em degradê à direita do rótulo (`IconeMagico`).
+     * É deliberadamente raro — hoje só o Radar, que é a feature principal do sistema. Dois itens em
+     * destaque não destacam nenhum. Não há fundo nem barra: fundo colorido parecia seleção e
+     * competia com o item realmente ativo.
      */
     destaque?: boolean;
 }
@@ -79,6 +80,9 @@ export const NOVA_ENTRADA_HREF = "/os/nova";
 
 /** Todas as telas de TELAS §1.1 (apontam para rotas placeholder até os módulos entregarem as páginas). */
 export const BASE_NAV_ITEMS: NavItem[] = [
+    // RADAR PRIMEIRO, antes até do Início: é a feature que o dono quer que a equipe abra todo dia,
+    // e item que se procura é item que não se usa. A ordem dentro do grupo é a ordem desta lista.
+    { key: "radar", label: "Radar", href: "/radar", icon: Target04, group: "operacao", permission: "radar.ver", module: "radar", hideInMoreSheet: true, destaque: true },
     // Operação
     { key: "inicio", label: "Início", href: "/", icon: HomeLine, group: "operacao", permission: "relatorios.operacional", hideInMoreSheet: true },
     { key: "os", label: "Ordens de serviço", href: "/os", icon: ClipboardCheck, group: "operacao", permission: "os.ver", hideInMoreSheet: true },
@@ -91,7 +95,6 @@ export const BASE_NAV_ITEMS: NavItem[] = [
         group: "operacao",
         roles: ["Owner", "Manager", "Receptionist", "Mechanic", "MechanicAssistant"],
     },
-    { key: "radar", label: "Radar", href: "/radar", icon: Target04, group: "operacao", permission: "radar.ver", module: "radar", hideInMoreSheet: true, destaque: true },
     { key: "agenda", label: "Agenda", href: "/agenda", icon: Calendar, group: "operacao", permission: "agenda.ver" },
     // Cadastros
     { key: "clientes", label: "Clientes", href: "/clientes", icon: Users01, group: "cadastros", permission: "clientes.ver" },
