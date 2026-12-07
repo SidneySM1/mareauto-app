@@ -13,7 +13,6 @@ import { useNavigate, useSearchParams } from "react-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { SearchLg, ShieldTick } from "@untitledui/icons";
 import { Badge } from "@/components/base/badges/badges";
-import { Button } from "@/components/base/buttons/button";
 import { Input } from "@/components/base/input/input";
 import { PaginationCardDefault } from "@/components/application/pagination/pagination";
 import { MobileList } from "@/components/application/table/mobile-list";
@@ -24,7 +23,7 @@ import { EmptyState, NoResults } from "@/components/shared/empty-state";
 import { ErrorState } from "@/components/shared/error-state";
 import { FilterBar } from "@/components/shared/filter-bar";
 import { PlateBadge } from "@/components/shared/plate-badge";
-import { Can } from "@/components/shared/role-gate";
+import { RowActions } from "@/components/shared/row-actions";
 import { SkeletonList } from "@/components/shared/skeleton-list";
 import { errorMessage } from "@/lib/api";
 import type { GarantiaItem, GarantiasFiltro } from "@/lib/api/garantia";
@@ -52,7 +51,7 @@ const TOM_DO_VENCIMENTO = {
 } as const;
 
 export default function GarantiasPage() {
-    const { tenant } = useAuth();
+    const { tenant, can } = useAuth();
     const navigate = useNavigate();
     const [params, setParams] = useSearchParams();
 
@@ -189,14 +188,12 @@ export default function GarantiasPage() {
                                                 <span className="text-xs text-quaternary">{garantia.cliente?.nome ?? "—"}</span>
                                             </div>
                                         </Table.Cell>
-                                        <Table.Cell className="tabular-nums">
-                                            {garantia.osNumero > 0 ? (
-                                                <Button size="sm" color="link-gray" className="min-h-11" onClick={() => navigate(`/os/${garantia.osId}`)}>
-                                                    #{garantia.osNumero}
-                                                </Button>
-                                            ) : (
-                                                "—"
-                                            )}
+                                        {/* Só o número: abrir a OS virou item do menu de ações, no fim
+                                            da linha. Um botão no meio da tabela competia com a ação
+                                            principal e deixava a linha com dois pontos de clique
+                                            concorrentes. */}
+                                        <Table.Cell className="text-tertiary tabular-nums">
+                                            {garantia.osNumero > 0 ? `#${garantia.osNumero}` : "—"}
                                         </Table.Cell>
                                         <Table.Cell>
                                             <div className="flex flex-col">
@@ -220,28 +217,44 @@ export default function GarantiasPage() {
                                             </div>
                                         </Table.Cell>
                                         <Table.Cell>
-                                            <div className="flex justify-end gap-1">
-                                                {garantia.podeAcionar && (
-                                                    <Can permission="garantia.acionar">
-                                                        <Button
-                                                            size="sm"
-                                                            color="secondary"
-                                                            className="min-h-11"
-                                                            isLoading={abrirRetorno.isPending && abrirRetorno.variables?.id === garantia.id}
-                                                            onClick={() => abrirRetorno.mutate(garantia)}
-                                                        >
-                                                            Abrir retorno
-                                                        </Button>
-                                                    </Can>
-                                                )}
-                                                {garantia.status === "Active" && (
-                                                    <Can permission="garantia.editar">
-                                                        <Button size="sm" color="link-destructive" className="min-h-11" onClick={() => setEmAnulacao(garantia)}>
-                                                            Anular
-                                                        </Button>
-                                                    </Can>
-                                                )}
-                                            </div>
+                                            {/* Antes esta linha tinha TRÊS estilos de botão ao mesmo
+                                                tempo: a OS como link cinza numa célula, "Abrir
+                                                retorno" como secundário e "Anular" como link
+                                                vermelho. O padrão agora é um só, e a ação que tira
+                                                o direito do cliente vai para o menu — destrutiva
+                                                não fica a um toque errado da que só abre. */}
+                                            <RowActions
+                                                menuLabel={`Mais ações da garantia de ${garantia.descricao}`}
+                                                acoes={[
+                                                    ...(garantia.podeAcionar && can("garantia.acionar")
+                                                        ? [
+                                                              {
+                                                                  chave: "retorno",
+                                                                  rotulo: "Abrir retorno",
+                                                                  isLoading: abrirRetorno.isPending && abrirRetorno.variables?.id === garantia.id,
+                                                                  onAction: () => abrirRetorno.mutate(garantia),
+                                                              },
+                                                          ]
+                                                        : []),
+                                                    // No menu, e não na linha: o número da OS já está
+                                                    // na coluna ao lado, e repetir "Abrir OS #11" em
+                                                    // toda linha enchia a tabela de um botão que
+                                                    // competia com a ação que importa.
+                                                    ...(garantia.osNumero > 0
+                                                        ? [
+                                                              {
+                                                                  chave: "os",
+                                                                  rotulo: `Abrir OS #${garantia.osNumero}`,
+                                                                  soNoMenu: true,
+                                                                  onAction: () => navigate(`/os/${garantia.osId}`),
+                                                              },
+                                                          ]
+                                                        : []),
+                                                    ...(garantia.status === "Active" && can("garantia.editar")
+                                                        ? [{ chave: "anular", rotulo: "Anular garantia", destrutiva: true, onAction: () => setEmAnulacao(garantia) }]
+                                                        : []),
+                                                ]}
+                                            />
                                         </Table.Cell>
                                     </Table.Row>
                                 )}

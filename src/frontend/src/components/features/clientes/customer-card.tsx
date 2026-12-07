@@ -2,12 +2,11 @@
 // resumido. Mostra só o que decide uma ação: nome, telefone com selo de WhatsApp, tipo, cidade,
 // última visita e um aviso quando o cliente está fora das mensagens de marketing.
 import type { ReactNode } from "react";
-import { Building02, MessageChatCircle, Phone, User01 } from "@untitledui/icons";
+import { Building02, MessageChatCircle, User01 } from "@untitledui/icons";
 import { Badge } from "@/components/base/badges/badges";
-import { Button } from "@/components/base/buttons/button";
+import { ContactActions } from "@/components/shared/contact-actions";
 import type { ClienteLista } from "@/lib/api/clientes";
 import { CUSTOMER_TYPE_SHORT_LABELS } from "@/lib/labels/clientes";
-import { telLink, whatsAppLink } from "@/utils/phone";
 import { cx } from "@/utils/cx";
 
 export interface CustomerCardProps {
@@ -87,30 +86,9 @@ export function CustomerCard({ cliente, onOpen, hideActions, footer, compact, cl
                 conteudo
             )}
 
-            {podeContatar && (
-                <div className="flex shrink-0 gap-1">
-                    <Button
-                        color="tertiary"
-                        size="sm"
-                        iconLeading={Phone}
-                        href={telLink(cliente.telefone) ?? undefined}
-                        aria-label={`Ligar para ${cliente.nome}`}
-                        className="min-h-11 min-w-11"
-                    />
-                    {cliente.temWhatsApp && (
-                        <Button
-                            color="tertiary"
-                            size="sm"
-                            iconLeading={MessageChatCircle}
-                            href={whatsAppLink(cliente.telefone) ?? undefined}
-                            target="_blank"
-                            rel="noreferrer"
-                            aria-label={`Abrir WhatsApp de ${cliente.nome}`}
-                            className="min-h-11 min-w-11"
-                        />
-                    )}
-                </div>
-            )}
+            {/* Este card era a referência do padrão de contato; agora o padrão mora no componente,
+                para o pátio e as próximas telas não reinventarem com outro peso visual. */}
+            {podeContatar && <ContactActions nome={cliente.nome} telefone={cliente.telefone} temWhatsApp={cliente.temWhatsApp} />}
         </div>
     );
 }

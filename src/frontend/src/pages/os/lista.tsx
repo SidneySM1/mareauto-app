@@ -155,7 +155,10 @@ export default function OsListaPage() {
                     />
                 )}
 
-                <div className="flex flex-wrap items-end gap-2">
+                {/* `linha-de-filtros` (globals.css) dá a MESMA altura a todos os controles. Aqui
+                    havia três: campo 40 px, seletores 36 px e o botão 44 px, lado a lado. E
+                    `items-end` só disfarçava, alinhando as bases de coisas de tamanhos diferentes. */}
+                <div className="linha-de-filtros flex flex-wrap items-center gap-2">
                     <Input
                         aria-label="Buscar OS"
                         icon={SearchLg}
@@ -198,7 +201,6 @@ export default function OsListaPage() {
                     <Button
                         size="sm"
                         color={aguardando ? "primary" : "secondary"}
-                        className="min-h-11"
                         onClick={() => {
                             setAguardando((a) => !a);
                             setPage(1);

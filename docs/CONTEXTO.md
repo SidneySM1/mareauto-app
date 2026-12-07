@@ -148,6 +148,40 @@ public abstract class TenantEntity : BaseEntity { public Guid TenantId { get; se
 
 ---
 
+### 5.4 Padrões de tela que NÃO se reinventa
+
+Quatro coisas apareceram diferentes em cada tela e foram para componente ou para o CSS. Quem fizer
+tela nova usa o que está aqui; quem precisar de outra coisa, diz por quê no código.
+
+**Linha de filtros — uma altura só.** A classe `linha-de-filtros` (globals.css) impõe 44 px a todo
+controle direto da linha. Sem ela, `size="sm"` rende alturas diferentes em `Input` e em `Select`, e
+cada tela compensava com `min-h-11` só onde alguém lembrou. Na lista de OS havia 40, 36, 36 e 44 px
+lado a lado, com um botão pulando acima dos vizinhos. 44 px é também o alvo mínimo de toque.
+
+**Contato — `ContactActions`** (`components/shared/contact-actions.tsx`). Ligar e WhatsApp têm o
+MESMO peso: dois botões iguais, só de ícone no card e na linha de tabela, com rótulo no cabeçalho de
+página (`variante="rotulo"`). No pátio o telefone era ícone e o WhatsApp era texto, lado a lado, e o
+olho lia isso como "o WhatsApp é mais importante". O componente também monta `tel:` e `wa.me` em
+E.164 — havia tela montando a URL com `replace(/\D/g, "")`, que erra número sem o país.
+
+**Ações de linha — `RowActions`** (`components/shared/row-actions.tsx`). A regra:
+
+1. no máximo DUAS ações ficam na linha, como botão secundário do mesmo tamanho;
+2. o resto vai para o menu de três pontos;
+3. ação DESTRUTIVA vai SEMPRE para o menu, e lá aparece em vermelho — a que apaga não pode estar a
+   um toque errado de distância da que só abre;
+4. navegação que já está em outra coluna (o número da OS, por exemplo) vai para o menu com
+   `soNoMenu`, senão vira um botão repetido em toda linha competindo com a ação que importa;
+5. o `menuLabel` diz de QUAL linha é o menu. Sem isso, um leitor de tela encontra vinte botões
+   iguais numa tabela de vinte linhas.
+
+Em Garantias a mesma linha tinha três estilos de botão ao mesmo tempo; em Lembretes eram quatro
+botões de peso parecido, sendo que um cancelava.
+
+**Card em grade — ação no rodapé.** Card que vive em grade leva `h-full` e o rodapé leva `mt-auto`.
+Sem isso o conteúdo de altura variável empurra o botão para posições diferentes em cada card e a
+grade vira uma escada, justamente no elemento que o usuário procura primeiro. Foi o caso do pátio.
+
 ## 6. Vocabulário (interface em pt-BR)
 
 | Termo na interface | Entidade | Nunca usar |

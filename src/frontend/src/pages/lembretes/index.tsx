@@ -30,6 +30,7 @@ import { ErrorState } from "@/components/shared/error-state";
 import { FilterBar } from "@/components/shared/filter-bar";
 import { PlateBadge } from "@/components/shared/plate-badge";
 import { Can } from "@/components/shared/role-gate";
+import { RowActions } from "@/components/shared/row-actions";
 import { SkeletonList } from "@/components/shared/skeleton-list";
 import { errorMessage } from "@/lib/api";
 import type { ContadoresDeLembrete, LembreteItem, LembretesFiltro } from "@/lib/api/lembretes";
@@ -74,7 +75,7 @@ const TOM_DO_VENCIMENTO = {
 } as const;
 
 export default function LembretesPage() {
-    const { tenant } = useAuth();
+    const { tenant, can } = useAuth();
     const navigate = useNavigate();
     const queryClient = useQueryClient();
     const [params, setParams] = useSearchParams();
@@ -471,71 +472,57 @@ export default function LembretesPage() {
                                             </Badge>
                                         </Table.Cell>
                                         <Table.Cell>
-                                            <div className="flex justify-end gap-1">
-                                                {lembrete.osId && (
-                                                    <Button
-                                                        size="sm"
-                                                        color="link-gray"
-                                                        className="min-h-11"
-                                                        onClick={() => navigate(`/os/${lembrete.osId}`)}
-                                                    >
-                                                        OS
-                                                    </Button>
-                                                )}
-                                                <Can permission="lembretes.editar">
-                                                    <>
-                                                        {lembrete.podeEnviar && (
-                                                            <Button
-                                                                size="sm"
-                                                                color="secondary"
-                                                                iconLeading={Send01}
-                                                                className="min-h-11"
-                                                                isLoading={enviar.isPending && enviar.variables?.id === lembrete.id}
-                                                                isDisabled={ocupado(lembrete.id)}
-                                                                onClick={() => enviar.mutate(lembrete)}
-                                                            >
-                                                                Enviar
-                                                            </Button>
-                                                        )}
-                                                        {(lembrete.status === "Pending" || lembrete.status === "Snoozed") && (
-                                                            <>
-                                                                <Button
-                                                                    size="sm"
-                                                                    color="tertiary"
-                                                                    iconLeading={Calendar}
-                                                                    className="min-h-11"
-                                                                    isDisabled={ocupado(lembrete.id)}
-                                                                    onClick={() => setAdiando(lembrete)}
-                                                                >
-                                                                    Adiar
-                                                                </Button>
-                                                                <Button
-                                                                    size="sm"
-                                                                    color="tertiary"
-                                                                    iconLeading={CheckCircle}
-                                                                    className="min-h-11"
-                                                                    isLoading={concluir.isPending && concluir.variables?.id === lembrete.id}
-                                                                    isDisabled={ocupado(lembrete.id)}
-                                                                    onClick={() => concluir.mutate(lembrete)}
-                                                                >
-                                                                    Concluir
-                                                                </Button>
-                                                                <Button
-                                                                    size="sm"
-                                                                    color="link-destructive"
-                                                                    iconLeading={XClose}
-                                                                    className="min-h-11"
-                                                                    isLoading={cancelar.isPending && cancelar.variables?.id === lembrete.id}
-                                                                    isDisabled={ocupado(lembrete.id)}
-                                                                    onClick={() => cancelar.mutate(lembrete)}
-                                                                >
-                                                                    Cancelar
-                                                                </Button>
-                                                            </>
-                                                        )}
-                                                    </>
-                                                </Can>
-                                            </div>
+                                            {/* Eram quatro botões de pesos diferentes na mesma linha,
+                                                e "Cancelar" tinha praticamente o mesmo destaque de
+                                                "Concluir". Agora: a ação principal na linha, o resto
+                                                no menu, e a que cancela sempre no menu. */}
+                                            <RowActions
+                                                maxInline={1}
+                                                menuLabel={`Mais ações do lembrete de ${lembrete.cliente?.nome ?? "cliente"}`}
+                                                acoes={[
+                                                    ...(lembrete.podeEnviar && can("lembretes.editar")
+                                                        ? [
+                                                              {
+                                                                  chave: "enviar",
+                                                                  rotulo: "Enviar",
+                                                                  icone: Send01,
+                                                                  isLoading: enviar.isPending && enviar.variables?.id === lembrete.id,
+                                                                  isDisabled: ocupado(lembrete.id),
+                                                                  onAction: () => enviar.mutate(lembrete),
+                                                              },
+                                                          ]
+                                                        : []),
+                                                    ...((lembrete.status === "Pending" || lembrete.status === "Snoozed") && can("lembretes.editar")
+                                                        ? [
+                                                              {
+                                                                  chave: "adiar",
+                                                                  rotulo: "Adiar",
+                                                                  icone: Calendar,
+                                                                  isDisabled: ocupado(lembrete.id),
+                                                                  onAction: () => setAdiando(lembrete),
+                                                              },
+                                                              {
+                                                                  chave: "concluir",
+                                                                  rotulo: "Concluir",
+                                                                  icone: CheckCircle,
+                                                                  isDisabled: ocupado(lembrete.id),
+                                                                  onAction: () => concluir.mutate(lembrete),
+                                                              },
+                                                              {
+                                                                  chave: "cancelar",
+                                                                  rotulo: "Cancelar lembrete",
+                                                                  icone: XClose,
+                                                                  destrutiva: true,
+                                                                  isDisabled: ocupado(lembrete.id),
+                                                                  onAction: () => cancelar.mutate(lembrete),
+                                                              },
+                                                          ]
+                                                        : []),
+                                                    ...(lembrete.osId
+                                                        ? [{ chave: "os", rotulo: "Abrir a OS", soNoMenu: true, onAction: () => navigate(`/os/${lembrete.osId}`) }]
+                                                        : []),
+                                                ]}
+                                            />
                                         </Table.Cell>
                                     </Table.Row>
                                 )}

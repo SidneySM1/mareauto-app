@@ -171,8 +171,12 @@ const DropdownSeparator = (props: AriaSeparatorProps) => {
 const DropdownDotsButton = (props: AriaButtonProps & RefAttributes<HTMLButtonElement>) => {
     return (
         <AriaButton
+            // O rótulo vem ANTES do spread e em português. Estava depois e fixo em "Open menu":
+            // além de inglês num sistema pt-BR, nenhuma tela conseguia dizer de QUAL linha era o
+            // menu — num leitor de tela, uma tabela de garantias virava vinte botões "Open menu"
+            // iguais, sem como saber qual pertence a qual garantia.
+            aria-label="Abrir menu"
             {...props}
-            aria-label="Open menu"
             className={(state) =>
                 cx(
                     "cursor-pointer rounded-md text-fg-quaternary outline-focus-ring transition duration-100 ease-linear",

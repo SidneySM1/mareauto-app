@@ -330,3 +330,20 @@ select:-webkit-autofill {
 .app-sidebar .nav-destaque a[aria-current="page"] span {
     color: var(--color-radar-to) !important;
 }
+
+/* ── Controles de uma linha de filtros: todos com a MESMA altura ────────────
+   Medido na lista de OS antes da correção: campo de busca com 40 px, dois
+   seletores com 36 px e o botão de alternância com 44 px, um ao lado do outro.
+   Três alturas na mesma linha, com o botão pulando acima dos vizinhos.
+
+   A origem é que `size="sm"` não quer dizer a mesma altura em Input e em Select,
+   e as telas vinham compensando com `min-h-11` só onde alguém lembrou. Em vez de
+   caçar classe tela por tela, a linha inteira impõe a altura aos filhos — e a
+   altura escolhida é 44 px, que é o alvo mínimo de toque: o dono da oficina usa
+   isto no celular, de pé, com o dedo sujo de graxa.
+
+   Vale para os controles DIRETOS da linha. Botão dentro de popover ou de menu
+   nasce fora daqui, no portal, e não é afetado. */
+.linha-de-filtros :is(input, button, [role="combobox"]) {
+    min-height: 2.75rem;
+}

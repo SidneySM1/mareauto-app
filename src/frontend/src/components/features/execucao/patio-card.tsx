@@ -5,10 +5,11 @@
 // `acaoPrimaria`), pouca informação por card (placa, modelo, cliente, queixa em 2 linhas, prazo,
 // itens, peças), nada dependendo de hover e o resto das ações escondido no menu "…".
 import type { FC } from "react";
-import { AlertTriangle, Camera01, ClipboardCheck, Clock, DotsVertical, Package, Phone, Play, User01 } from "@untitledui/icons";
+import { AlertTriangle, Camera01, ClipboardCheck, Clock, DotsVertical, Package, Play, User01 } from "@untitledui/icons";
 import { Dropdown } from "@/components/base/dropdown/dropdown";
 import { Button } from "@/components/base/buttons/button";
 import { BrandLogo } from "@/components/shared/brand-logo";
+import { ContactActions } from "@/components/shared/contact-actions";
 import { PlateBadge } from "@/components/shared/plate-badge";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { Stopwatch } from "@/components/shared/stopwatch";
@@ -60,7 +61,11 @@ export function PatioCard({
     return (
         <article
             className={cx(
-                "flex flex-col gap-3 rounded-2xl bg-primary p-4 shadow-xs ring-1 ring-secondary ring-inset",
+                // `h-full` + `mt-auto` no rodapé: os cards do pátio ficam numa grade de duas
+                // colunas e o conteúdo tem altura variável (queixa de uma ou duas linhas, com ou sem
+                // apontamento). Sem isso o botão de ação parava numa altura diferente em cada card,
+                // e a grade virava uma escada — justamente no botão que o mecânico procura primeiro.
+                "flex h-full flex-col gap-3 rounded-2xl bg-primary p-4 shadow-xs ring-1 ring-secondary ring-inset",
                 atrasada && "ring-error",
                 emExecucao && !atrasada && "ring-brand",
                 className,
@@ -87,30 +92,10 @@ export function PatioCard({
             {/* Cliente e contato */}
             <div className="flex items-center justify-between gap-2">
                 <p className="min-w-0 truncate text-sm text-tertiary">{os.cliente.nome}</p>
-                {telefone && (
-                    <div className="flex shrink-0 gap-1.5">
-                        <Button
-                            size="sm"
-                            color="tertiary"
-                            href={`tel:${telefone}`}
-                            iconLeading={Phone}
-                            aria-label={`Ligar para ${os.cliente.nome}`}
-                            className="min-h-11 min-w-11"
-                        />
-                        {os.cliente.temWhatsApp && (
-                            <Button
-                                size="sm"
-                                color="tertiary"
-                                href={`https://wa.me/${telefone.replace(/\D/g, "")}`}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="min-h-11"
-                            >
-                                WhatsApp
-                            </Button>
-                        )}
-                    </div>
-                )}
+                {/* Era telefone como ícone e WhatsApp como TEXTO, lado a lado: dois pesos para duas
+                    ações irmãs. O componente usa o mesmo padrão do card de cliente e monta os links
+                    em E.164 (o `replace(/\D/g,"")` daqui errava número sem o país). */}
+                <ContactActions nome={os.cliente.nome} telefone={telefone} temWhatsApp={os.cliente.temWhatsApp} />
             </div>
 
             {/* Queixa: duas linhas, nas palavras do cliente */}
@@ -158,7 +143,7 @@ export function PatioCard({
 
             {/* Uma ação primária grande + o resto no menu */}
             {!readOnly && (
-                <footer className="flex items-center gap-2">
+                <footer className="mt-auto flex items-center gap-2 pt-1">
                     <Button
                         size="lg"
                         color={card.acaoPrimaria === "pausar" ? "secondary" : "primary"}
