@@ -19,3 +19,14 @@ export * from "./labels/os";
 export * from "./labels/agenda";
 export * from "./labels/pesquisa";
 export * from "./labels/veiculos";
+
+// Onda 2b. `orcamento` e `execucao` foram escritos ao mesmo tempo e os dois queriam
+// EXECUTION_STATUS_LABELS, EXECUTION_STATUS_COLORS e BLOCK_REASON_LABELS. O orçamento renomeou os
+// seus para ITEM_EXECUCAO_*/ITEM_BLOQUEIO_* para este barril poder reexportar os dois arquivos: com
+// `export *`, nome repetido em dois módulos não dá erro de compilação, apenas deixa o nome
+// INDEFINIDO em quem importa daqui. Conferido na integração: nenhum nome exportado se repete.
+export * from "./labels/orcamento";
+export * from "./labels/execucao";
+export * from "./labels/garantia";
+export * from "./labels/financeiro";
+export * from "./labels/lembretes";

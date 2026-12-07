@@ -433,6 +433,10 @@ public class DeliveryTests : IDisposable
     private static async Task<ServiceOrder> ProntaAsync(OsBanco.Servicos s, OsBanco banco)
     {
         var os = (await s.Os.CriarPelaNovaEntradaAsync(EntradaDe(banco), default)).Os!;
+        // Orçamento com um item aprovado e concluído: sem ele T11/T15/T23 são recusadas, e com
+        // razão (ver o comentário em OsBanco.DarOrcamentoAprovadoAsync).
+        await banco.DarOrcamentoAprovadoAsync(s.Db, os.Id);
+
         foreach (var (para, papel) in new (ServiceOrderStatus, UserRole)[]
                  {
                      (ServiceOrderStatus.QuoteSent, UserRole.Receptionist),

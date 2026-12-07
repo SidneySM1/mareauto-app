@@ -8,9 +8,14 @@ import { authApi } from "./auth";
 import { catalogoApi } from "./catalogo";
 import { clientesApi } from "./clientes";
 import { equipeApi } from "./equipe";
+import { execucaoApi } from "./execucao";
+import { financeiroApi } from "./financeiro";
+import { garantiaApi } from "./garantia";
 import { integracoesApi } from "./integracoes";
+import { lembretesApi } from "./lembretes";
 import { manutencaoApi } from "./manutencao";
 import { mensagensApi } from "./mensagens";
+import { orcamentoApi } from "./orcamento";
 import { osApi } from "./os";
 import { pesquisasApi } from "./pesquisas";
 import { veiculosApi } from "./veiculos";
@@ -33,6 +38,11 @@ export const api = {
     os: osApi,
     agenda: agendaApi,
     pesquisas: pesquisasApi,
+    orcamento: orcamentoApi,
+    execucao: execucaoApi,
+    garantia: garantiaApi,
+    financeiro: financeiroApi,
+    lembretes: lembretesApi,
 };
 
 export type Api = typeof api;

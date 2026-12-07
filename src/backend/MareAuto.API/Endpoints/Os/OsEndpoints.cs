@@ -938,7 +938,7 @@ public sealed class OsEndpoints : IEndpointModule
         return Results.Ok(new EntregaConcluida(
             resumo,
             resultado.Garantias.Select(gr => new GarantiaPrevistaDto(gr.QuoteItemId, gr.Descricao, gr.Ate, gr.AteKm)).ToList(),
-            Comissoes: 0,
+            resultado.Comissoes,
             resultado.Eventos,
             links.Acompanhamento(resultado.Os),
             resultado.RegistrosDeManutencao));

@@ -305,16 +305,41 @@ public class ServiceOrderServiceTests : IDisposable
         var s = _banco.Montar(db);
         var os = await OsEmAsync(db, s, ServiceOrderStatus.InProgress);
 
+        // T20 exige PEDIDO DE PEÇA EM ABERTO (DOMINIO §3: "Registre o pedido de peça antes de parar
+        // a OS") e T25 exige que ele esteja resolvido. Antes este teste passava sem pedido nenhum,
+        // porque a tabela `part_requests` não existia e a OsBridge degradava em silêncio, deixando
+        // os dois fatos no padrão permissivo. Com o módulo `execucao` na árvore a regra vale, e a
+        // pré-condição é certa: parar uma OS por peça sem registrar a peça deixa o pátio sem saber
+        // o que está esperando. Em produção quem cria o pedido é o IPartRequestService; aqui a
+        // entidade basta, porque o que está sob teste são os eventos da transição.
+        var pedidoDePeca = new PartRequest
+        {
+            TenantId = _banco.TenantId,
+            ServiceOrderId = os.Id,
+            Description = "pastilha dianteira",
+            Quantity = 1m,
+            Urgency = PartRequestUrgency.Blocking,
+            Status = PartRequestStatus.Requested,
+            RequestedById = _banco.MecanicoId,
+        };
+        db.PartRequests.Add(pedidoDePeca);
+        await db.SaveChangesAsync();
+
         var parou = await s.Os.AplicarTransicaoAsync(new PedidoDeTransicao(
             _banco.TenantId, os.Id, ServiceOrderStatus.WaitingParts,
             new DadosDaTransicao(UserRole.Mechanic, PecaNome: "pastilha dianteira")), default);
-        Assert.True(parou.Ok);
+        Assert.True(parou.Ok, $"T20 falhou: {parou.Erro?.Mensagem}");
         Assert.Contains(OsEventKeys.WaitingParts, parou.Eventos);
+
+        // A peça chegou: sem isso T25 responde "Marque a peça como entregue para retomar".
+        pedidoDePeca.Status = PartRequestStatus.Delivered;
+        pedidoDePeca.HandledAt = DateTime.UtcNow;
+        await db.SaveChangesAsync();
 
         var retomou = await s.Os.AplicarTransicaoAsync(new PedidoDeTransicao(
             _banco.TenantId, os.Id, ServiceOrderStatus.InProgress,
             new DadosDaTransicao(UserRole.Stock)), default);
-        Assert.True(retomou.Ok);
+        Assert.True(retomou.Ok, $"T25 falhou: {retomou.Erro?.Mensagem}");
         Assert.Contains(OsEventKeys.PartsReceived, retomou.Eventos);
     }
 
@@ -470,6 +495,10 @@ public class ServiceOrderServiceTests : IDisposable
         {
             // CheckedIn → QuoteSent → Approved → InProgress → Ready → Delivered, parando no destino.
             if (destino == ServiceOrderStatus.CheckedIn) return os;
+
+            // Daqui para frente as pré-condições exigem orçamento de verdade (ver o comentário em
+            // OsBanco.DarOrcamentoAprovadoAsync).
+            await banco.DarOrcamentoAprovadoAsync(s.Db, os.Id);
 
             await Aplicar(s, os, ServiceOrderStatus.QuoteSent, UserRole.Receptionist, banco);
             if (destino == ServiceOrderStatus.QuoteSent) return os;

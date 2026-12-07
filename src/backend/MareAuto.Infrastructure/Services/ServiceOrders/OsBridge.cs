@@ -235,13 +235,24 @@ public sealed class OsBridge
     /// RN-28 — a garantia ORIGINAL vai a <c>Claimed</c> quando o retorno em garantia é entregue
     /// (efeito de T26, DOMINIO §3). Escreve na tabela do módulo <c>garantia</c> porque a transição é
     /// desta OS; é idempotente (só mexe no que ainda está <c>Active</c>) e degrada em silêncio.
+    /// <para>
+    /// SÓ FECHA AS GARANTIAS ACIONADAS NESTE RETORNO (<c>claimed_in_service_order_id</c> = a OS de
+    /// retorno), e não todas as <c>Active</c> da OS original. A versão anterior fechava todas: numa
+    /// OS entregue com três garantias, o cliente que voltava reclamando de UMA perdia a cobertura
+    /// das outras duas em silêncio, sem nada no histórico dizendo por quê. Quem registra o
+    /// acionamento é <c>POST /api/garantias/acionar</c>, que grava o vínculo com o status ainda
+    /// <c>Active</c>; aqui só se confirma o encerramento. Se o retorno nasceu pelo wizard sem passar
+    /// pelo acionamento, o vínculo ainda não existe e esta linha não mexe em nada — o módulo
+    /// <c>garantia</c> cobre esse caso nos próprios jobs, que acham o retorno e fecham depois.
+    /// </para>
     /// </summary>
     public Task<bool> MarcarGarantiasAcionadasAsync(Guid tenantId, Guid osOriginalId, Guid osDeRetornoId, CancellationToken ct)
     {
         var sql = $"""
             UPDATE {T("service_warranties")}
-            SET status = 'Claimed', claimed_in_service_order_id = @p2, updated_at = @p3
+            SET status = 'Claimed', updated_at = @p3
             WHERE tenant_id = @p0 AND service_order_id = @p1 AND status = 'Active'
+              AND claimed_in_service_order_id = @p2
             """;
         return ExecutarAsync(sql, [tenantId, osOriginalId, osDeRetornoId, DateTime.UtcNow], "garantia", ct);
     }

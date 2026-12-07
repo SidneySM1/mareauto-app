@@ -18,10 +18,14 @@ import { auditoriaNavItems } from "@/pages/auditoria/routes";
 import { catalogoNavItems } from "@/pages/catalogo/routes";
 import { clientesNavItems } from "@/pages/clientes/routes";
 import { equipeNavItems } from "@/pages/equipe/routes";
+import { financeiroNavItems } from "@/pages/financeiro/routes";
+import { garantiaNavItems } from "@/pages/garantias/routes";
 import { integracoesNavItems } from "@/pages/integracoes/routes";
+import { lembretesNavItems } from "@/pages/lembretes/routes";
 import { manutencaoNavItems } from "@/pages/manutencao/routes";
 import { mensagensNavItems } from "@/pages/mensagens/routes";
 import { osNavItems } from "@/pages/os/routes";
+import { execucaoNavItems } from "@/pages/patio/routes";
 import { pesquisaNavItems } from "@/pages/pesquisas/routes";
 import { veiculosNavItems } from "@/pages/veiculos/routes";
 import { cx } from "@/utils/cx";
@@ -41,6 +45,11 @@ const NAV_ITEMS: NavItem[] = mergeNavItems(
     osNavItems,
     agendaNavItems,
     pesquisaNavItems,
+    // Onda 2b. O `orcamento` não entra: ele vive dentro da OS e não tem item de menu.
+    execucaoNavItems,
+    garantiaNavItems,
+    financeiroNavItems,
+    lembretesNavItems,
 );
 
 /** Teclas de atalho não valem dentro de campos de texto nem com modificadores. */

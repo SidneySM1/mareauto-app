@@ -660,8 +660,18 @@ export interface EntregaRequest {
     itens: { quoteItemId: string; executado: boolean; justificativa?: string | null }[];
     pertencesConferidos: boolean;
     pagamentos?: { metodo: string; valor: number; referencia?: string | null }[];
-    /** Autorização de "pagar depois" (exige G/O/F); `null` quando não se aplica. */
-    pagarDepois?: { parcelas?: number; vencimento?: string | null; observacao?: string | null } | null;
+    /**
+     * Autorização de "pagar depois" (exige G/O/F); `null` quando não se aplica.
+     *
+     * É um BOOLEANO, e não o objeto `{parcelas, vencimento, observacao}` que o tipo declarava antes:
+     * o DTO do backend sempre foi `bool?`, então mandar objeto fazia a desserialização falhar e a
+     * entrega virar 400 — defeito que ninguém tinha disparado porque nenhuma tela preenchia o campo.
+     * O ACORDO de parcelas (quantidade, vencimentos, observação) é do módulo `financeiro` e vai por
+     * `POST /api/financeiro/os/{osId}/pagar-depois`, ANTES de concluir a entrega; a entrega então lê
+     * o resultado em `PaidTotal`/`PaymentStatus=Later`, que é o que RN-26 confere. Aqui fica só a
+     * autorização para o caminho sem o módulo financeiro.
+     */
+    pagarDepois?: boolean | null;
     aceite: AceiteDaEntrega;
     fiscal?: { tipo: FiscalDocumentType; numero?: string | null; url?: string | null } | null;
     observacoes?: string | null;

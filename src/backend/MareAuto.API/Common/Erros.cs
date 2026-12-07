@@ -53,6 +53,14 @@ public static class Erros
         public const string OrcamentoVazio = "orcamento_vazio";
         public const string PesquisaRespondida = "pesquisa_respondida";
         public const string ConflitoAgenda = "conflito_agenda";
+
+        // Trazidos pelo módulo `orcamento` (Onda 2b). Os três estão em API §8/§8.1 como contrato do
+        // front, mas não existiam aqui, então nasceram como string literal em QuoteErros.cs. Ficam
+        // aqui pelo mesmo motivo dos de cima: para o próximo módulo achar em vez de inventar um
+        // sinônimo. `orcamento_expirado` acompanha `podePedirAtualizacao: true` no corpo.
+        public const string DescontoRequerAprovacao = "desconto_requer_aprovacao";
+        public const string OrcamentoJaRespondido = "orcamento_ja_respondido";
+        public const string OrcamentoExpirado = "orcamento_expirado";
     }
 
     public static IResult BadRequest(string mensagem, string code = Codigos.Validacao, IDictionary<string, string>? fields = null) =>

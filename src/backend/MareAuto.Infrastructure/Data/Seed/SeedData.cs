@@ -29,6 +29,22 @@ public static partial class SeedData
     /// <summary>Hooks executados em <see cref="SeedDemoAsync"/> para o tenant demo (idempotentes).</summary>
     public static readonly List<Func<AppDbContext, Guid, CancellationToken, Task>> Demo = new();
 
+    /// <summary>
+    /// Hooks do tenant demo que precisam do PLANO PREVENTIVO JÁ RECALCULADO — rodam depois de
+    /// <c>RecalcularPlanoPreventivoAsync</c>, e não na fila <see cref="Demo"/>.
+    /// </summary>
+    /// <remarks>
+    /// O plano só pode ser calculado quando os veículos E o histórico de OS existem, então o
+    /// recálculo ficou FORA da fila de hooks, no fim de tudo (foi a correção de um defeito da Onda
+    /// 2a, em que o plano era calculado antes do histórico e saía com zero itens vencidos em vez de
+    /// 66). Só que isso cria o problema inverso para quem LÊ o plano: o seed de `lembretes` procura
+    /// planos <c>DueSoon</c>/<c>Overdue</c> para criar os lembretes de preventiva e, num banco novo,
+    /// rodava antes do recálculo e não achava nenhum — a lista de lembretes do demo nascia sem a
+    /// preventiva, silenciosamente, e a idempotência impedia a segunda tentativa. Esta fila existe
+    /// para esse caso. Quem depende de dado DERIVADO por outro módulo registra aqui.
+    /// </remarks>
+    public static readonly List<Func<AppDbContext, Guid, CancellationToken, Task>> DemoAposPlano = new();
+
     public const string DemoSlug = "demo";
     public const string DemoNome = "Maré Auto Demo";
     public const string DemoEmail = "demo@mareauto.local";
@@ -67,6 +83,13 @@ public static partial class SeedData
             sp.GetRequiredService<CurrentTenant>().Limpar();
             var tenantDemo = await SeedDemoAsync(db, ct);
             await RecalcularPlanoPreventivoAsync(sp, tenantDemo, log, ct);
+
+            // Só agora os planos têm status DueSoon/Overdue; ver DemoAposPlano.
+            foreach (var hook in DemoAposPlano)
+                await hook(db, tenantDemo, ct);
+            if (DemoAposPlano.Count > 0)
+                log.LogInformation("Seed demo: {Qtd} hook(s) pós-plano concluído(s).", DemoAposPlano.Count);
+
             log.LogInformation("Tenant de demonstração '{Slug}' pronto ({Email} / {Senha}).", DemoSlug, DemoEmail, DemoSenha);
         }
     }

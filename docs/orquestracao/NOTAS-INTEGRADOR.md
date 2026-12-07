@@ -381,3 +381,12 @@ Da lista "Alinhamentos pendentes" mais acima:
 2. **`POST /api/equipe/{id}/reatribuir-os` não estava mapeado** → o módulo `execucao` implementou em `Endpoints/Execucao/ReatribuicaoEndpoints.cs` e devolve `{reatribuidas}`. O modal de reatribuição do `equipe`, que já chamava a rota e mostrava aviso, passa a funcionar. API §2 já descrevia a rota corretamente.
 
 Seguem abertas as de número 3 a 6 (variáveis do template `team.invited`, campo `arquivo` vs `file` no upload, `ConfirmModal` sempre vermelho, e a rota extra `GET /api/auditoria/filtros` fora do API.md).
+
+### Dois defeitos reais que só a primeira execução dos testes revelou (`financeiro`)
+
+1. **Comissão sobre peça, taxa e serviço de terceiro.** `CommissionService.GerarDaEntregaAsync` não filtrava por tipo de item: delegava a regra ao `WHERE i.type = 'Labor'` do SQL de `FinanceQuotePort`. Só que "comissão é sobre mão de obra" (FIN-04) e "terceiro que não executou não gera" (RN-20) são regra de NEGÓCIO, e aquela porta é declaradamente trocável. Uma projeção tipada sobre o EF, ou um dublê, mandaria peça, taxa e terceiro para a folha da equipe sem nada acusar — e o erro cai do lado caro. A regra virou `CommissionService.EhComissionavel`, aplicada antes da checagem de idempotência, com comparação sem caixa porque o tipo chega como texto cru de `quote_items`. A mesma regra foi replicada no seed, para seed e cálculo real produzirem as mesmas linhas.
+2. **Cobrança repetida de hora em hora.** A guarda "um aviso por dia" comparava `DateOnly.FromDateTime(LastReminderAt)`, que é instante **UTC**, com o dia **local do tenant** que o `SchedulerWorker` passa. São dois relógios: num tenant em fuso à frente do UTC o dia gravado fica antes do dia local inteiro, a guarda nunca morde e o cliente recebe a mesma cobrança a cada tick. Entrou um segundo critério por janela de 20 h (`ReceivableService.JanelaDoAviso`), que não suprime aviso legítimo porque D+3 e D+10 estão a sete dias um do outro.
+
+O terceiro caso era defeito de teste: o dublê criava `ServiceCatalogItem` (entidade do `catalogo`) sem `Code`, que é obrigatório e único por tenant, então dois serviços colidiam em string vazia. Corrigido criando a linha como o módulo dono a cria, inclusive o `SearchText` pelo helper do catálogo.
+
+**Nenhum dos três era regressão das tabelas vizinhas.** Simplesmente nunca tinham rodado. É o argumento mais forte para o agente rodar a suíte em contêiner ANTES de entregar, e não só compilar — o comando vai no prompt das próximas ondas.

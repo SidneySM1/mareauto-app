@@ -172,7 +172,15 @@ public sealed record DadosDaTransicao(
     int? KmSaida = null,
     bool CorrigirKm = false,
     ServiceOrderStatus? AlvoDaReversao = null,
-    Func<ServiceOrderStateMachine.Fatos, ServiceOrderStateMachine.Fatos>? FatosExtra = null);
+    Func<ServiceOrderStateMachine.Fatos, ServiceOrderStateMachine.Fatos>? FatosExtra = null,
+    /// <summary>
+    /// O ator é o CLIENTE por link público, e não o sistema. Com <c>Papel</c> nulo os dois são
+    /// indistinguíveis, e eles têm colunas diferentes em DOMINIO §3 (<c>S</c> e <c>Pub</c>): T15,
+    /// por exemplo, é pública e não de sistema. Quem aplica transição a partir de rota
+    /// <c>AllowAnonymous</c> manda <c>true</c>; o histórico e o <c>ActivityLog</c> seguem gravando
+    /// "Cliente" com <c>AtorId</c> nulo.
+    /// </summary>
+    bool AtorPublico = false);
 
 /// <summary>Pedido de transição por id (a rota <c>POST /api/os/{id}/transicao</c>).</summary>
 public sealed record PedidoDeTransicao(

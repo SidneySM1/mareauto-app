@@ -80,9 +80,51 @@ public class ServiceOrderStateMachineTests
                 Assert.Equal(esperado, obtido);
             }
 
-            // Sistema (papel nulo) só onde o documento marca S.
+            // Papel nulo são DOIS atores diferentes, e a tabela os separa em colunas diferentes:
+            // sistema (S) e cliente por link público (Pub).
             Assert.Equal(t.Sistema, ServiceOrderStateMachine.PapelPode(t, null, settings));
+            Assert.Equal(t.Publico, ServiceOrderStateMachine.PapelPode(t, null, settings, atorPublico: true));
         }
+    }
+
+    /// <summary>
+    /// A coluna <c>Pub</c> de DOMINIO §3 tem de valer de verdade, e não ser a mesma coisa que
+    /// <c>S</c>. Antes da integração da Onda 2b nada consultava <c>Transicao.Publico</c>: com papel
+    /// nulo o gate só liberava o que estava marcado <c>Sistema</c>, então a aprovação de orçamento
+    /// pelo link do cliente (T15, que é pública e NÃO é de sistema) era recusada em produção com
+    /// "Seu papel não pode fazer esta mudança de status". A flag era código morto, e passou batido
+    /// porque nenhum caminho do próprio módulo <c>os</c> a exercita — a assinatura de entrega pelo
+    /// link não aplica T26, quem conclui é a tela interna com o aceite na mão.
+    /// </summary>
+    [Fact]
+    public void Cliente_no_link_publico_nao_e_a_mesma_coisa_que_o_sistema()
+    {
+        var settings = Settings();
+
+        // Existe pelo menos uma transição pública, e ela NÃO é de sistema: é o caso que o defeito
+        // escondia. Se um dia as duas colunas coincidirem em tudo, este teste avisa.
+        var publicas = ServiceOrderStateMachine.Todas.Where(t => t.Publico).ToList();
+        Assert.NotEmpty(publicas);
+        Assert.Contains(publicas, t => !t.Sistema);
+
+        foreach (var t in publicas)
+        {
+            Assert.True(ServiceOrderStateMachine.PapelPode(t, null, settings, atorPublico: true),
+                $"{t.Codigo} está marcada como pública e o cliente no link deveria poder aplicá-la.");
+        }
+
+        // E o contrário: o cliente NÃO ganha as transições que são só do sistema.
+        foreach (var t in ServiceOrderStateMachine.Todas.Where(t => t.Sistema && !t.Publico))
+        {
+            Assert.False(ServiceOrderStateMachine.PapelPode(t, null, settings, atorPublico: true),
+                $"{t.Codigo} é só do sistema e não pode ser aplicada pelo cliente.");
+        }
+
+        // T15 é o caso concreto que levou ao defeito.
+        Assert.True(ServiceOrderStateMachine.CanTransition(
+            ServiceOrderStatus.QuoteSent, ServiceOrderStatus.Approved, (UserRole?)null, settings, atorPublico: true));
+        Assert.False(ServiceOrderStateMachine.CanTransition(
+            ServiceOrderStatus.QuoteSent, ServiceOrderStatus.Approved, (UserRole?)null, settings));
     }
 
     // ───────────────────────── papéis, caso a caso ─────────────────────────

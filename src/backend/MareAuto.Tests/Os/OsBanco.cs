@@ -260,6 +260,59 @@ public sealed class OsBanco : IDisposable
         OsBridge Ponte,
         IPublicLinkTokens Tokens);
 
+    /// <summary>
+    /// Dá à OS um orçamento com um item aprovado e concluído, para as transições T11/T13/T15/T23
+    /// passarem pelas pré-condições de DOMINIO §3.
+    /// </summary>
+    /// <remarks>
+    /// POR QUE ISSO VIROU NECESSÁRIO. Estes testes passavam sem orçamento nenhum, mas passavam por
+    /// ACIDENTE: a <c>OsBridge</c> lê <c>quotes</c>/<c>quote_items</c> por SQL cru e, enquanto o
+    /// módulo <c>orcamento</c> não existia, a tabela não existia, a ponte degradava em silêncio e os
+    /// fatos vinham com os PADRÕES PERMISSIVOS de <c>Fatos</c> (<c>ItensNoOrcamento = 1</c>,
+    /// <c>TemOrcamentoAberto = true</c>). Quando o <c>orcamento</c> entrou na árvore, a tabela passou
+    /// a existir vazia, a ponte parou de degradar e os portões passaram a valer de verdade — 36
+    /// testes caíram de uma vez, nenhum deles por defeito de código novo. O comportamento correto é
+    /// o de agora: não se envia orçamento vazio nem se marca Pronto com item aprovado em aberto.
+    /// </remarks>
+    public async Task<Guid> DarOrcamentoAprovadoAsync(AppDbContext db, Guid osId, string descricao = "Pastilhas dianteiras",
+        decimal valor = 320m)
+    {
+        var orcamento = new Quote
+        {
+            TenantId = TenantId,
+            ServiceOrderId = osId,
+            Version = 1,
+            Status = QuoteStatus.Sent,
+            CurrentRound = 1,
+            SentAt = DateTime.UtcNow,
+            LaborTotal = valor,
+            Total = valor,
+            ApprovedTotal = valor,
+        };
+        db.Quotes.Add(orcamento);
+        db.QuoteItems.Add(new QuoteItem
+        {
+            TenantId = TenantId,
+            QuoteId = orcamento.Id,
+            Round = 1,
+            Type = QuoteItemType.Labor,
+            Description = descricao,
+            Quantity = 1m,
+            UnitPrice = valor,
+            Total = valor,
+            Urgency = Urgency.Recommended,
+            // Aprovado E concluído: aprovado destrava T15, concluído destrava T23 (um item aprovado
+            // em aberto é exatamente o que o Pronto tem de recusar).
+            ApprovalStatus = ApprovalStatus.Approved,
+            ApprovalAt = DateTime.UtcNow,
+            ExecutionStatus = ExecutionStatus.Done,
+            CompletedAt = DateTime.UtcNow,
+            SortOrder = 1,
+        });
+        await db.SaveChangesAsync();
+        return orcamento.Id;
+    }
+
     /// <summary><see cref="ICurrentTenant"/> fixo, para o <c>ActivityLogger</c> ter ator fora de requisição.</summary>
     private sealed class TenantAtualDe(Guid tenantId) : ICurrentTenant
     {

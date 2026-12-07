@@ -4,10 +4,15 @@ using MareAuto.API.Endpoints.Auth;
 using MareAuto.API.Endpoints.Catalogo;
 using MareAuto.API.Endpoints.Clientes;
 using MareAuto.API.Endpoints.Equipe;
+using MareAuto.API.Endpoints.Execucao;
+using MareAuto.API.Endpoints.Financeiro;
+using MareAuto.API.Endpoints.Garantia;
 using MareAuto.API.Endpoints.Integracoes;
+using MareAuto.API.Endpoints.Lembretes;
 using MareAuto.API.Endpoints.Agenda;
 using MareAuto.API.Endpoints.Manutencao;
 using MareAuto.API.Endpoints.Mensagens;
+using MareAuto.API.Endpoints.Orcamento;
 using MareAuto.API.Endpoints.Os;
 using MareAuto.API.Endpoints.Pesquisa;
 using MareAuto.API.Endpoints.Vehicles;
@@ -78,6 +83,16 @@ try
     builder.Services.AddScoped<IAgendaServiceOrderPort, AgendaParaOs>();
     builder.Services.AddAgenda();
     builder.Services.AddPesquisa();    // depois de AddOs: as pesquisas demo saem de OS entregues
+    // Onda 2b. Os três dependem de OS e catálogo já semeados: o orçamento demo precisa de OS com
+    // itens do catálogo, a execução pendura apontamento e pedido de peça nessas OS, e a garantia
+    // nasce das OS entregues. Trocar a ordem aqui não quebra rota nenhuma, só esvazia o demo.
+    builder.Services.AddOrcamento();
+    builder.Services.AddExecucao();
+    builder.Services.AddGarantia();
+    builder.Services.AddFinanceiro();  // pagamentos demo saem das OS já entregues
+    // Último dos de produto: os lembretes demo saem de planos preventivos, garantias e OS
+    // entregues, então tudo isso tem de existir antes.
+    builder.Services.AddLembretes();
     builder.Services.AddAuditoria();
 
     // ── Hospedagem ──

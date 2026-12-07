@@ -4,8 +4,10 @@ using MareAuto.Domain.Entities;
 using MareAuto.Domain.Enums;
 using MareAuto.Domain.Events;
 using MareAuto.Infrastructure.Data;
+using MareAuto.Infrastructure.Services.Finance;
 using MareAuto.Infrastructure.Services.Maintenance;
 using MareAuto.Infrastructure.Services.Vehicles;
+using MareAuto.Infrastructure.Services.Warranties;
 using Microsoft.EntityFrameworkCore;
 
 namespace MareAuto.Infrastructure.Services.ServiceOrders;
@@ -41,10 +43,18 @@ public sealed class DeliveryService
     private readonly OsTermos _termos;
     private readonly MileageService? _km;
     private readonly IMaintenanceRecordService? _manutencao;
+    private readonly IWarrantyService? _garantias;
+    private readonly ICommissionService? _comissoes;
 
+    // `IWarrantyService` é OPCIONAL (resolvido com GetService, não GetRequiredService): o módulo `os`
+    // tem de continuar compilando e rodando sem o `garantia`. Sem ele, a garantia simplesmente não
+    // nasce aqui — o job do próprio `garantia` varre as OS entregues e gera em até 5 minutos. Com
+    // ele, nasce na MESMA transação de T26, que é o certo: a entrega e a garantia que ela gera não
+    // podem existir uma sem a outra.
     public DeliveryService(AppDbContext db, IUnitOfWork uow, IActivityLogger log, IServiceOrderService os,
         AcceptanceService aceites, OsBridge ponte, OsLinks links, OsTermos termos,
-        MileageService? km = null, IMaintenanceRecordService? manutencao = null)
+        MileageService? km = null, IMaintenanceRecordService? manutencao = null,
+        IWarrantyService? garantias = null, ICommissionService? comissoes = null)
     {
         _db = db;
         _uow = uow;
@@ -56,6 +66,8 @@ public sealed class DeliveryService
         _termos = termos;
         _km = km;
         _manutencao = manutencao;
+        _garantias = garantias;
+        _comissoes = comissoes;
     }
 
     // ───────────────────────── contratos ─────────────────────────
@@ -289,7 +301,8 @@ public sealed class DeliveryService
         ServiceOrder Os,
         IReadOnlyList<GarantiaPrevista> Garantias,
         int RegistrosDeManutencao,
-        IReadOnlyList<string> Eventos);
+        IReadOnlyList<string> Eventos,
+        int Comissoes = 0);
 
     /// <summary>
     /// Conclui a entrega (T26). Quando o aceite foi pelo link, <paramref name="pedido"/> traz o
@@ -445,6 +458,24 @@ public sealed class DeliveryService
                 (os.MileageOut ?? 0) + (i.WarrantyKm ?? settings.DefaultWarrantyKm)))
             .ToList();
 
+        // RN-27 — a lista acima é só a PREVISÃO que a tela mostra na pré-conferência. Quem GRAVA as
+        // ServiceWarranty é o módulo `garantia`, aqui dentro, para a garantia nascer na mesma
+        // transação da entrega: `GerarDaEntregaAsync` não commita (é o commit lá embaixo que vale) e
+        // é idempotente por item, então a rede de segurança do job não duplica nada.
+        var garantiasGravadas = 0;
+        if (_garantias is not null)
+            garantiasGravadas = (await _garantias.GerarDaEntregaAsync(
+                os.TenantId, os.Id, efetivo.AtorId, efetivo.AtorNome, ct)).Count;
+
+        // Comissão pelo mesmo princípio: quem gera é o `financeiro`, aqui dentro, na transação da
+        // entrega. Sem o módulo não gera nada; com ele, o job finance.commission_generation fica
+        // sem trabalho (a geração é idempotente por item do orçamento). Antes disso a resposta da
+        // entrega devolvia comissões = 0 fixo, e o balcão só via o valor até 5 minutos depois.
+        var comissoesGeradas = 0;
+        if (_comissoes is not null)
+            comissoesGeradas = (await _comissoes.GerarDaEntregaAsync(
+                os.TenantId, os.Id, efetivo.AtorId, efetivo.AtorNome, ct)).Count;
+
         _log.Log(os.TenantId, efetivo.AtorId, efetivo.AtorNome ?? "Usuário", OsEventKeys.EntidadeOs, os.Id, "os.entregue",
             new
             {
@@ -454,11 +485,13 @@ public sealed class DeliveryService
                 itensExecutados = efetivo.Itens.Count(i => i.Executado),
                 itensNaoExecutados = efetivo.Itens.Count(i => !i.Executado),
                 registrosDeManutencao = registros,
+                garantiasGeradas = garantiasGravadas,
+                comissoesGeradas,
                 fiscal = os.FiscalDocumentType.ToString(),
             });
 
         await _uow.CommitAsync(ct);
-        return (new ResultadoDaEntrega(os, garantias, registros, transicao.Eventos), null);
+        return (new ResultadoDaEntrega(os, garantias, registros, transicao.Eventos, comissoesGeradas), null);
     }
 
     // ───────────────────────── utilitários ─────────────────────────

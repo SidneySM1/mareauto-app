@@ -347,7 +347,7 @@ public sealed class ServiceOrderService : IServiceOrderService
         };
         if (dados.FatosExtra is not null) fatos = dados.FatosExtra(fatos);
 
-        var veredicto = ServiceOrderStateMachine.Avaliar(de, para, dados.Papel, fatos);
+        var veredicto = ServiceOrderStateMachine.Avaliar(de, para, dados.Papel, fatos, dados.AtorPublico);
         if (!veredicto.Permitida) return ResultadoDeTransicao.Falha(ErroDeVeredicto(veredicto, null), os);
 
         var t = veredicto.Transicao!;

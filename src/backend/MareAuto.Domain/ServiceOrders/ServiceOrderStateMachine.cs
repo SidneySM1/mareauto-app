@@ -267,23 +267,38 @@ public static class ServiceOrderStateMachine
     /// <paramref name="papel"/> <c>null</c> = sistema (job/worker). Não olha pré-condição — para isso
     /// existe o <see cref="Avaliar"/>.
     /// </summary>
-    public static bool CanTransition(ServiceOrderStatus? de, ServiceOrderStatus para, UserRole? papel, TenantSettings? settings)
+    public static bool CanTransition(ServiceOrderStatus? de, ServiceOrderStatus para, UserRole? papel, TenantSettings? settings,
+        bool atorPublico = false)
     {
         var t = Buscar(de, para);
-        return t is not null && PapelPode(t, papel, settings);
+        return t is not null && PapelPode(t, papel, settings, atorPublico);
     }
 
-    /// <summary>Como <see cref="CanTransition(ServiceOrderStatus?,ServiceOrderStatus,UserRole?,TenantSettings?)"/>, lendo o papel como string do claim.</summary>
-    public static bool CanTransition(ServiceOrderStatus? de, ServiceOrderStatus para, string? papel, TenantSettings? settings) =>
-        CanTransition(de, para, UserRoles.Parse(papel), settings);
+    /// <summary>Como <see cref="CanTransition(ServiceOrderStatus?,ServiceOrderStatus,UserRole?,TenantSettings?,bool)"/>, lendo o papel como string do claim.</summary>
+    public static bool CanTransition(ServiceOrderStatus? de, ServiceOrderStatus para, string? papel, TenantSettings? settings,
+        bool atorPublico = false) =>
+        CanTransition(de, para, UserRoles.Parse(papel), settings, atorPublico);
 
     /// <summary>
     /// Papel pode aplicar a transição. Papel por flag (o <c>M*</c> do documento) entra só com a flag
-    /// do tenant ligada; <c>null</c> = sistema, que só aplica onde o documento marca <c>S</c>.
+    /// do tenant ligada. Com <paramref name="papel"/> nulo há DOIS atores sem papel, e eles não são
+    /// a mesma coisa: o SISTEMA (job/worker), que aplica onde o documento marca <c>S</c>, e o
+    /// CLIENTE por link público, que aplica onde o documento marca <c>Pub</c> — informado por
+    /// <paramref name="atorPublico"/>.
     /// </summary>
-    public static bool PapelPode(Transicao t, UserRole? papel, TenantSettings? settings)
+    /// <remarks>
+    /// A coluna <c>Pub</c> de DOMINIO §3 e a flag <see cref="Transicao.Publico"/> existiam desde o
+    /// começo, mas NADA as consultava: com papel nulo este método só olhava <c>Sistema</c>. Como
+    /// T15 é <c>Publico: true</c> e não <c>Sistema</c>, a aprovação de orçamento pelo link do
+    /// cliente era recusada com "Seu papel não pode fazer esta mudança de status" — na rota
+    /// <c>POST /api/public/os/{token}/orcamento/decidir</c>, em produção, não só em teste. Passou
+    /// batido porque o módulo <c>os</c> não exercita a flag em nenhum caminho seu: a assinatura de
+    /// entrega pelo link não aplica T26 (quem conclui é a tela interna, com o aceite na mão).
+    /// O padrão <c>false</c> mantém o comportamento de todos os chamadores antigos.
+    /// </remarks>
+    public static bool PapelPode(Transicao t, UserRole? papel, TenantSettings? settings, bool atorPublico = false)
     {
-        if (papel is null) return t.Sistema;
+        if (papel is null) return atorPublico ? t.Publico : t.Sistema;
         if (t.Papeis.Contains(papel.Value)) return true;
         if (t.PapeisPorFlag.Contains(papel.Value) && t.Flag is not null && settings is not null)
             return t.Flag(settings);
@@ -292,12 +307,13 @@ public static class ServiceOrderStateMachine
 
     /// <summary>Alvos que este papel pode acionar a partir de <paramref name="de"/> (botões e Kanban).</summary>
     public static IReadOnlyList<ServiceOrderStatus> TransicoesPermitidas(
-        ServiceOrderStatus de, UserRole? papel, TenantSettings? settings, ServiceOrderStatus? statusAnterior = null)
+        ServiceOrderStatus de, UserRole? papel, TenantSettings? settings, ServiceOrderStatus? statusAnterior = null,
+        bool atorPublico = false)
     {
         var alvos = new List<ServiceOrderStatus>();
         foreach (var t in Todas.Where(t => t.De == de))
         {
-            if (!PapelPode(t, papel, settings)) continue;
+            if (!PapelPode(t, papel, settings, atorPublico)) continue;
             var alvo = t.Para ?? statusAnterior;
             if (alvo is null) continue;
             if (!alvos.Contains(alvo.Value)) alvos.Add(alvo.Value);
@@ -389,13 +405,14 @@ public static class ServiceOrderStateMachine
     /// Julga a transição por completo: existe? o papel pode? as pré-condições de DOMINIO §3 estão
     /// satisfeitas? Devolve os motivos já em português, do jeito que o 409 os publica.
     /// </summary>
-    public static Resultado Avaliar(ServiceOrderStatus? de, ServiceOrderStatus para, UserRole? papel, Fatos fatos)
+    public static Resultado Avaliar(ServiceOrderStatus? de, ServiceOrderStatus para, UserRole? papel, Fatos fatos,
+        bool atorPublico = false)
     {
         var t = Buscar(de, para);
         if (t is null) return Resultado.Inexistente();
 
         var settings = fatos.Settings;
-        if (!PapelPode(t, papel, settings))
+        if (!PapelPode(t, papel, settings, atorPublico))
         {
             var flag = papel is not null && t.PapeisPorFlag.Contains(papel.Value) ? t.NomeDaFlag : null;
             return Resultado.Negada(t, flag);

@@ -2,11 +2,13 @@ using MareAuto.Domain.Abstractions;
 using MareAuto.Infrastructure.Data;
 using MareAuto.Infrastructure.Data.Seed;
 using MareAuto.Infrastructure.Services.Customers;
+using MareAuto.Infrastructure.Services.Finance;
 using MareAuto.Infrastructure.Services.Maintenance;
 using MareAuto.Infrastructure.Services.Messaging;
 using MareAuto.Infrastructure.Services.ServiceOrders;
 using MareAuto.Infrastructure.Services.ServiceOrders.Jobs;
 using MareAuto.Infrastructure.Services.Vehicles;
+using MareAuto.Infrastructure.Services.Warranties;
 
 namespace MareAuto.API.Endpoints.Os;
 
@@ -83,7 +85,12 @@ public static class OsModule
             sp.GetRequiredService<OsLinks>(),
             sp.GetRequiredService<OsTermos>(),
             sp.GetService<MileageService>(),
-            sp.GetService<IMaintenanceRecordService>()));
+            sp.GetService<IMaintenanceRecordService>(),
+            // GetService e não GetRequiredService: sem os módulos `garantia` e `financeiro` a
+            // entrega continua funcionando, só não grava garantia nem comissão aqui (os jobs
+            // desses módulos cobrem depois, com atraso de um tick).
+            sp.GetService<IWarrantyService>(),
+            sp.GetService<ICommissionService>()));
 
         services.AddScoped<PrintService>();
         services.AddScoped<TimelineService>();
