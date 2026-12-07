@@ -2,6 +2,7 @@ using MareAuto.Domain.Entities;
 using MareAuto.Domain.Enums;
 using MareAuto.Domain.Events;
 using MareAuto.Infrastructure.Data;
+using MareAuto.Infrastructure.Services.Messaging;
 using MareAuto.Infrastructure.Services.ServiceOrders;
 using MareAuto.Infrastructure.Services.ServiceOrders.Jobs;
 using Microsoft.EntityFrameworkCore;
@@ -21,6 +22,35 @@ public class OsJobsTests : IDisposable
     public void Dispose() => _banco.Dispose();
 
     // ───────────────────────── prazo vencido (RN-32) ─────────────────────────
+
+    /// <summary>
+    /// "Prazo estourado" é aviso INTERNO (NOTIFICACOES §3, grupo Equipe): quem está atrasado é a
+    /// oficina, e contar isso ao cliente que não perguntou nada só cria um problema que não existia.
+    /// O mecânico atribuído recebe, porque é quem pode destravar a OS.
+    ///
+    /// São duas travas, e este teste cobre as duas: o evento não carrega <c>CustomerId</c> (sem isso
+    /// o despachante não tem a quem mandar no WhatsApp do cliente) e a regra do catálogo não tem
+    /// canal nem texto de cliente. Trocar qualquer uma das duas deixa este teste vermelho.
+    /// </summary>
+    [Fact]
+    public async Task Prazo_vencido_avisa_a_equipe_e_o_mecanico_mas_nunca_o_cliente()
+    {
+        using var db = _banco.Novo();
+        var s = _banco.Montar(db);
+        await OsAsync(db, ServiceOrderStatus.InProgress, prazo: DateTime.UtcNow.AddHours(-3), mecanico: true);
+
+        var job = new PromisedAtOverdueJob(db, s.Uow, s.Os, NullLogger<PromisedAtOverdueJob>.Instance);
+        await job.RunAsync(_banco.TenantId, DateTime.Now, default);
+
+        var evento = s.Despachante.Eventos.Single(e => e.EventKey == OsEventKeys.PromisedAtOverdue);
+        Assert.Null(evento.CustomerId);
+        Assert.NotEmpty((Guid[])evento.Variables[DomainEventKeys.DestinatariosUsuarios]!);
+
+        var regra = MessagingSeedDefaults.Eventos.Single(e => e.Key == OsEventKeys.PromisedAtOverdue);
+        Assert.Equal(MessagingSeedDefaults.GrupoEquipe, regra.Grupo);
+        Assert.DoesNotContain(NotificationChannel.WhatsAppCustomer, regra.Canais);
+        Assert.DoesNotContain(regra.Templates, t => t.Audiencia == Audience.Customer);
+    }
 
     [Fact]
     public async Task Prazo_vencido_dispara_uma_vez_por_os()
@@ -229,7 +259,8 @@ public class OsJobsTests : IDisposable
     private static DateTime Nove() => DateTime.Today.AddHours(StaleOsJob.HoraDoAlerta);
 
     private async Task<ServiceOrder> OsAsync(AppDbContext db, ServiceOrderStatus status, DateTime? prazo = null,
-        DateTime? prontaEm = null, DateTime? entregueEm = null, DateTime? ultimaMudanca = null, bool clienteAguardando = false)
+        DateTime? prontaEm = null, DateTime? entregueEm = null, DateTime? ultimaMudanca = null, bool clienteAguardando = false,
+        bool mecanico = false)
     {
         var os = new ServiceOrder
         {
@@ -241,6 +272,7 @@ public class OsJobsTests : IDisposable
             Origin = ServiceOrderOrigin.WalkIn,
             CustomerComplaint = "Barulho na frente ao frear",
             CustomerWaiting = clienteAguardando,
+            LeadMechanicId = mecanico ? _banco.MecanicoId : null,
             MileageIn = 146_900,
             PromisedAt = prazo,
             ReadyAt = prontaEm,
