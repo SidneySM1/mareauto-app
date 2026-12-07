@@ -229,7 +229,7 @@ Depois disso o job vira só rede de segurança.
 
 ### Defeito encontrado no módulo `os` pelo agente do `garantia`
 
-`OsBridge.MarcarGarantiasAcionadasAsync` (chamado de `DeliveryService.cs:437-438`) marca como `Claimed` **todas** as garantias `Active` da OS original quando o retorno é entregue, e não só as que foram escolhidas no acionamento. O `ConcluirAcionamentosAsync` do `garantia` só fecha as que têm `ClaimedInServiceOrderId` preenchido. Os dois discordam. Correção sugerida: acrescentar `AND claimed_in_service_order_id = @p2` naquele UPDATE. **Decidir na revisão adversarial.**
+**CORRIGIDO em 07/12/2026.** `OsBridge.MarcarGarantiasAcionadasAsync` (chamado de `DeliveryService.cs:438`) marcava como `Claimed` **todas** as garantias `Active` da OS original quando o retorno era entregue. Numa OS entregue com três garantias, o cliente que voltasse reclamando de UMA perdia a cobertura das outras duas, em silêncio e sem nada no histórico. O UPDATE agora exige `claimed_in_service_order_id = @p2`, ou seja, só fecha o que foi acionado naquele retorno — a leitura que o `ConcluirAcionamentosAsync` do `garantia` já fazia. Retorno criado pelo wizard sem passar pelo acionamento não tem vínculo e não é fechado aqui; quem cobre é o job do próprio `garantia`. Sem teste no `os` que afirmasse o contrário.
 
 ### Divergências de contrato a resolver
 
@@ -242,3 +242,73 @@ Depois disso o job vira só rede de segurança.
 ### Para o módulo `lembretes` (onda 2c)
 
 O job `warranty.expiring` é do `lembretes`, e o cálculo já está pronto: `IWarrantyService.AVencerAsync(tenantId, dias, ct)` devolve `GarantiaAVencer(Garantia, Veiculo, Placa, DiasParaVencer)` só das `Active` com `EndsAt` entre hoje e hoje+dias e `ExpiringNotifiedAt` nulo. Publicar `new WarrantyExpiringEvent(garantia, veiculo)` (Domain/Events/GarantiaEvents.cs) e marcar com `MarcarAvisoDeVencimentoAsync(tenantId, ids, ct)` antes do `CommitAsync`. Janela: `WarrantyService.JanelaDeAvisoEmDias = 15`.
+
+## Onda 2b — módulo `orcamento`
+
+- **DI**: `services.AddOrcamento();` **depois de `AddCatalogo()` e `AddOs()`** (ordem dos hooks de seed: o orçamento demo precisa das OS e do catálogo semeados). Registra `QuoteService`, `QuoteApprovalService`, `EstimateService`, `QuoteSuggestionService` e dois `IScheduledJob`: `quote.expiration` (1 h) e `quote.reminder` (30 min). Sem worker próprio.
+- **Front**: `orcamentoRoutes` (`/os/:id/orcamento`) e `orcamentoPublicRoutes` (`/p/os/:token/orcamento`). **Sem item de menu** (o orçamento vive dentro da OS). `orcamentoApi` + `orcamentoKeys`, `export * from "./labels/orcamento"`. **O `registerOsTab` da aba Orçamento (order 20) roda no import de `pages/orcamento/routes.tsx`** — sem o import em `main.tsx` a aba simplesmente não aparece e nada acusa erro.
+- **Seed**: só `Demo`, idempotente, com guarda de registro único. Nenhum `PorTenant`.
+- **Migration**: `quotes` e `quote_items`, as duas com `xmin`. Único `(tenant_id, service_order_id, version)`.
+- **19 rotas**, nenhuma de API §8 ficou de fora, incluindo as duas públicas.
+- **Eventos**: as 9 chaves `quote.*` do catálogo, nenhuma inventada.
+
+### Colisão de nomes que os dois agentes resolveram sozinhos
+
+`orcamento` e `execucao` foram escritos ao mesmo tempo e os dois precisavam de `EXECUTION_STATUS_LABELS`, `EXECUTION_STATUS_COLORS` e `BLOCK_REASON_LABELS`. O `orcamento` renomeou os seus para `ITEM_EXECUCAO_LABELS`, `ITEM_EXECUCAO_COLORS` e `ITEM_BLOQUEIO_LABELS`, para o barril `labels.ts` poder reexportar os dois arquivos. **Conferido na integração: `Domain/Enums` não tem nenhum enum declarado duas vezes.** Os enums `ExecutionStatus`, `BlockReason`, `Urgency`, `ApprovalStatus`, `PartSourcing`, `QuoteStatus`, `QuoteItemType`, `QuoteItemSource` e `QuoteRejectionReason` são do `orcamento` (campos de `QuoteItem`, DOMINIO §2.7).
+
+### Três códigos de erro a promover
+
+Estão como string literal em `Infrastructure/Services/Quotes/QuoteErros.cs` porque `Erros.Codigos` não os tinha: `desconto_requer_aprovacao` (400, RN-13, é o que API §8 pede), `orcamento_ja_respondido` (409, API §8.1) e `orcamento_expirado` (410, com `podePedirAtualizacao: true`, API §8.1). Promover para `Erros.Codigos` e documentar em API §24.
+
+### Divergências nos docs
+
+- A instrução de orquestração falava em "evento `orcamento.desconto_acima_limite`". **Não é evento**: `NOTIFICACOES.md` §3 não tem essa chave. É **chave de permissão** (`Permissoes.Orcamento.DescontoAcimaLimite`, REQUISITOS §3, Gerente/Dono), e foi implementada como tal: desconto efetivo acima de `MaxDiscountPercentWithoutApproval` sem a permissão responde `400 desconto_requer_aprovacao`. Corrigir a instrução em `fase1.js`.
+- `TELAS.md` §3.32 cita `consentimentoTexto`, mas `TenantSettings` só tem `CheckInTermText` e `DeliveryTermText`. O texto virou constante em `QuoteApprovalService.TextoDeConsentimento` (e `TextoDeConfirmacaoDeSeguranca` para RN-17), devolvida no GET público e gravada no `TermTextSnapshot` do aceite. Para a oficina poder editar, é campo novo em `TenantSettings` (dono: `configuracoes`).
+
+### Escritas cruzadas, de propósito
+
+O `orcamento` escreve em `ServiceOrder.{LaborTotal,PartsTotal,FeesTotal,ThirdPartyTotal,DiscountTotal,Total,HasPendingQuote}` (RN-12/RN-14 dão esses campos ao orçamento, e a entidade do `os` já traz o comentário), em `AcceptanceRecord` (`Kind=QuoteApproval`, via `AcceptanceService` do `os`) e em `ServiceCatalogItem` quando o usuário marca "Salvar no catálogo" num item avulso (código `AVULSO-nnn`, categoria "Avulsos"). Nunca escreve `os.Status`: toda transição passa por `IServiceOrderService`.
+
+### Lacunas conhecidas
+
+- **Foto por item do orçamento: o backend está pronto, o front não está ligado.** O `POST /api/os/{id}/anexos` **já aceita** `quoteItemId` (`OsEndpoints.cs:792` e `AttachmentService.cs:53`) — a nota do agente de que faltava no backend está errada, conferido na integração. O que falta é a tela passar `onPhotos` para a `LineItem`; hoje o contador de fotos aparece e a galeria do link público funciona, mas o ícone não abre upload. Correção local a `pages/orcamento/` e `components/shared/line-item.tsx`.
+- **Sinal (ORC-07)**: o QR e o copia-e-cola do PIX saem no GET público quando `FinanceEnabled` e `DepositPercentForParts > 0`, mas a **baixa** do sinal (`Payment.Kind=Advance`) é do `financeiro`, que ainda não existe.
+- `renovar-validade` não publica evento (API §8 não lista nenhum): o cliente só fica sabendo se a oficina reenviar. Decidir se vira evento.
+- Reenviar (T16) usa a mesma rota `/enviar`; não há botão separado além de "Renovar validade" e "Nova versão".
+- O resumo do orçamento **não** entra no `GET /api/os/{id}` (API §7.0 decidiu assim). A aba busca em `/api/os/{id}/orcamento`. Se um dia quiser popular, a forma do front (`orcamento`, `versoesOrcamento`, `itens`, `totais`) já é compatível e o lugar é `OsEndpoints.Detalhe`.
+- O `OsBridge` lê `quote_items`/`quotes` por SQL cru. Agora que os `DbSet` existem, pode virar projeção tipada.
+
+## Onda 2b — módulo `execucao`
+
+- **DI**: `services.AddExecucao();` **depois de `AddOs()`, `AddCatalogo()` e `AddManutencao()`**. Registra (todos `AddScoped`) `ExecucaoBridge`, `IWorkLogService`, `IPartRequestService`, `IChecklistService`, `IReadyService`, `PatioService` e os hooks de seed. Sem worker próprio e sem job.
+- **Front**: `execucaoRoutes` (`/patio` e `/patio/pedidos`), `execucaoNavItems` (key `patio`, substitui o placeholder da base), `execucaoApi` + `execucaoKeys`, `export * from "./labels/execucao"`. O import de `pages/patio/routes.tsx` é o que registra a aba `execucao` (order 30).
+- **Seed**: `PorTenant` cria os 4 modelos de checklist (Entrada, Revisão geral, Freios, Suspensão) pela mesma rotina do "Restaurar padrão"; `Demo` cria apontamentos, um pedido de peça entregue e respostas de checklist. Os dois idempotentes.
+- **17 rotas**, incluindo `POST /api/equipe/{id}/reatribuir-os`, que era **pendência da Onda 1** e ficou implementada aqui (o modal de reatribuição do `equipe` passa a funcionar).
+
+### Migration: um índice que tem de ser escrito à mão
+
+"Um apontamento aberto por usuário" é um índice **parcial**: `UX(tenant_id, user_id) WHERE ended_at IS NULL`. Ele **não** está na `Configuration` porque o SQLite dos testes não tem `HasFilter`, e um único global proibiria o segundo apontamento fechado do mesmo dia. A garantia funcional está no `WorkLogService`, que fecha o anterior com `OtherJob` na mesma transação. **O índice parcial precisa ser escrito na migration, na mão.** Sem ele, duas abas abertas pelo mesmo mecânico podem criar dois apontamentos abertos.
+
+Cinco tabelas novas: `work_logs`, `part_requests`, `checklist_templates`, `checklist_items`, `checklist_results`.
+
+### Portas para os módulos da Onda 2c
+
+- **`estoque`** usa `IPartRequestService`. **Regra de ouro: nunca escrever `PartRequest.Status` direto** — é `AtualizarAsync` que dispara T25 e publica `service_order.parts_received`. Para pendurar reserva, baixa ou compra existe `VincularEstoqueAsync`, que não muda status nem publica evento. Reserva e baixa de `Part.StockQuantity`/`ReservedQuantity`/`AverageCost` seguem só no `StockService`.
+- **`configuracoes`** usa `IChecklistService`. A lista de itens em `TemplateParaSalvar` é a **lista final**: item sem id é criado, com id é atualizado, ausente é removido. `ResultadoDeTemplate.Avisos` traz os itens já respondidos em OS que saíram do modelo. Modelo em uso é **arquivado**, não excluído. Os DTOs e o mapeamento da tela já existem em `API/Endpoints/Execucao` (`ChecklistTemplateDto`, `ExecucaoMapas.Template`); o módulo **não** criou rotas de CRUD de modelo, de propósito, para não colidir com `/api/configuracoes` de API §3.
+
+### Decisões que mudam comportamento
+
+- `TransacaoDoPatio` abre transação quando a mutação mistura EF com SQL cru da ponte. Sem ela os UPDATE dos itens seriam confirmados antes de a transição ser julgada, e um item ficaria "Feito" numa OS que continuou "Em execução".
+- Fatos que a máquina de estados leria por SQL mas ainda estão no `ChangeTracker` vão por `DadosDaTransicao.FatosExtra`.
+- **Cancelar pedido de peça não retoma a OS** (cancelar não é "a peça chegou"). A retomada é a rota de transição do `os`.
+- Iniciar cronômetro numa OS sem responsável atribui quem iniciou, senão a mesma pessoa não poderia marcar pronto depois.
+- Achado de checklist entra no orçamento como `Pending`, round+1 quando a OS está em execução, com preço do catálogo; sem catálogo vinculado entra com preço zero para o balcão precificar.
+- `ChecklistTemplate` ganhou `SortOrder`, que **não** está em DOMINIO §2.8. Aditivo; acrescentar ao doc.
+
+### 30 TESTES QUE PASSAVAM AGORA FALHAM — causa de integração, não do módulo
+
+Com a entrada do `orcamento` na árvore, as tabelas `quotes` e `quote_items` passaram a existir. O `OsBridge` **deixou de degradar em silêncio** e os portões de T11/T13 ("orçamento vazio", "não há orçamento aberto") passaram a valer de verdade — inclusive em testes de `Os` e `Orcamento` que nunca criaram uma `Quote`. Os testes estavam passando por acidente, à sombra da degradação.
+
+Além desses, um teste vai continuar falhando por outra razão, agora ligada ao `execucao`: `Tests/Os/ServiceOrderServiceTests.Aguardando_pecas_e_retomada_publicam_os_eventos_certos`. Com `part_requests` existindo e vazia, `TemPendenciaDePeca` é falso e T20/T22 são **corretamente** recusadas ("Registre o pedido de peça antes de parar a OS", pré-condição de DOMINIO §3). A correção é o teste criar um `PartRequest` bloqueante antes de pedir a transição.
+
+**Isso é o padrão que já apareceu três vezes neste projeto: a ponte que degrada em silêncio esconde o defeito até o módulo vizinho existir.** Conferir na revisão adversarial se vale trocar a degradação silenciosa por falha explícita quando a tabela existe mas o dado não.
