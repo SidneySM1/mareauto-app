@@ -88,7 +88,7 @@ export function Timeline({ items, limit, footer, emptyLabel = "Nada registrado a
                                 </div>
                                 {item.descricao && <p className="text-sm break-words whitespace-pre-wrap text-tertiary">{item.descricao}</p>}
                                 <div className="flex flex-wrap items-center gap-2">
-                                    {item.autor && <span className="text-xs text-quaternary">{item.autor.nome}</span>}
+                                    {item.autor && <span className="text-xs text-quaternary">{item.autor}</span>}
                                     {item.estadoRotulo && (
                                         <span className="rounded-full bg-secondary px-2 py-0.5 text-xs text-secondary">{item.estadoRotulo}</span>
                                     )}

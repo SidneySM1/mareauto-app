@@ -567,18 +567,77 @@ export interface ContatoCriado {
 
 export type TimelineKind = "status" | "mensagem" | "aceite" | "foto" | "apontamento" | "nota" | "contato" | "orcamento" | "pagamento" | "garantia";
 
+/**
+ * O que a API realmente devolve em `GET /api/os/{id}/timeline` (`TimelineItemDto`).
+ *
+ * Mesma história do detalhe da OS (ver `aninharDetalhe`): backend e frontend foram escritos em
+ * paralelo e chegaram a nomes diferentes. Aqui o estrago era silencioso e passou pela integração
+ * inteira: `id` não existe, `quando` virou `em`, `detalhe` virou `descricao`, `autor` é TEXTO e não
+ * objeto, e `url` virou `anexoUrl`. Como o componente lia `item.em`, `item.descricao` e
+ * `item.autor.nome`, a linha do tempo renderizava SÓ O TÍTULO — sem data, sem autor, sem foto — e
+ * ninguém via erro. O sintoma visível era um aviso de chave repetida no React, porque `item.id`
+ * vinha `undefined` em todos os itens.
+ */
+export interface TimelineItemApi {
+    tipo: TimelineKind;
+    quando: string;
+    titulo: string;
+    detalhe: string | null;
+    autor: string | null;
+    estado: string | null;
+    referenciaId: string | null;
+    url: string | null;
+}
+
 export interface TimelineItem {
+    /** Derivado: a API não manda id. Ver `adaptarTimeline`. */
     id: string;
     tipo: TimelineKind;
     titulo: string;
     descricao: string | null;
     em: string;
-    autor: UsuarioResumo | null;
+    autor: string | null;
     /** Estado do item quando faz sentido (status da OS, status da mensagem na outbox). */
     estado: string | null;
     estadoRotulo: string | null;
     icone: string | null;
     anexoUrl: string | null;
+}
+
+/**
+ * Rótulos dos poucos `estado` que a timeline mostra. Ficam aqui, e não em `lib/labels/`, porque este
+ * arquivo é importado por todo o módulo `os` e importar o barril de rótulos daqui criaria o mesmo
+ * ciclo que já quebrou `roleLabel` na Onda 1. São quatro valores; se virarem muitos, o certo é o
+ * backend mandar o rótulo pronto, como faz em todo o resto da API.
+ */
+const ESTADO_NA_TIMELINE: Record<string, string> = {
+    PublicLink: "Assinado pelo link",
+    ScreenSignature: "Assinado na tela",
+    Refused: "Assinatura recusada",
+    Sent: "Entregue",
+    Pending: "Na fila",
+    Failed: "Falhou",
+    Suppressed: "Suprimida",
+};
+
+/** Achatado (como a API devolve) → o formato que o componente `Timeline` lê. */
+export function adaptarTimeline(itens: TimelineItemApi[]): TimelineItem[] {
+    return (itens ?? []).map((i, indice) => ({
+        // A API não tem id. `referenciaId` é único DENTRO de um tipo (é o id da linha de origem),
+        // mas não entre tipos, então a chave junta os dois. O índice entra só como desempate para o
+        // caso de um item sem referência, e nunca sozinho: chave por índice faz o React reaproveitar
+        // o nó errado quando a lista reordena, e esta lista reordena a cada evento novo.
+        id: i.referenciaId ? `${i.tipo}:${i.referenciaId}` : `${i.tipo}:${i.quando}:${indice}`,
+        tipo: i.tipo,
+        titulo: i.titulo,
+        descricao: i.detalhe ?? null,
+        em: i.quando,
+        autor: i.autor ?? null,
+        estado: i.estado ?? null,
+        estadoRotulo: i.estado ? (ESTADO_NA_TIMELINE[i.estado] ?? null) : null,
+        icone: null,
+        anexoUrl: i.url ?? null,
+    }));
 }
 
 // ── Anexos ────────────────────────────────────────────────────────────────
@@ -873,7 +932,7 @@ export const osApi = {
     contatos: (id: string) => request<TentativaContatoOs[]>(`/os/${id}/contatos`),
     registrarContato: (id: string, body: ContatoPayload) => request<ContatoCriado>(`/os/${id}/contatos`, { method: "POST", body }),
 
-    timeline: (id: string) => request<TimelineItem[]>(`/os/${id}/timeline`),
+    timeline: (id: string) => request<TimelineItemApi[]>(`/os/${id}/timeline`).then(adaptarTimeline),
 
     /** multipart; o campo do arquivo é `arquivo`, como no upload genérico de API §23. */
     enviarAnexo: (id: string, payload: AnexoUploadPayload) => {
