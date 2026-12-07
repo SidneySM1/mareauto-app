@@ -7,7 +7,7 @@
 // • escolhida a marca, a prévia aparece com a família do modelo mais provável — e troca a cada passo;
 // • o filtro de modelos é feito no BACKEND (a FIPE devolve centenas por marca e isso travaria o celular);
 // • FIPE fora do ar não trava nada: o aviso aparece e quem usa segue com marca/modelo digitados.
-import { useEffect, useMemo, useState } from "react";
+import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { SearchLg } from "@untitledui/icons";
 import { Badge } from "@/components/base/badges/badges";
@@ -55,6 +55,7 @@ export function VehicleComboBox({
     const { tenant } = useAuth();
     const tenantId = tenant?.id ?? null;
     const [buscaModelo, setBuscaModelo] = useState("");
+    const [buscaMarca, setBuscaMarca] = useState("");
 
     const marcas = useQuery({
         queryKey: veiculosKeys.marcas(tenantId, category),
@@ -105,6 +106,11 @@ export function VehicleComboBox({
     );
     const anoEscolhido = useMemo(() => anos.data?.find((a) => a.id === value.yearCode) ?? null, [anos.data, value.yearCode]);
 
+    // A FIPE devolve ~90 marcas por categoria. Rolar uma grade de 90 no celular é mais lento que
+    // digitar "hon", então filtra aqui mesmo: a lista inteira já veio numa requisição (ao contrário
+    // dos modelos, que são centenas por marca e ficam no backend).
+    const marcasFiltradas = useMemo(() => filtrarMarcas(marcas.data ?? [], buscaMarca), [marcas.data, buscaMarca]);
+
     // Prévia acompanha o passo: marca → marca+família → marca+família+ano.
     const familiaDaPrevia = veiculo.data?.modelFamily ?? modeloEscolhido?.familia ?? null;
     const anoDaPrevia = veiculo.data?.modelYear ?? (anoEscolhido ? Number.parseInt(anoEscolhido.label, 10) || null : null);
@@ -113,6 +119,14 @@ export function VehicleComboBox({
     function escolherMarca(brandCode: string) {
         setBuscaModelo("");
         onValueChange({ brandCode, modelCode: null, yearCode: null });
+    }
+
+    /** Enter com um único resultado escolhe a marca — e não deixa o Enter avançar o passo do wizard. */
+    function teclaNaBuscaDeMarca(e: ReactKeyboardEvent<HTMLDivElement>) {
+        if (e.key !== "Enter" || marcasFiltradas.length !== 1) return;
+        e.preventDefault();
+        e.stopPropagation();
+        escolherMarca(marcasFiltradas[0].id);
     }
 
     const fipeIndisponivel = marcas.isError || (marcas.isSuccess && marcas.data.length === 0);
@@ -150,6 +164,7 @@ export function VehicleComboBox({
                             // Trocar a categoria troca a tabela FIPE (cars ↔ motorcycles): a escolha reinicia.
                             onCategoryChange?.(id as VehicleCategory);
                             onValueChange({ brandCode: null, modelCode: null, yearCode: null });
+                            setBuscaMarca("");
                             setBuscaModelo("");
                         }}
                     />
@@ -169,12 +184,24 @@ export function VehicleComboBox({
                     <GradeDeEsqueletos />
                 ) : (
                     <>
+                        {(marcas.data?.length ?? 0) > 12 && (
+                            <div onKeyDown={teclaNaBuscaDeMarca}>
+                                <Input
+                                    aria-label="Procurar marca"
+                                    placeholder="Procurar marca (ex.: honda, vw)"
+                                    value={buscaMarca}
+                                    onChange={(v: string) => setBuscaMarca(v)}
+                                    icon={SearchLg}
+                                    size="md"
+                                />
+                            </div>
+                        )}
                         <div
                             role="radiogroup"
                             aria-label="Marca"
                             className="grid max-h-56 grid-cols-2 gap-2 overflow-y-auto sm:grid-cols-3 lg:grid-cols-4"
                         >
-                            {(marcas.data ?? []).map((marca) => (
+                            {marcasFiltradas.map((marca) => (
                                 <button
                                     key={marca.id}
                                     type="button"
@@ -194,7 +221,13 @@ export function VehicleComboBox({
                             ))}
                         </div>
                         {marcas.data && marcas.data.length > 0 && (
-                            <p className="text-xs text-quaternary">{marcas.data.length} marcas na tabela FIPE</p>
+                            <p className="text-xs text-quaternary">
+                                {marcasFiltradas.length === marcas.data.length
+                                    ? `${marcas.data.length} marcas na tabela FIPE`
+                                    : marcasFiltradas.length === 0
+                                      ? "Nenhuma marca com esse texto. Limpe a busca ou digite marca e modelo à mão."
+                                      : `${marcasFiltradas.length} de ${marcas.data.length} marcas`}
+                            </p>
                         )}
                     </>
                 )}
@@ -278,4 +311,24 @@ function GradeDeEsqueletos() {
             ))}
         </div>
     );
+}
+
+/**
+ * Filtra as marcas pelo que foi digitado. A FIPE devolve ~90 marcas por categoria, e rolar uma grade
+ * de 90 no celular é mais lento que digitar "hon" — então o filtro é no cliente, porque a lista
+ * inteira já veio numa requisição (ao contrário dos modelos, que são centenas por marca).
+ */
+export function filtrarMarcas(marcas: ItemFipe[], busca: string): ItemFipe[] {
+    const alvo = semAcento(busca);
+    if (!alvo) return marcas;
+    return marcas.filter((m) => semAcento(m.label).includes(alvo));
+}
+
+/** Sem acento e sem caixa: quem digita "citroen" tem de achar "Citroën". */
+function semAcento(texto: string) {
+    return texto
+        .normalize("NFD")
+        .replace(/[̀-ͯ]/g, "")
+        .toLowerCase()
+        .trim();
 }

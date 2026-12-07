@@ -14,6 +14,9 @@ internal sealed class HandlerFalso : HttpMessageHandler
 
     public List<string> Chamadas { get; } = [];
 
+    /// <summary>Os pedidos como saíram, para o teste conferir headers (ex.: assinatura da FIPE).</summary>
+    public List<HttpRequestMessage> Pedidos { get; } = [];
+
     public HandlerFalso(Func<HttpRequestMessage, HttpResponseMessage> responder) => _responder = responder;
 
     /// <summary>Responde JSON em 200 para as URLs do mapa e 404 para o resto.</summary>
@@ -33,6 +36,7 @@ internal sealed class HandlerFalso : HttpMessageHandler
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         Chamadas.Add(request.RequestUri!.ToString());
+        Pedidos.Add(request);
         return Task.FromResult(_responder(request));
     }
 

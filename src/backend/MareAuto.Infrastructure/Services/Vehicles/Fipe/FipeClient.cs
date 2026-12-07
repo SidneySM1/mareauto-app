@@ -30,13 +30,23 @@ public sealed class FipeClient : IFipeClient
     private readonly IMemoryCache _cache;
     private readonly ILogger<FipeClient> _log;
     private readonly IIntegrationSettingsReader? _settings;
+    private readonly ICurrentTenant? _tenant;
 
-    public FipeClient(IHttpClientFactory http, IMemoryCache cache, ILogger<FipeClient> log, IIntegrationSettingsReader? settings = null)
+    /// <summary>Token e validade do cache desta requisição; lido uma vez por instância (o cliente é por escopo).</summary>
+    private Ajustes? _ajustes;
+
+    public FipeClient(
+        IHttpClientFactory http,
+        IMemoryCache cache,
+        ILogger<FipeClient> log,
+        IIntegrationSettingsReader? settings = null,
+        ICurrentTenant? tenant = null)
     {
         _http = http;
         _cache = cache;
         _log = log;
         _settings = settings;
+        _tenant = tenant;
     }
 
     /// <summary>
@@ -175,11 +185,19 @@ public sealed class FipeClient : IFipeClient
         // Cache negativo curto: 404 "recurso não encontrado" não deve virar uma chamada por clique.
         if (_cache.TryGetValue<bool>("vazio:" + chave, out _)) return null;
 
+        var ajustes = await AjustesAsync(ct);
+
         T? resultado = null;
         try
         {
             var cliente = _http.CreateClient(HttpClientName);
-            using var resposta = await cliente.GetAsync($"{baseUrl ?? BaseUrl}{rota}", ct);
+            using var pedido = new HttpRequestMessage(HttpMethod.Get, $"{baseUrl ?? BaseUrl}{rota}");
+            // Plano pago do Parallelum: o token levanta o limite de taxa. Só vai para a Parallelum —
+            // mandá-lo na BrasilAPI seria vazar segredo para um terceiro que não o pediu.
+            if (ajustes.Token is { } token && (baseUrl ?? BaseUrl) == BaseUrl)
+                pedido.Headers.TryAddWithoutValidation("X-Subscription-Token", token);
+
+            using var resposta = await cliente.SendAsync(pedido, ct);
 
             if (resposta.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.BadRequest)
             {
@@ -188,7 +206,13 @@ public sealed class FipeClient : IFipeClient
             }
             if (!resposta.IsSuccessStatusCode)
             {
-                _log.LogWarning("FIPE {Rota} respondeu {Status}.", rota, (int)resposta.StatusCode);
+                if (resposta.StatusCode == HttpStatusCode.TooManyRequests)
+                    _log.LogWarning(
+                        "FIPE {Rota} recusou por limite de taxa (429){Dica}.",
+                        rota,
+                        ajustes.Token is null ? " — sem token de assinatura do Parallelum" : "");
+                else
+                    _log.LogWarning("FIPE {Rota} respondeu {Status}.", rota, (int)resposta.StatusCode);
                 return null;
             }
 
@@ -214,11 +238,48 @@ public sealed class FipeClient : IFipeClient
             return null;
         }
 
-        if (resultado is not null) _cache.Set(chave, resultado, Validade);
+        if (resultado is not null) _cache.Set(chave, resultado, ajustes.Validade);
         return resultado;
     }
 
     private static readonly TimeSpan Validade = TimeSpan.FromHours(24);
+
+    /// <summary>O que a tela de Integrações grava e este cliente obedece.</summary>
+    private readonly record struct Ajustes(string? Token, TimeSpan Validade);
+
+    /// <summary>
+    /// Lê <c>subscriptionToken</c> e <c>cacheHoras</c> da linha de integração do tenant. Sem linha,
+    /// sem leitor ou fora de requisição (worker), vale o padrão: a FIPE funciona sem chave.
+    /// </summary>
+    private async Task<Ajustes> AjustesAsync(CancellationToken ct)
+    {
+        if (_ajustes is { } pronto) return pronto;
+
+        var ajustes = new Ajustes(null, Validade);
+        if (_settings is not null && _tenant?.TenantId is { } tenantId)
+        {
+            try
+            {
+                var snapshot = await _settings.GetAsync<FipeConfig, FipeSecrets>(tenantId, IntegrationProviders.Fipe, ct);
+                if (snapshot is not null)
+                {
+                    var token = snapshot.Secrets.SubscriptionToken?.Trim();
+                    // Teto de 30 dias: a tabela muda uma vez por mês, e "cacheHoras = 99999" na tela
+                    // viraria preço velho para sempre sem ninguém entender por quê.
+                    var horas = Math.Clamp(snapshot.Config.CacheHoras, 1, 720);
+                    ajustes = new Ajustes(string.IsNullOrEmpty(token) ? null : token, TimeSpan.FromHours(horas));
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // Configuração ilegível não pode derrubar a consulta: segue no padrão.
+                _log.LogWarning(ex, "Não deu para ler a configuração da FIPE do tenant {TenantId}.", tenantId);
+            }
+        }
+
+        _ajustes = ajustes;
+        return ajustes;
+    }
 
     /// <summary>Objeto JSON com a chave <c>error</c> e nada de útil (nem <c>model</c>, nem lista).</summary>
     public static bool EhCorpoDeErro(string? corpo)
