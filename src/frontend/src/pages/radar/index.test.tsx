@@ -165,8 +165,9 @@ describe("RadarCard", () => {
         expect(html).toContain("cerca de");
         expect(html).toContain("Pular");
         expect(html).toContain("Match");
-        expect(html).toContain("Adiar");
-        expect(html).toContain("Não se aplica");
+        // Adiar, Não se aplica e Ver veículo vivem num menu "⋮" desde 07/12/2026: o menu FECHADO não
+        // renderiza os itens, então o que se mede aqui é o gatilho.
+        expect(html).toContain("Mais ações desta sugestão");
     });
 
     it("usa o degradê do Radar na headline e no botão de Match", () => {
@@ -276,13 +277,57 @@ describe("RadarCard", () => {
         expect(html).toContain("Pular");
     });
 
-    it("o rodapé de ações é o mesmo no foco — dá para dar Match de lá", () => {
+    it("Pular e Match têm a MESMA altura e larguras diferentes", () => {
+        // Pedido do dono em 07/12/2026: o Match tinha 64 px contra 56 do Pular e a dupla parecia
+        // desalinhada. Mesma altura, largura diferente — a hierarquia fica na LARGURA (`flex-[1.4]`
+        // contra `flex-1`), no degradê do Radar e no brilho, não na altura.
+        const html = render(<RadarCard cartao={cartao} />);
+        const classes = [...html.matchAll(/class="([^"]*)"/g)].map((m) => m[1]);
+
+        // `flex-1` sozinho também casa com o `<div>` do corpo do card: o que identifica o botão é o
+        // par flex-1 + min-h.
+        const pular = classes.find((c) => c.includes("flex-1") && c.includes("min-h-1"));
+        const match = classes.find((c) => c.includes("flex-[1.4]"));
+
+        expect(pular).toContain("min-h-14");
+        expect(match).toContain("min-h-14");
+        // E o Match continua mais largo e com o degradê.
+        expect(match).toContain("bg-radar");
+        expect(html).not.toContain("min-h-16");
+
+        // `min-h` igual não basta para a altura ficar igual SEMPRE: quando o cliente não tem
+        // WhatsApp o rótulo vira "Registrar contato", que em tela de celular quebra em duas linhas
+        // e levanta só o Match. O `h-max` do botão base ignora o `items-stretch` do rodapé, então o
+        // `h-auto!` é o que devolve o controle da altura à linha — medido em 326 px (o cartão
+        // dentro de uma tela de 390): 64/64/64 contra 56/64/56 sem ele.
+        expect(pular).toContain("h-auto!");
+        expect(match).toContain("h-auto!");
+
+        // E `min-w-0` nos dois é o que deixa a linha ENCOLHER. Sem isso o rótulo longo empurra a
+        // largura do botão e a linha estoura o cartão a 390 px — era o que acontecia ao somar o
+        // menu de 44 px à dupla, que antes cabia por 10 px.
+        expect(pular).toContain("min-w-0");
+        expect(match).toContain("min-w-0");
+    });
+
+    it("o rodapé é UMA linha: as ações menos usadas ficam no menu", () => {
+        // Eram duas linhas, e a de baixo tirava altura da foto e da descrição por três ações que
+        // quase ninguém toca.
+        const html = render(<RadarCard cartao={cartao} />);
+
+        expect(html).toContain("Mais ações desta sugestão");
+        // Os itens só existem com o menu ABERTO — se aparecessem aqui, estariam fora do menu.
+        expect(html).not.toContain("Não se aplica");
+        expect(html).not.toContain("Ver veículo");
+    });
+    it("o rodapé de ações é o mesmo no foco — dá para dar Match e abrir o menu de lá", () => {
         const html = render(<RadarCard cartao={cartao} expandido />);
 
         expect(html).toContain("Match");
-        expect(html).toContain("Não se aplica");
-        expect(html).toContain("Ver veículo");
+        expect(html).toContain("Pular");
+        expect(html).toContain("Mais ações desta sugestão");
     });
+
     it("mostra o texto de sucesso no lugar dos botões depois do Match", () => {
         const html = render(<RadarCard cartao={cartao} sucesso="Enviado para Sidney · OS #1234 em Contato" />);
 

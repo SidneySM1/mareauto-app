@@ -16,6 +16,7 @@
 import { type FC, type MouseEvent as ReactMouseEvent, useEffect, useState } from "react";
 import { Calendar, Car01, Clock, Heart, SkipForward, XClose, Zap } from "@untitledui/icons";
 import { Button } from "@/components/base/buttons/button";
+import { Dropdown } from "@/components/base/dropdown/dropdown";
 import { SelosDoCliente } from "@/components/features/niveis/selo-de-nivel";
 import { EvidenceChip } from "@/components/features/radar/evidence-chip";
 import { BrandLogo } from "@/components/shared/brand-logo";
@@ -303,41 +304,65 @@ export function RadarCard({
                         {sucesso}
                     </p>
                 ) : (
-                    <>
-                        <div className="flex items-stretch gap-3">
-                            <Button
-                                color="secondary"
-                                size="xl"
-                                className={cx("flex-1", deck ? "min-h-14" : "min-h-11")}
-                                iconLeading={SkipForward}
-                                onClick={onPular}
-                                isDisabled={enviando}
-                            >
-                                Pular
-                            </Button>
+                    // UMA linha: Pular · Match · "⋮". Antes eram duas, e a de baixo tinha três ações
+                    // de texto que competiam com o Match por atenção sem competir em importância.
+                    //
+                    // MESMA ALTURA nos dois botões (o Match tinha 64 px contra 56 e a dupla parecia
+                    // desalinhada), e a LARGURA segue diferente — `flex-[1.4]` contra `flex-1`. A
+                    // hierarquia continua inteira: o Match é mais largo, tem o degradê do Radar e o
+                    // brilho. Errar o toque na ação que MANDA MENSAGEM ao cliente continua sendo mais
+                    // difícil que errar na que descarta, que era o ponto da diferença.
+                    <div className="flex items-stretch gap-2">
+                        <Button
+                            color="secondary"
+                            size="xl"
+                            className={cx("h-auto! min-w-0 flex-1", deck ? "min-h-14" : "min-h-11")}
+                            iconLeading={SkipForward}
+                            onClick={onPular}
+                            isDisabled={enviando}
+                        >
+                            Pular
+                        </Button>
 
-                            {/* O botão que fala com o cliente: degradê do Radar + brilho, e o maior da tela. */}
-                            <Button
-                                size="xl"
-                                className={cx(
-                                    "flex-[1.4] text-white",
-                                    deck ? "min-h-16 glow-radar" : "min-h-11",
-                                    cartao.enviavel ? "bg-radar" : "bg-brand-solid",
-                                )}
-                                iconLeading={Heart}
-                                onClick={onMatch}
-                                isLoading={enviando}
-                            >
-                                {rotuloDoMatch}
-                            </Button>
-                        </div>
+                        {/* O botão que fala com o cliente: degradê do Radar + brilho, e o mais largo. */}
+                        <Button
+                            size="xl"
+                            className={cx(
+                                "h-auto! min-w-0 flex-[1.4] leading-tight whitespace-normal! text-white",
+                                deck ? "min-h-14 glow-radar" : "min-h-11",
+                                cartao.enviavel ? "bg-radar" : "bg-brand-solid",
+                            )}
+                            iconLeading={Heart}
+                            onClick={onMatch}
+                            isLoading={enviando}
+                        >
+                            {rotuloDoMatch}
+                        </Button>
 
-                        <div className="mt-2 flex items-center justify-center gap-1">
-                            <AcaoPequena icone={Calendar} rotulo="Adiar" onClick={onAdiar} />
-                            <AcaoPequena icone={XClose} rotulo="Não se aplica" onClick={onNaoSeAplica} />
-                            <AcaoPequena icone={Car01} rotulo="Ver veículo" onClick={onVerVeiculo} />
-                        </div>
-                    </>
+                        {/* Adiar, Não se aplica e Ver veículo vivem aqui. São ações de MENOS
+                            frequência que Pular e Match, e no deck elas eram a segunda linha do
+                            rodapé — altura tirada da foto e da descrição, pelo que quase ninguém
+                            toca. O alvo do "⋮" tem a altura dos outros dois. */}
+                        <Dropdown.Root>
+                            <Dropdown.DotsButton
+                                aria-label="Mais ações desta sugestão"
+                                className={cx("flex shrink-0 items-center justify-center rounded-lg px-3", deck ? "min-h-14" : "min-h-11")}
+                            />
+                            <Dropdown.Popover className="w-min">
+                                <Dropdown.Menu
+                                    onAction={(chave) => {
+                                        if (chave === "adiar") onAdiar?.();
+                                        else if (chave === "nao-se-aplica") onNaoSeAplica?.();
+                                        else onVerVeiculo?.();
+                                    }}
+                                >
+                                    <Dropdown.Item id="adiar" icon={Calendar} label="Adiar" />
+                                    <Dropdown.Item id="nao-se-aplica" icon={XClose} label="Não se aplica" />
+                                    <Dropdown.Item id="veiculo" icon={Car01} label="Ver veículo" />
+                                </Dropdown.Menu>
+                            </Dropdown.Popover>
+                        </Dropdown.Root>
+                    </div>
                 )}
             </footer>
         </article>
@@ -380,19 +405,5 @@ export function Selo({ icone: Icone, texto, tom = "neutro" }: { icone: FC<{ clas
             <Icone className="size-3" />
             {texto}
         </span>
-    );
-}
-
-/** Ação secundária do rodapé: alvo de 44 px, peso baixo — não compete com Pular/Match. */
-function AcaoPequena({ icone: Icone, rotulo, onClick }: { icone: FC<{ className?: string }>; rotulo: string; onClick?: () => void }) {
-    return (
-        <button
-            type="button"
-            onClick={onClick}
-            className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-lg px-2 text-sm font-medium text-tertiary outline-focus-ring transition hover:bg-primary_hover hover:text-secondary focus-visible:outline-2"
-        >
-            <Icone className="size-4 shrink-0" />
-            <span className="truncate">{rotulo}</span>
-        </button>
     );
 }
