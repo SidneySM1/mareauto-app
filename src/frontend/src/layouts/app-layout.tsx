@@ -12,14 +12,15 @@ import { BottomSheet } from "@/components/shared/bottom-sheet";
 import { CommandPalette, commandPalette } from "@/components/shared/command-palette";
 import { OfflineBanner } from "@/components/shared/offline-banner";
 import { useAuth } from "@/lib/auth";
+import { aplicarMetadados } from "@/lib/metadados";
 import { SettingsProvider, useSettings } from "@/lib/settings";
 import { agendaNavItems } from "@/pages/agenda/routes";
 import { auditoriaNavItems } from "@/pages/auditoria/routes";
 import { catalogoNavItems } from "@/pages/catalogo/routes";
 import { clientesNavItems } from "@/pages/clientes/routes";
+import { configuracoesNavItems } from "@/pages/configuracoes/routes";
 import { equipeNavItems } from "@/pages/equipe/routes";
 import { estoqueNavItems } from "@/pages/estoque/routes";
-import { configuracoesNavItems } from "@/pages/configuracoes/routes";
 import { financeiroNavItems } from "@/pages/financeiro/routes";
 import { garantiaNavItems } from "@/pages/garantias/routes";
 import { integracoesNavItems } from "@/pages/integracoes/routes";
@@ -60,6 +61,15 @@ const NAV_ITEMS: NavItem[] = mergeNavItems(
     radarNavItems,
 );
 
+/**
+ * Item de navegação que corresponde à rota atual, do mais específico para o mais genérico:
+ * `/os/nova` tem de ganhar de `/os`, senão toda tela da OS herdaria o título da lista.
+ */
+function itemDaRota(items: NavItem[], pathname: string): NavItem | undefined {
+    const candidatos = items.filter((i) => pathname === i.href || pathname.startsWith(`${i.href}/`));
+    return candidatos.sort((a, b) => b.href.length - a.href.length)[0];
+}
+
 /** Teclas de atalho não valem dentro de campos de texto nem com modificadores. */
 function isTypingTarget(target: EventTarget | null) {
     const el = target as HTMLElement | null;
@@ -88,6 +98,16 @@ function Shell() {
     const canCreate = can("os.criar");
     const items = useMemo(() => filterNavItems(NAV_ITEMS, { role, can, isModuleEnabled }), [role, can, isModuleEnabled]);
     const fullscreen = isFullscreenRoute(location.pathname);
+
+    // Título da aba por tela. A recepção trabalha com cinco abas abertas (OS, pátio, agenda,
+    // cliente, orçamento) e, com todas escritas "Maré Auto", a única forma de achar a certa é
+    // clicando uma por uma. O rótulo sai do item de navegação — a mesma palavra do menu, para a aba
+    // e o menu nunca divergirem. Telas de detalhe (uma OS, um cliente) podem sobrepor chamando
+    // `aplicarMetadados` com o número da OS; este é o piso, não o teto.
+    useEffect(() => {
+        const atual = itemDaRota(items, location.pathname);
+        return aplicarMetadados({ titulo: atual?.label ?? null });
+    }, [items, location.pathname]);
 
     // Atalhos globais (TELAS §0): Ctrl/⌘ K busca · N nova entrada · ? legenda
     useEffect(() => {

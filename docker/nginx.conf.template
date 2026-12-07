@@ -18,6 +18,13 @@ server {
     add_header X-Content-Type-Options nosniff always;
     add_header Referrer-Policy strict-origin-when-cross-origin always;
 
+    # NADA AQUI DEVE SER INDEXADO. O sistema é interno, e as páginas públicas (/p/*) mostram a OS de
+    # um cliente atrás de um token — uma delas no Google é dado de cliente exposto para sempre, e o
+    # token num resultado de busca é o acesso junto. A meta tag no index.html diz o mesmo; o header
+    # existe porque ele também vale para quem não executa JavaScript e para os arquivos servidos
+    # direto. Isto NÃO atrapalha o cartão de prévia do WhatsApp: ele lê Open Graph e ignora robots.
+    add_header X-Robots-Tag "noindex, nofollow" always;
+
     location /api/ {
         proxy_pass ${API_UPSTREAM};
         proxy_http_version 1.1;
@@ -42,5 +49,9 @@ server {
         add_header Cache-Control "no-cache";
         add_header X-Content-Type-Options nosniff always;
         add_header Content-Security-Policy "frame-ancestors 'none'" always;
+        # `add_header` do bloco interno SUBSTITUI os de fora: repetir aqui é obrigatório, senão o
+        # noindex vale para tudo menos para as páginas, que é justamente o que importa.
+        add_header X-Robots-Tag "noindex, nofollow" always;
+        add_header Referrer-Policy strict-origin-when-cross-origin always;
     }
 }
