@@ -422,3 +422,67 @@ Também mudei o padrão do proxy do Vite de `localhost:5135` (API local, agora b
 
 1. **Aviso de `key` duplicada no `Timeline`** do detalhe da OS (React). Não quebra nada hoje, mas lista sem chave estável reordena errado quando o conteúdo muda.
 2. **390 px não foi conferido**: nesta configuração o navegador mantém o viewport em 1536 por mais que a janela seja redimensionada, então a verificação de celular precisa de outro caminho (emulação de dispositivo ou medir no CSS). Fica para a revisão adversarial, junto com a divisão do pacote do front.
+
+## Onda 2d — módulo `busca`
+
+Primeiro módulo a entregar com a suíte REALMENTE executada (72 testes de backend em contêiner, 65 no front). O comando do contêiner no prompt funcionou.
+
+- **DI**: `services.AddBusca();` depois de `AddClientes()` — reusa o `ICustomerSearchService` de lá, que é a mesma consulta da lista de clientes. Sem worker, sem job, sem seed, sem evento: a busca só lê.
+- **Front**: `buscaRoutes` é `[]` de propósito e `buscaNavItems` também. **O import é que registra a fonte de resultados** (`registerCommandSource`, mecanismo que a fundação já tinha). Não remover o import por parecer inútil — `pages/busca/routes.test.tsx` trava isso.
+- **Uma rota**: `GET /api/busca?q=`.
+
+### Falta um índice GIN, e sem ele a meta de tempo não se cumpre
+
+As colunas `SearchText` de `customers`, `vehicles` e `service_orders` têm índice **B-tree**, e `LIKE '%termo%'` não usa B-tree. API §22 pede resposta abaixo de 300 ms. Com volume, não vai. A migration precisa de `CREATE INDEX ... USING gin (search_text gin_trgm_ops)` nas três tabelas; as extensões `pg_trgm` e `unaccent` a fundação já declara. **Isto é tarefa minha, não do módulo** (migrations são do integrador), e é a mesma pendência que a Onda 1 já tinha anotado para clientes e catálogo.
+
+O plano B contra erro de digitação usa `pg_trgm` e está atrás de `_db.Database.IsNpgsql()`: no SQLite dos testes esse ramo não roda, e lá a busca é exata. Testar o trigram exige o PostgreSQL do compose.
+
+### Duas armadilhas de detecção que os testes pegaram
+
+1. **"GOL2015" casa com o padrão antigo de placa.** Quem digitava "gol 2015" tinha o texto detectado como placa, não achava nenhum Gol 2015 e ainda recebia a oferta "Nova entrada com a placa GOL-2015". Agora placa exige um único token, e a placa digitada separada continua sendo achada pela forma colada.
+2. **"ABC1323" é a MESMA placa de "ABC1D23"** no padrão antigo. Sem comparar as duas grafias, a paleta mostrava o carro e oferecia cadastrá-lo de novo ao lado.
+
+### Acessibilidade da paleta (aplicado por mim na fundação)
+
+O foco nunca sai do campo de texto, então marcar a linha com `aria-selected` não bastava: sem `aria-activedescendant` o leitor de tela não anunciava nada ao navegar com as setas. Cada linha ganhou id e o campo passa a apontar para a linha ativa.
+
+### Por que os padrões de CONTEXTO §5.4 não valem na paleta
+
+Decisão consciente do módulo, e correta: cada linha é um `role="option"` dentro do listbox da fundação, e botão dentro de option quebra a navegação por teclado (o Enter da paleta aciona o próprio option) e a semântica ARIA. Por isso não há `ContactActions` nas linhas de cliente — o contato fica a um Enter de distância, na ficha. Se um dia quiser contato na paleta, o caminho é a fundação aceitar um slot de ação por linha, não aninhar botão no option.
+
+## ARMADILHA DE ONDA: módulo mapeado antes de ser registrado
+
+Aconteceu ao subir a API no meio desta onda e vai repetir em toda onda futura. As rotas entram pela **varredura** de `IEndpointModule`, mas os serviços só existem se alguém chamou `Add<Modulo>()` no `Program.cs`. Faltando o registro, o ASP.NET não reconhece o parâmetro como serviço, assume que é corpo da requisição e recusa a rota com:
+
+```
+System.InvalidOperationException: Body was inferred but the method does not allow inferred body parameters.
+Parameter           | Source
+servico             | Body (Inferred)
+```
+
+A mensagem fala do **parâmetro**, nunca do módulo, e o `dotnet build` não pega nada: só aparece ao montar o pipeline. O `Program.cs` agora reconhece essa mensagem e explica a causa no log fatal.
+
+**Consequência prática para a orquestração**: enquanto uma onda roda, a API não sobe, porque os módulos dos agentes já estão na árvore sem registro e sem migration. Isso é esperado. Subir a API é passo de integração, depois da migration da onda.
+
+## Onda 2d — módulo `configuracoes`
+
+88 testes de backend e 47 de front, todos executados. Aplicou os padrões de CONTEXTO §5.4 por conta própria depois do aviso: `linha-de-filtros` nas linhas de controles mistos e `RowActions` nas linhas de baia e de modelo de checklist, com a ação destrutiva no menu.
+
+- **DI**: `AddConfiguracoes()`. Duas interfaces novas, nenhum singleton. **Sem entidade nova e sem campo novo em `TenantSettings`** — os 43 parâmetros de DOMINIO §2.2 já estavam lá, e um teste por reflexão trava os dois sentidos: campo novo na entidade que ninguém publicar deixa o teste vermelho, e campo publicado que não existe na entidade também.
+- **Sem seed próprio, de propósito**: cada "restaurar padrão" reaproveita a MESMA fonte de quem semeia (termos e chips da fundação, baias e horários do `agenda`, checklists do `execucao`). Duas fontes de verdade para o mesmo padrão é como elas divergem.
+- **Sem evento**, só `ActivityLog` em toda mutação, com destaque nas duas que mudam o sistema: trocar módulo e restaurar a agenda.
+
+### Decisões que valem registrar
+
+- **`GET /api/configuracoes/baias` ficou aberto a qualquer autenticado**, contra a letra de API §3, que põe `configuracoes.editar` na linha inteira. É esta rota que o `osApi.baias()` chama para a OS escolher a baia, e a Recepção não tem `configuracoes.editar` — com 403 a lista continuaria vazia, que é o bug que já existia. Nome de rampa não é dado de cliente. A ESCRITA segue restrita. Mesmo critério para horários.
+- **Oito abas, não as nove de TELAS §3.29.** Radar e Mensagens viraram grupos dentro de Atendimento, porque tudo o que mostrariam é parâmetro do mesmo registro e um único `PUT /parametros` grava os sete grupos. Duas abas para dois grupos do mesmo formulário seriam dois lugares para salvar a mesma coisa. Chips de queixa, que §3.29 não listava, virou aba porque o briefing pede.
+- **Bloqueios recorrentes ficaram de fora**: já existem em `/api/agenda/bloqueios` com tela própria. Replicar seria uma segunda tela para o mesmo cadastro.
+- **Baias e horários são por filial.** Com `MultiBranchEnabled` desligado isso é sempre a filial do token. Quando filiais entrar, a tela precisa de um seletor.
+
+### Logo da oficina nas páginas públicas (resolvido por mim)
+
+O módulo apontou e eu apliquei: `IFileStorage.EhChavePublica` não tratava `tenants/{id}/logo/…` como pública, então o logo não carregava em `/p/*`. Um `<img src>` não manda cabeçalho de autorização, e a URL assinada de 1 h expira enquanto o link do cliente vale por dias. O escopo `logo` passou a ser público — é o nome e a marca de quem está mandando a mensagem, já público por definição. Foto de veículo, anexo, assinatura e termo seguem exigindo token, e entrou um teste exaustivo nos dois sentidos, inclusive para `logotipo` (que compartilha o prefixo) e para `tenants/{id}/anexos/logo/…` (logo no meio do caminho não vale).
+
+### Pendência que sobrou
+
+`BaiasEHorariosService` nasceu em `Services/Settings/` porque o módulo `agenda` só publicou serviço de LEITURA de disponibilidade. É candidato natural a virar `IAgendaSetupService` dentro do `agenda` numa onda futura: mover o arquivo e trocar o namespace.

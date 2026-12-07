@@ -12,12 +12,14 @@ import { AuthProvider } from "@/lib/auth";
 import { queryClient } from "@/lib/query";
 import { agendaRoutes } from "@/pages/agenda/routes";
 import { auditoriaRoutes } from "@/pages/auditoria/routes";
+import { buscaRoutes } from "@/pages/busca/routes";
 import ConvitePage from "@/pages/auth/convite";
 import LoginPage from "@/pages/auth/login";
 import RecuperarSenhaPage from "@/pages/auth/recuperar-senha";
 import RedefinirSenhaPage from "@/pages/auth/redefinir-senha";
 import { catalogoRoutes } from "@/pages/catalogo/routes";
 import { clientesPublicRoutes, clientesRoutes } from "@/pages/clientes/routes";
+import { configuracoesRoutes } from "@/pages/configuracoes/routes";
 import { equipeRoutes } from "@/pages/equipe/routes";
 import { financeiroRoutes } from "@/pages/financeiro/routes";
 import { garantiaRoutes } from "@/pages/garantias/routes";
@@ -79,6 +81,11 @@ const MODULE_ROUTES: RouteObject[] = [
     ...garantiaRoutes,
     ...financeiroRoutes,
     ...lembretesRoutes,
+    // `buscaRoutes` é [] de propósito: a busca vive dentro da paleta de comandos. O IMPORT é o
+    // que registra a fonte de resultados (registerCommandSource), então não remova por parecer
+    // inútil — `pages/busca/routes.test.tsx` trava exatamente isso.
+    ...buscaRoutes,
+    ...configuracoesRoutes,
 ];
 
 // Públicas dos módulos: ficam FORA do AppLayout (sem sessão, sem menu).
@@ -121,7 +128,6 @@ createRoot(document.getElementById("root")!).render(
                                     {/* garantias, financeiro e lembretes: rotas reais em MODULE_ROUTES */}
                                     <Route path="/relatorios" element={gate(ph("Relatórios"), { permission: "relatorios.gerencial" })} />
                                     {/* equipe, perfil, mensagens, notificacoes, integracoes e auditoria: rotas reais em MODULE_ROUTES */}
-                                    <Route path="/configuracoes" element={gate(ph("Configurações"), { permission: "configuracoes.editar" })} />
                                     {/* ── MÓDULOS: fim dos placeholders ── */}
                                     {renderRouteObjects(MODULE_ROUTES)}
 

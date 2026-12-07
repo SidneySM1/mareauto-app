@@ -30,3 +30,5 @@ export * from "./labels/execucao";
 export * from "./labels/garantia";
 export * from "./labels/financeiro";
 export * from "./labels/lembretes";
+export * from "./labels/busca";
+export * from "./labels/configuracoes";

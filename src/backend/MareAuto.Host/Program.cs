@@ -1,9 +1,12 @@
 using MareAuto.API.Endpoints;
 using MareAuto.API.Endpoints.Auditoria;
 using MareAuto.API.Endpoints.Auth;
+using MareAuto.API.Endpoints.Busca;
 using MareAuto.API.Endpoints.Catalogo;
 using MareAuto.API.Endpoints.Clientes;
+using MareAuto.API.Endpoints.Configuracoes;
 using MareAuto.API.Endpoints.Equipe;
+using MareAuto.API.Endpoints.Estoque;
 using MareAuto.API.Endpoints.Execucao;
 using MareAuto.API.Endpoints.Financeiro;
 using MareAuto.API.Endpoints.Garantia;
@@ -15,6 +18,8 @@ using MareAuto.API.Endpoints.Mensagens;
 using MareAuto.API.Endpoints.Orcamento;
 using MareAuto.API.Endpoints.Os;
 using MareAuto.API.Endpoints.Pesquisa;
+using MareAuto.API.Endpoints.Radar;
+using MareAuto.API.Endpoints.Relatorios;
 using MareAuto.API.Endpoints.Vehicles;
 using MareAuto.API.Hospedagem;
 using MareAuto.Domain.Abstractions;
@@ -93,6 +98,13 @@ try
     // Último dos de produto: os lembretes demo saem de planos preventivos, garantias e OS
     // entregues, então tudo isso tem de existir antes.
     builder.Services.AddLembretes();
+    // Onda 2d. `configuracoes` e `estoque` consomem serviços da `execucao`; `radar` consome a OS,
+    // os veículos e o KyLLM; `relatorios` lê de todo mundo, então vem por último.
+    builder.Services.AddConfiguracoes();
+    builder.Services.AddEstoque();
+    builder.Services.AddRadar();
+    builder.Services.AddRelatorios();
+    builder.Services.AddBusca();       // depois de AddClientes: reusa o ICustomerSearchService de lá
     builder.Services.AddAuditoria();
 
     // ── Hospedagem ──
@@ -121,6 +133,21 @@ try
 }
 catch (Exception ex) when (ex is not HostAbortedException)
 {
+    // "Body was inferred but the method does not allow inferred body parameters" é o erro mais
+    // enganoso que este projeto produz, e ele volta a cada onda de módulos novos: as rotas entram
+    // pela VARREDURA de IEndpointModule, mas os serviços só existem se alguém chamou
+    // Add<Modulo>() aqui em cima. Faltando o registro, o ASP.NET não reconhece o parâmetro como
+    // serviço, assume que é corpo da requisição e recusa a rota GET — e a mensagem fala do
+    // PARÂMETRO, nunca do módulo, então a pessoa vai caçar no lugar errado. O build não pega: isto
+    // só aparece ao montar o pipeline.
+    if (ex.Message.Contains("Body was inferred", StringComparison.Ordinal))
+    {
+        Log.Fatal(ex, "O Maré Auto não subiu. Quase sempre é um Add<Modulo>() faltando em Program.cs: "
+            + "o parâmetro citado acima é um SERVIÇO que ninguém registrou, e o ASP.NET o tomou por corpo da "
+            + "requisição. Confira se todo IEndpointModule em MareAuto.API/Endpoints tem o seu Add<Modulo>() chamado.");
+        throw;
+    }
+
     Log.Fatal(ex, "O Maré Auto terminou inesperadamente.");
     throw;
 }

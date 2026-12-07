@@ -11,6 +11,8 @@ import { equipeApi } from "./equipe";
 import { execucaoApi } from "./execucao";
 import { financeiroApi } from "./financeiro";
 import { garantiaApi } from "./garantia";
+import { buscaApi } from "./busca";
+import { configuracoesApi } from "./configuracoes";
 import { integracoesApi } from "./integracoes";
 import { lembretesApi } from "./lembretes";
 import { manutencaoApi } from "./manutencao";
@@ -43,6 +45,8 @@ export const api = {
     garantia: garantiaApi,
     financeiro: financeiroApi,
     lembretes: lembretesApi,
+    busca: buscaApi,
+    configuracoes: configuracoesApi,
 };
 
 export type Api = typeof api;

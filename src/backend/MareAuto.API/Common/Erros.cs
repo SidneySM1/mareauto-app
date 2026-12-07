@@ -61,6 +61,13 @@ public static class Erros
         public const string DescontoRequerAprovacao = "desconto_requer_aprovacao";
         public const string OrcamentoJaRespondido = "orcamento_ja_respondido";
         public const string OrcamentoExpirado = "orcamento_expirado";
+
+        // Onda 2d. `estoque_com_reservas` JÁ ESTAVA em API §24 e não existia aqui — mesmo descuido
+        // dos três acima. `execucao_nao_disponivel` é irmão de `os_nao_disponivel`: 503 quando a
+        // rota depende de um módulo que não está no ar, e não 400, para quem chama distinguir
+        // "não dá agora" de "você mandou errado".
+        public const string EstoqueComReservas = "estoque_com_reservas";
+        public const string ExecucaoNaoDisponivel = "execucao_nao_disponivel";
     }
 
     public static IResult BadRequest(string mensagem, string code = Codigos.Validacao, IDictionary<string, string>? fields = null) =>

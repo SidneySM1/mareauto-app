@@ -40,10 +40,30 @@ public interface IFileStorage
         return $"tenants/{tenantId:N}/{escopoLimpo}/{agora:yyyy}/{agora:MM}/{(id ?? Guid.CreateVersion7()):N}{ext}";
     }
 
-    /// <summary>Verdadeiro para caches globais servíveis sem autenticação (sem dado de cliente).</summary>
+    /// <summary>
+    /// Verdadeiro para arquivos servíveis sem autenticação, porque não contêm dado de cliente:
+    /// os caches globais de imagem e, por tenant, apenas o LOGO da oficina.
+    /// </summary>
+    /// <remarks>
+    /// O logo entrou porque toda página pública mostra a marca da oficina — aprovação de orçamento,
+    /// acompanhamento da OS, pesquisa de satisfação, opt-out. Um <c>&lt;img src&gt;</c> não manda
+    /// cabeçalho de autorização, e a URL assinada de 1 h expira enquanto o link do cliente continua
+    /// valendo por dias, então o logo simplesmente não carregava. É o nome e a marca de quem está
+    /// mandando a mensagem: já é público por definição, ao contrário de foto de veículo, anexo de OS
+    /// ou assinatura, que ficam de fora e seguem exigindo token.
+    /// </remarks>
     static bool EhChavePublica(string key) =>
         key.StartsWith("vehicle-images/", StringComparison.Ordinal) ||
-        key.StartsWith("brand-logos/", StringComparison.Ordinal);
+        key.StartsWith("brand-logos/", StringComparison.Ordinal) ||
+        EhLogoDeTenant(key);
+
+    /// <summary>`tenants/{id}/logo/…` — o escopo que <see cref="NovaChave"/> gera para o logo.</summary>
+    private static bool EhLogoDeTenant(string key)
+    {
+        if (TenantDaChave(key) is null) return false;
+        var depoisDoTenant = key.IndexOf('/', 8);
+        return depoisDoTenant > 0 && key.AsSpan(depoisDoTenant + 1).StartsWith("logo/", StringComparison.Ordinal);
+    }
 
     /// <summary>Extrai o tenant de uma chave <c>tenants/{tenantId}/…</c>; <c>null</c> para chaves globais.</summary>
     static Guid? TenantDaChave(string key)

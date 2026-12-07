@@ -263,10 +263,17 @@ function PaletteDialog({ initialQuery, close, renderResults, placeholder }: Pale
         const items = listRef.current?.querySelectorAll<HTMLElement>("[data-command-item]") ?? [];
         items.forEach((el, index) => {
             const active = index === activeIndex;
+            // Cada linha precisa de um id para o `aria-activedescendant` abaixo poder apontar.
+            // `||=` respeita um id que a própria linha tenha definido.
+            el.id ||= `command-item-${index}`;
             el.dataset.active = active ? "true" : "false";
             el.setAttribute("aria-selected", String(active));
             if (active) el.scrollIntoView({ block: "nearest" });
         });
+        // O foco NUNCA sai do campo de texto (é um combobox), então marcar a linha com
+        // `aria-selected` não basta: sem `aria-activedescendant` o leitor de tela não ANUNCIA nada
+        // ao navegar com ↑ e ↓, e quem não enxerga fica apertando seta no escuro.
+        inputRef.current?.setAttribute("aria-activedescendant", items[activeIndex]?.id ?? "");
     }, [activeIndex, results, debounced, isLoading, recent]);
 
     useEffect(() => setActiveIndex(0), [debounced, results]);

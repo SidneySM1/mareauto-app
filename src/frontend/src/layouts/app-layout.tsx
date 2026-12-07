@@ -18,6 +18,7 @@ import { auditoriaNavItems } from "@/pages/auditoria/routes";
 import { catalogoNavItems } from "@/pages/catalogo/routes";
 import { clientesNavItems } from "@/pages/clientes/routes";
 import { equipeNavItems } from "@/pages/equipe/routes";
+import { configuracoesNavItems } from "@/pages/configuracoes/routes";
 import { financeiroNavItems } from "@/pages/financeiro/routes";
 import { garantiaNavItems } from "@/pages/garantias/routes";
 import { integracoesNavItems } from "@/pages/integracoes/routes";
@@ -50,6 +51,7 @@ const NAV_ITEMS: NavItem[] = mergeNavItems(
     garantiaNavItems,
     financeiroNavItems,
     lembretesNavItems,
+    configuracoesNavItems,
 );
 
 /** Teclas de atalho não valem dentro de campos de texto nem com modificadores. */
