@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatPhone, fromE164, isMobilePhone, isValidPhone, maskPhoneHidden, phoneDigits, telLink, toE164, whatsAppLink } from "./phone";
+import { formatPhone, fromE164, fromWhatsAppId, isMobilePhone, isValidPhone, maskPhoneHidden, phoneDigits, telLink, toE164, whatsAppLink } from "./phone";
 
 describe("phone", () => {
     it("extrai dígitos e tira o 55", () => {
@@ -49,5 +49,32 @@ describe("phone", () => {
         expect(maskPhoneHidden("5585999990000")).toBe("(85) 9****-0000");
         expect(maskPhoneHidden("8532120000")).toBe("(85) 3***-0000");
         expect(maskPhoneHidden("")).toBe("");
+    });
+});
+
+describe("fromWhatsAppId", () => {
+    it("devolve o nono dígito que o WhatsApp omite em conta antiga", () => {
+        // Caso real: a conta de (85) 99430-8471 chega como 558594308471.
+        expect(fromWhatsAppId("558594308471")).toBe("(85) 99430-8471");
+    });
+
+    it("não mexe em número que já vem com o nono dígito", () => {
+        expect(fromWhatsAppId("5585994308471")).toBe("(85) 99430-8471");
+    });
+
+    it("não inventa nono dígito em telefone fixo", () => {
+        // Assinante começando em 2–5 é fixo; pôr o 9 criaria um celular que não existe.
+        expect(fromWhatsAppId("558533334444")).toBe("(85) 3333-4444");
+        expect(fromWhatsAppId("551123456789")).toBe("(11) 2345-6789");
+    });
+
+    it("aceita os outros prefixos de celular antigo", () => {
+        expect(fromWhatsAppId("558584308471")).toBe("(85) 98430-8471");
+        expect(fromWhatsAppId("558574308471")).toBe("(85) 97430-8471");
+    });
+
+    it("vazio continua vazio", () => {
+        expect(fromWhatsAppId(null)).toBe("");
+        expect(fromWhatsAppId("")).toBe("");
     });
 });

@@ -14,6 +14,7 @@ import { errorMessage } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { AVISO_CHIP_DEDICADO, AVISO_TOKEN_DE_INSTANCIA } from "@/lib/labels/integracoes";
 import { notify } from "@/lib/notify";
+import { fromWhatsAppId } from "@/utils/phone";
 import { type IntegrationFormProps, extraTexto, numero, texto } from "./form-contract";
 import { SecretInput } from "./secret-input";
 
@@ -112,8 +113,10 @@ export function UazapiForm({ detalhe, config, segredos, limpar, onConfig, onSegr
                         Atualizar
                     </Button>
                 </div>
+                {/* Formatado, e não os dígitos crus: esta linha existe para a pessoa CONFERIR se
+                    pareou o aparelho certo, e "5585994308471" não se confere de relance. */}
                 <p className="text-xs text-tertiary">
-                    {numeroPareado ? `Número pareado: ${numeroPareado}` : "Nenhum número pareado ainda."}
+                    {numeroPareado ? `Número pareado: ${fromWhatsAppId(numeroPareado)}` : "Nenhum número pareado ainda."}
                 </p>
             </section>
 

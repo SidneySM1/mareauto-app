@@ -76,3 +76,22 @@ export function maskPhoneHidden(value: string | null | undefined): string {
     const middleLen = d.length - 6;
     return `(${ddd}) ${d[2]}${"*".repeat(middleLen - 1)}-${last4}`;
 }
+
+/**
+ * Número que veio de um identificador do WhatsApp, pronto para a pessoa CONFERIR.
+ *
+ * O WhatsApp guarda parte dos celulares brasileiros no formato ANTIGO, sem o nono dígito: a conta de
+ * `(85) 99430-8471` aparece como `558594308471`. É herança da época em que o 9 não existia, e vale
+ * para contas criadas antes da mudança. Formatado como está, o dono da oficina lê
+ * `(85) 9430-8471` embaixo de "Sessão conectada" e não reconhece o próprio número — que é
+ * exatamente o que essa linha existe para ele fazer.
+ *
+ * Então, só na EXIBIÇÃO, o 9 volta: assinante de 8 dígitos começando em 6–9 é celular antigo (fixo
+ * começa em 2–5). O envio continua usando a forma canônica de 11 dígitos, que é o que
+ * `UazapiClient.NormalizarDestino` monta e o que o WhatsApp resolve sozinho.
+ */
+export function fromWhatsAppId(value: string | null | undefined): string {
+    const d = phoneDigits(value);
+    if (d.length === 10 && d[2] >= "6" && d[2] <= "9") return formatPhone(`${d.slice(0, 2)}9${d.slice(2)}`);
+    return formatPhone(d);
+}

@@ -178,21 +178,38 @@ public sealed class UazapiClient : IUazapiClient
         _ => "document",
     };
 
+    /// <summary>
+    /// Dígitos do usuário dentro de um JID do WhatsApp, descartando o APARELHO.
+    /// </summary>
+    /// <remarks>
+    /// O formato é <c>usuario[:aparelho]@servidor</c>, e o sufixo depois dos dois-pontos é o id do
+    /// dispositivo (celular, WhatsApp Web, Desktop…), não parte do telefone. Cortando só no <c>@</c>
+    /// e tirando a pontuação, <c>5585994308471:52@s.whatsapp.net</c> virava
+    /// <c>558599430847152</c> — um telefone de 15 dígitos que a oficina olhava e não reconhecia como
+    /// o próprio número. Aparecia inteiro na tela de Integrações, logo abaixo de "Sessão conectada",
+    /// que é exatamente onde a pessoa confere se pareou o aparelho certo.
+    /// </remarks>
+    internal static string? DigitosDoJid(string? jid)
+    {
+        if (string.IsNullOrWhiteSpace(jid)) return null;
+        var usuario = jid.Split('@')[0].Split(':')[0];
+        var digitos = Telefone.SoDigitos(usuario);
+        return digitos.Length is >= 10 and <= 15 ? digitos : null;
+    }
+
     private static string? NumeroPareado(JsonElement raiz)
     {
         // 1) JID individual explícito em qualquer lugar da árvore.
         foreach (var s in VarreduraDeJson.StringsTerminandoEm(raiz, "@s.whatsapp.net"))
         {
-            var digitos = Telefone.SoDigitos(s.Split('@')[0]);
-            if (digitos.Length is >= 10 and <= 15) return digitos;
+            if (DigitosDoJid(s) is { } digitos) return digitos;
         }
 
         // 2) Campos nomeados, ignorando o que for grupo.
         var candidato = VarreduraDeJson.PrimeiraString(raiz, "owner", "jid", "wid", "phone", "number", "pairedNumber");
         if (candidato is null || candidato.EndsWith("@g.us", StringComparison.OrdinalIgnoreCase)) return null;
 
-        var so = Telefone.SoDigitos(candidato.Split('@')[0]);
-        return so.Length is >= 10 and <= 15 ? so : null;
+        return DigitosDoJid(candidato);
     }
 
     private static string? Resumir(JsonElement raiz)

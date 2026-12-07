@@ -73,6 +73,24 @@ public sealed class UazapiParserTests
         Assert.Equal("5585912345678", r.PairedNumber);
     }
 
+    /// <summary>
+    /// O JID do WhatsApp é <c>usuario[:aparelho]@servidor</c>, e o sufixo depois dos dois-pontos é o
+    /// id do DISPOSITIVO, não parte do telefone. Cortando só no <c>@</c>, o <c>:52</c> era colado no
+    /// fim e a tela de Integrações mostrava, embaixo de "Sessão conectada", um número de 15 dígitos
+    /// que o dono da oficina olhava e não reconhecia como o próprio.
+    /// </summary>
+    [Theory]
+    [InlineData("5585994308471:52@s.whatsapp.net", "5585994308471")]
+    [InlineData("5585994308471:1@s.whatsapp.net", "5585994308471")]
+    [InlineData("5585994308471@s.whatsapp.net", "5585994308471")]
+    [InlineData("558594308471:52@s.whatsapp.net", "558594308471")]   // formato antigo, sem o 9
+    public void Sufixo_de_aparelho_no_jid_nao_entra_no_numero(string jid, string esperado)
+    {
+        var r = UazapiClient.LerEstado(J($$"""{"status":"connected","owner":"{{jid}}"}"""));
+        Assert.Equal("connected", r.State);
+        Assert.Equal(esperado, r.PairedNumber);
+    }
+
     // ── /group/list ─────────────────────────────────────────────────────────
 
     [Fact]
