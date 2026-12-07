@@ -5,6 +5,7 @@ using MareAuto.Domain.Events;
 using MareAuto.Infrastructure.Data;
 using MareAuto.Infrastructure.Services.Common;
 using MareAuto.Infrastructure.Services.Maintenance;
+using MareAuto.Infrastructure.Services.Niveis;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
@@ -55,11 +56,12 @@ public sealed class RadarGenerator
     private readonly IActivityLogger _log;
     private readonly ILogger<RadarGenerator> _logger;
     private readonly TimeProvider _relogio;
+    private readonly ITierReader _niveis;
 
     public RadarGenerator(AppDbContext db, RadarDataLoader dados, RadarSignalEvaluator avaliador,
         RadarScorer pontuador, RadarSelector seletor, RadarTextService textos,
         IMaintenancePlanCalculator plano, IUnitOfWork uow, IActivityLogger log,
-        ILogger<RadarGenerator> logger, TimeProvider? relogio = null)
+        ILogger<RadarGenerator> logger, TimeProvider? relogio = null, ITierReader? niveis = null)
     {
         _db = db;
         _dados = dados;
@@ -72,6 +74,14 @@ public sealed class RadarGenerator
         _log = log;
         _logger = logger;
         _relogio = relogio ?? TimeProvider.System;
+        // Porta de leitura dos níveis, parâmetro OPCIONAL de propósito: o container injeta a
+        // implementação real quando o módulo `niveis` está na árvore e, sem ele, o valor padrão
+        // (`null`) vira a porta NEUTRA, que não concede nada. É por isso que o `Add<Modulo>()` que
+        // registra este serviço NÃO chama `AddNiveisClienteNeutro()`/`AddNiveisEquipeNeutro()`: o
+        // `Add` do módulo de níveis roda DEPOIS no Program.cs, e um `TryAdd` da neutra aqui entraria
+        // primeiro e venceria (no lado cliente a porta real também entra com `TryAdd`), desligando o
+        // efeito sem erro nenhum — o pior tipo de falha.
+        _niveis = niveis ?? new TierReaderNeutro();
     }
 
     /// <summary>
@@ -117,6 +127,10 @@ public sealed class RadarGenerator
 
         var catalogo = await CatalogoPorTipoAsync(tenantId, ct);
 
+        // Peso do nível por CLIENTE (NIVEIS §1.4), resolvido antes de pontuar: é a pontuação que
+        // decide quem entra no lote, então o peso tem de existir aqui e não depois.
+        var pesosDeNivel = new PesosDeNivel(_niveis, tenantId);
+
         var candidatos = new List<RadarCandidato>(contextos.Count);
         foreach (var ctx in contextos)
         {
@@ -126,7 +140,8 @@ public sealed class RadarGenerator
             if (sinais.Count == 0) continue;
 
             var servicos = ServicosDosSinais(sinais, catalogo);
-            var pontuacao = _pontuador.Pontuar(ctx, sinais, servicos.Sum(s => s.Preco), batchId);
+            var peso = await pesosDeNivel.DeAsync(ctx.Cliente.Id, ct);
+            var pontuacao = _pontuador.Pontuar(ctx, sinais, servicos.Sum(s => s.Preco), batchId, peso);
             candidatos.Add(new RadarCandidato(ctx, sinais, pontuacao, servicos));
         }
 
@@ -170,6 +185,9 @@ public sealed class RadarGenerator
                 avaliados = contextos.Count,
                 comSinal = candidatos.Count,
                 comIa = novas.Count(s => !s.AiFallback),
+                // Quantas subiram por peso de nível: é o que explica, depois, por que o cartão de um
+                // cliente Ouro apareceu antes do de outro com o mesmo sinal.
+                comPesoDeNivel = selecionados.Count(c => c.Pontuacao.PesoDoNivel > 0),
             });
 
         await _uow.CommitAsync(ct);
@@ -216,6 +234,7 @@ public sealed class RadarGenerator
         var oficina = tenant?.NomeExibicao ?? "a oficina";
         var catalogo = await CatalogoPorTipoAsync(tenantId, ct);
         var modelo = await _textos.ModeloAsync(tenantId, ct);
+        var pesos = new PesosDeNivel(_niveis, tenantId);
         var trocados = 0;
 
         foreach (var sugestao in pendentes)
@@ -229,7 +248,8 @@ public sealed class RadarGenerator
             if (sinais.Count == 0) continue;
 
             var candidato = new RadarCandidato(ctx, sinais,
-                _pontuador.Pontuar(ctx, sinais, 0m, sugestao.BatchId), ServicosDosSinais(sinais, catalogo));
+                _pontuador.Pontuar(ctx, sinais, 0m, sugestao.BatchId, await pesos.DeAsync(ctx.Cliente.Id, ct)),
+                ServicosDosSinais(sinais, catalogo));
 
             var texto = await _textos.GerarAsync(candidato, tenantId, oficina, usarIa: true, ct);
             if (texto.Fallback) continue;
@@ -348,4 +368,45 @@ public sealed record RadarLoteGerado(Guid BatchId, int Geradas, int Criticas, in
 {
     public static RadarLoteGerado Vazio(Guid batchId) => new(batchId, 0, 0, 0, 0, true);
     public static RadarLoteGerado Desligado(Guid batchId) => new(batchId, 0, 0, 0, 0, false);
+}
+
+/// <summary>
+/// "Peso no Radar" por cliente, lido UMA vez por cliente dentro de um lote (NIVEIS §1.4).
+///
+/// <para>
+/// Existe por causa de duas coisas desta base:
+/// <list type="number">
+///   <item><b>O lote avalia o universo inteiro</b> — <c>alvo × 8</c> veículos — e vários veículos são
+///     do mesmo cliente. Sem memória, a frota de oito carros pagaria oito leituras iguais.</item>
+///   <item><b><c>ITierReader</c> não tem sobrecarga de lista para BENEFÍCIOS</b> (só para o selo), e a
+///     porta é de outro dono. Então o melhor possível aqui é "uma leitura por cliente distinto, e
+///     ZERO quando o módulo está desligado" — que é o caso comum, porque o módulo nasce desligado.
+///     A sobrecarga em lote está pedida no relatório de entrega.</item>
+/// </list>
+/// </para>
+/// </summary>
+internal sealed class PesosDeNivel
+{
+    private readonly ITierReader _niveis;
+    private readonly Guid _tenantId;
+    private readonly Dictionary<Guid, int> _cache = [];
+    private bool? _ligado;
+
+    public PesosDeNivel(ITierReader niveis, Guid tenantId)
+    {
+        _niveis = niveis;
+        _tenantId = tenantId;
+    }
+
+    public async Task<int> DeAsync(Guid clienteId, CancellationToken ct)
+    {
+        _ligado ??= await _niveis.LigadoAsync(_tenantId, ct);
+        if (_ligado is false) return 0;
+
+        if (_cache.TryGetValue(clienteId, out var peso)) return peso;
+
+        var beneficios = await _niveis.BeneficiosAsync(_tenantId, clienteId, ct);
+        _cache[clienteId] = beneficios.PesoRadar;
+        return beneficios.PesoRadar;
+    }
 }

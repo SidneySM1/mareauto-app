@@ -3,6 +3,7 @@ using MareAuto.Domain.Entities;
 using MareAuto.Domain.Enums;
 using MareAuto.Domain.ServiceOrders;
 using MareAuto.Infrastructure.Data;
+using MareAuto.Infrastructure.Services.NiveisEquipe;
 using MareAuto.Infrastructure.Services.ServiceOrders;
 using Microsoft.EntityFrameworkCore;
 
@@ -34,9 +35,11 @@ public sealed class ReadyService : IReadyService
     private readonly IChecklistService _checklists;
     private readonly IPartRequestService _pedidos;
     private readonly ExecucaoBridge _orcamento;
+    private readonly ITeamLevelReader _niveis;
 
     public ReadyService(AppDbContext db, IUnitOfWork uow, IServiceOrderService os, IWorkLogService apontamentos,
-        IChecklistService checklists, IPartRequestService pedidos, ExecucaoBridge orcamento)
+        IChecklistService checklists, IPartRequestService pedidos, ExecucaoBridge orcamento,
+        ITeamLevelReader? niveis = null)
     {
         _db = db;
         _uow = uow;
@@ -45,9 +48,49 @@ public sealed class ReadyService : IReadyService
         _checklists = checklists;
         _pedidos = pedidos;
         _orcamento = orcamento;
+        // Porta de leitura dos níveis, parâmetro OPCIONAL de propósito: o container injeta a
+        // implementação real quando o módulo `niveis` está na árvore e, sem ele, o valor padrão
+        // (`null`) vira a porta NEUTRA, que não concede nada. É por isso que o `Add<Modulo>()` que
+        // registra este serviço NÃO chama `AddNiveisClienteNeutro()`/`AddNiveisEquipeNeutro()`: o
+        // `Add` do módulo de níveis roda DEPOIS no Program.cs, e um `TryAdd` da neutra aqui entraria
+        // primeiro e venceria (no lado cliente a porta real também entra com `TryAdd`), desligando o
+        // efeito sem erro nenhum — o pior tipo de falha.
+        _niveis = niveis ?? new TeamLevelReaderNeutro();
     }
 
-    public async Task<PreConferenciaDePronto> ConferirAsync(Guid tenantId, Guid osId, UserRole? papel, CancellationToken ct)
+    /// <summary>
+    /// NIVEIS §3.3 — "se pode marcar Pronto sem conferência de outra pessoa".
+    ///
+    /// <para>
+    /// <b>O que isto libera, exatamente.</b> Não existe, nesta base, uma etapa de conferência por
+    /// terceiro no "Pronto": não há <c>RequireReadyReview</c> em <c>TenantSettings</c> nem campo de
+    /// conferente na OS. A "outra pessoa" que o documento cita é concreta e já está no código: a
+    /// permissão <c>execucao.marcar_pronto</c> é modo <b>p (responsável)</b> para o Mecânico, então
+    /// quem fez o serviço numa OS atribuída a OUTRO mecânico depende dele (ou da gerência) para
+    /// fechar. Com a autonomia do nível, essa dependência cai.
+    /// </para>
+    ///
+    /// <para>
+    /// É só ADITIVO, e isso é decisão: a autonomia AMPLIA o que a pessoa faz sozinha e nunca cria uma
+    /// trava nova. Ligar o módulo de níveis não pode tirar de ninguém o direito de fechar a própria
+    /// OS — o degrau base padrão concede <c>false</c>, e metade da oficina perderia o botão.
+    /// A matriz de <c>Permissoes</c> continua intacta: um papel sem <c>execucao.marcar_pronto</c>
+    /// (Auxiliar, Recepção) segue sem o botão, nível ou não — nível é autonomia, não é papel novo.
+    /// </para>
+    /// </summary>
+    public async Task<AutonomiaDePronto> AutonomiaAsync(Guid tenantId, Guid? usuarioId, CancellationToken ct)
+    {
+        if (usuarioId is not { } id) return AutonomiaDePronto.Nenhuma;
+
+        var efeitos = await _niveis.EfeitosAsync(tenantId, id, ct);
+        if (!efeitos.PodeMarcarProntoSemConferencia) return AutonomiaDePronto.Nenhuma;
+
+        var nivel = await _niveis.NivelAsync(tenantId, id, ct);
+        return new AutonomiaDePronto(true, nivel?.Nome);
+    }
+
+    public async Task<PreConferenciaDePronto> ConferirAsync(Guid tenantId, Guid osId, UserRole? papel,
+        CancellationToken ct, Guid? usuarioId = null)
     {
         var os = await _db.ServiceOrders.AsNoTracking().FirstOrDefaultAsync(o => o.Id == osId && o.TenantId == tenantId, ct);
         if (os is null) return PreConferenciaDePronto.NaoEncontrada;
@@ -76,6 +119,8 @@ public sealed class ReadyService : IReadyService
         if (!permitida && transicao is not null)
             motivos.Insert(0, "Seu papel não pode marcar esta OS como pronta.");
 
+        var autonomia = await AutonomiaAsync(tenantId, usuarioId, ct);
+
         return new PreConferenciaDePronto(
             Encontrada: true,
             Status: os.Status,
@@ -87,7 +132,9 @@ public sealed class ReadyService : IReadyService
             ChecklistPendente: checklistPendente,
             CronometrosAbertos: cronometros,
             ExigeFotoDepois: fatos.Settings?.RequireAfterPhotoOnReady ?? false,
-            TemFotoDepois: fatos.TemFotoDepois);
+            TemFotoDepois: fatos.TemFotoDepois,
+            AutonomiaDoNivel: autonomia.SemConferencia,
+            NivelNome: autonomia.NivelNome);
     }
 
     public Task<ResultadoDePronto> MarcarProntoAsync(PedidoDePronto pedido, CancellationToken ct) =>

@@ -2,7 +2,7 @@
 // os componentes só usam `clientesApi`. O integrador registra em `lib/api/index.ts` como `clientes`.
 import { request, requestBlob } from "./client";
 import type { PageParams, Paged } from "./client";
-import type { ConsentChannel, ConsentPurpose, ConsentSource, CustomerType, PreferredChannel } from "./types";
+import type { ConsentChannel, ConsentPurpose, ConsentSource, CustomerType, PreferredChannel, SeloDeNivel, VeiculoResumo } from "./types";
 
 // ── Tipos de resposta ──────────────────────────────────────────────────────
 
@@ -31,6 +31,8 @@ export interface ClienteLista {
     ultimaVisita: string | null;
     consentimentos: ConsentimentosResumo;
     ativo: boolean;
+    /** Nível do cliente, embutido (API §25): uma consulta para a página inteira, nunca uma por linha. */
+    selo?: SeloDeNivel | null;
 }
 
 export interface ContatoCliente {
@@ -111,6 +113,11 @@ export interface ClienteDetalhe {
     resumo: ResumoFichaCliente;
     /** `{{link.optout}}` do cliente, para copiar numa mensagem manual. */
     linkOptOut: string;
+    /**
+     * Selo de nível da ficha (NIVEIS §1.5), com o nome e a cor da marca Cliente+. Benefícios
+     * efetivos e histórico continuam em `GET /api/niveis/clientes/{id}` (API §25.2).
+     */
+    selo?: SeloDeNivel | null;
 }
 
 export interface ClienteCriado {
@@ -132,8 +139,9 @@ export interface ClientePorTelefone {
     tipo: CustomerType;
     consentimentos: ConsentimentosResumo;
     ativo: boolean;
-    /** Veículos do cliente; vazio até o módulo `veiculos` ligar a lista. */
-    veiculos: unknown[];
+    /** Veículos ATIVOS do cliente (até 10, o de km mais recente primeiro): é o que faz o atalho do
+     * telefone valer — escolher o carro em vez de digitar placa, marca e modelo de novo. */
+    veiculos: VeiculoResumo[];
 }
 
 export interface CepResposta {
@@ -236,8 +244,7 @@ export const clientesApi = {
         }),
 
     /** 200 com o cliente ou 204 sem corpo (→ `null`). Usado pelo `CustomerLookup` do wizard de entrada. */
-    porTelefone: (telefone: string) =>
-        request<ClientePorTelefone | undefined>("/clientes/por-telefone", { query: { telefone } }).then((r) => r ?? null),
+    porTelefone: (telefone: string) => request<ClientePorTelefone | undefined>("/clientes/por-telefone", { query: { telefone } }).then((r) => r ?? null),
 
     obter: (id: string) => request<ClienteDetalhe>(`/clientes/${id}`),
 
@@ -254,15 +261,13 @@ export const clientesApi = {
         request<void>(`/clientes/${id}/contatos/${contatoId}`, { method: "PUT", body: payload }),
     removerContato: (id: string, contatoId: string) => request<void>(`/clientes/${id}/contatos/${contatoId}`, { method: "DELETE" }),
 
-    consentimentos: (id: string) =>
-        request<{ vigente: ConsentimentosResumo; historico: ConsentimentoRegistro[] }>(`/clientes/${id}/consentimentos`),
+    consentimentos: (id: string) => request<{ vigente: ConsentimentosResumo; historico: ConsentimentoRegistro[] }>(`/clientes/${id}/consentimentos`),
     registrarConsentimento: (id: string, payload: ConsentimentoPayload) =>
         request<ConsentimentoRegistro>(`/clientes/${id}/consentimentos`, { method: "POST", body: payload }),
 
     /** JSON com tudo o que a oficina guarda do cliente (só Dono/Gerente; auditado). */
     exportarLgpd: (id: string) => request<Record<string, unknown>>(`/clientes/${id}/lgpd/exportar`),
-    anonimizar: (id: string) =>
-        request<void>(`/clientes/${id}/lgpd/anonimizar`, { method: "POST", body: { confirmacao: "ANONIMIZAR" } }),
+    anonimizar: (id: string) => request<void>(`/clientes/${id}/lgpd/anonimizar`, { method: "POST", body: { confirmacao: "ANONIMIZAR" } }),
 
     /** CSV modelo da importação (a carga em si é Onda 2 e responde 501 `importacao_em_breve`). */
     modeloImportacao: () => requestBlob("/clientes/importacao/modelo"),

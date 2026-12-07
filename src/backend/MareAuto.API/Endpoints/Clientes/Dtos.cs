@@ -1,3 +1,4 @@
+using MareAuto.API.Common;
 using MareAuto.Domain.Enums;
 
 namespace MareAuto.API.Endpoints.Clientes;
@@ -62,22 +63,23 @@ public sealed record TransferirVeiculoRequest(Guid ParaClienteId);
 public sealed record OptOutRequest(bool Marketing, bool? Transacional);
 
 // ───────────────────────── Respostas ─────────────────────────
+// REMOVIDO (07/12/2026): havia aqui um `record ClienteResumo` que ninguém usava — a lista usa
+// `ClienteLista`, o lookup usa `ClientePorTelefone` e os outros módulos usam o `ClienteResumo` do
+// módulo `os`, que é o resumo COMPARTILHADO de API §0. Dois records com o mesmo nome em módulos
+// diferentes convidam a embutir campo novo no errado: ao pôr o selo de nível nos DTOs, foi
+// exatamente o risco apontado. Se um dia `clientes` precisar de um resumo próprio, que nasça com
+// outro nome.
 
-/// <summary>
-/// <c>ClienteResumo</c> de API §0, usado pela lista, pelo lookup e por qualquer outro módulo.
-/// <c>telefone</c> vem nulo para quem não tem <c>clientes.telefone_completo</c>; o mascarado vem sempre.
-/// </summary>
-public sealed record ClienteResumo(
-    Guid Id,
-    string Nome,
-    string? Telefone,
-    string? TelefoneMascarado,
-    bool TemWhatsApp,
-    CustomerType Tipo);
 
 public sealed record ConsentimentosResumo(bool Transacional, bool Marketing);
 
-/// <summary>Linha da lista (<c>GET /api/clientes</c>) — o que a tabela e os cards mostram.</summary>
+/// <summary>
+/// Linha da lista (<c>GET /api/clientes</c>) — o que a tabela e os cards mostram.
+///
+/// <c>Selo</c> é o nível do cliente EMBUTIDO (API §25: "o selo NÃO se busca por aqui em lista"):
+/// a página inteira sai de UMA consulta à porta <c>ITierReader</c>. <c>null</c> com o módulo
+/// desligado ou cliente sem degrau e sem marca.
+/// </summary>
 public sealed record ClienteLista(
     Guid Id,
     string Nome,
@@ -94,7 +96,8 @@ public sealed record ClienteLista(
     string[]? Tags,
     DateTime? UltimaVisita,
     ConsentimentosResumo Consentimentos,
-    bool Ativo);
+    bool Ativo,
+    SeloDoClienteResponse? Selo = null);
 
 public sealed record ContatoResposta(
     Guid Id,
@@ -171,7 +174,11 @@ public sealed record ClienteDetalhe(
     IReadOnlyList<ConsentimentoResposta> Historico,
     ClienteResumoFicha Resumo,
     // Link de preferências de mensagens do cliente ({{link.optout}}), para copiar/colar numa mensagem manual.
-    string LinkOptOut);
+    string LinkOptOut,
+    // Selo de nível na FICHA (NIVEIS §1.5), com o nome e a cor que a oficina deu à marca Cliente+.
+    // Os benefícios efetivos e o histórico continuam em GET /api/niveis/clientes/{id} (API §25.2):
+    // aqui vai só o que o cabeçalho mostra.
+    SeloDoClienteResponse? Selo = null);
 
 /// <summary>Criação: devolve o essencial + avisos não bloqueantes (telefone duplicado — RN-01).</summary>
 public sealed record ClienteCriado(

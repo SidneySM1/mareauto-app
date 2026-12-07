@@ -21,6 +21,8 @@ export interface TotalsBarTotals {
     percentualDesconto?: number;
     limiteDescontoPercent?: number;
     descontoAcimaDoLimite?: boolean;
+    /** `"nivel"` quando o limite efetivo veio do nível de quem está olhando (NIVEIS §3.3). */
+    limiteDescontoFonte?: "oficina" | "nivel";
 }
 
 export interface TotalsBarProps {
@@ -59,23 +61,14 @@ export function TotalsBar({ totals, actions, status, showApproved, sticky = true
     const percentual = totals.percentualDesconto ?? 0;
 
     return (
-        <div
-            className={cx(
-                "z-10 border-t border-secondary bg-primary",
-                sticky && "sticky bottom-0 pb-[max(0px,env(safe-area-inset-bottom))]",
-                className,
-            )}
-        >
+        <div className={cx("z-10 border-t border-secondary bg-primary", sticky && "sticky bottom-0 pb-[max(0px,env(safe-area-inset-bottom))]", className)}>
             {totals.descontoAcimaDoLimite && (
-                <div
-                    role="status"
-                    className="flex items-start gap-2 border-b border-warning bg-warning-primary px-4 py-2 text-sm text-warning-primary lg:px-6"
-                >
+                <div role="status" className="flex items-start gap-2 border-b border-warning bg-warning-primary px-4 py-2 text-sm text-warning-primary lg:px-6">
                     <AlertTriangle className="mt-0.5 size-4 shrink-0" />
                     <span>
-                        O desconto chegou a {percentual.toLocaleString("pt-BR", { maximumFractionDigits: 2 })} % e o limite sem
-                        aprovação é {limite.toLocaleString("pt-BR", { maximumFractionDigits: 2 })} %. Só o gerente ou o dono pode
-                        aplicar.
+                        O desconto chegou a {percentual.toLocaleString("pt-BR", { maximumFractionDigits: 2 })} % e o limite sem aprovação é{" "}
+                        {limite.toLocaleString("pt-BR", { maximumFractionDigits: 2 })} %{totals.limiteDescontoFonte === "nivel" ? " (do seu nível)" : ""}. Só o
+                        gerente ou o dono pode aplicar.
                     </span>
                 </div>
             )}

@@ -786,6 +786,14 @@ Sem flag de módulo: não custa nada ligado e não há o que configurar.
 
 **Integração paga opcional (futuro)**: se o dono assinar um fornecedor (Autodata, Alldata, TecDoc), ele entra na tela de Integrações como o provedor de placa, e `GET /api/tecnico/buscas` passa a consultá-lo antes dos buscadores. Sem assinatura, o módulo funciona com o acervo da própria oficina — que é o caso de hoje.
 
+
+**Sites de referência** (acrescentado em 07/12/2026; detalhes e verificação em `APIS-EXTERNAS-VERIFICADAS.md` §8.3). Além das buscas genéricas, `GET /buscas` devolve, quando a marca está no mapa:
+
+- **`Manual do modelo (PDF)`** — LINK DIRETO para `manualpdf.com.br/{marca}/{modelo}-{ano}/manual`, não busca. Exige marca mapeada **e** família **e** ano (sem o ano a URL ficaria quebrada). Modelo que o site não tem redireciona para a página da marca.
+- **`No site da {Marca}`** — busca restrita ao domínio da montadora (`site:vw.com.br …`). Exige só a marca mapeada; não depende do ano.
+- **`Diagrama de fusíveis`** — busca própria, em imagens, para todo veículo.
+
+Marca fora do mapa **não** recebe os dois primeiros: chutar o slug mandaria a recepção para a home de um site de manuais, parecendo que o sistema achou o manual. Os dois viajam com `tipo: "manual"` (o ícone é o mesmo; a diferença está no rótulo) e vêm **primeiro na lista**, porque link direto vale mais que busca.
 ### 26.1 Formas fechadas na implementação (07/12/2026)
 
 **Os tipos viajam no nome C#**, não em snake_case: `VistaExplodida`, `ProcedimentoProprio`. A tabela acima escreve `vista_explodida` porque é como se lê; a conversão mora num lugar só (`TiposDeLink`, em `Endpoints/Tecnico/Dtos.cs`) e a coluna guarda o nome C#, como todo enum do sistema.

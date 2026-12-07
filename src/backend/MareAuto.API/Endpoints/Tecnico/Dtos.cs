@@ -172,7 +172,13 @@ public static class TiposDeLink
     /// </summary>
     public static string DaBusca(BuscasProntas.TipoDeBusca tipo) => tipo switch
     {
+        // Os dois de REFERÊNCIA entram como `manual`: para quem olha, "Manual do modelo (PDF)" e
+        // "No site da Honda" são manual — o ícone é o mesmo e a diferença está no rótulo.
+        BuscasProntas.TipoDeBusca.ManualDoModelo => "manual",
+        BuscasProntas.TipoDeBusca.SiteDaMontadora => "manual",
         BuscasProntas.TipoDeBusca.Diagrama => "diagrama",
+        // Fusível é diagrama, e é o que a oficina procura mais depois do elétrico geral.
+        BuscasProntas.TipoDeBusca.Fusiveis => "diagrama",
         BuscasProntas.TipoDeBusca.VistaExplodida => "vista_explodida",
         BuscasProntas.TipoDeBusca.Manual => "manual",
         BuscasProntas.TipoDeBusca.Torque => "torque",

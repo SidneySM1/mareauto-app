@@ -3,6 +3,7 @@ using MareAuto.Domain.Entities;
 using MareAuto.Domain.Enums;
 using MareAuto.Domain.Events;
 using MareAuto.Infrastructure.Data;
+using MareAuto.Infrastructure.Services.NiveisEquipe;
 using Microsoft.EntityFrameworkCore;
 
 namespace MareAuto.Infrastructure.Services.Finance;
@@ -27,6 +28,19 @@ namespace MareAuto.Infrastructure.Services.Finance;
 /// comissão — e isso é de propósito: um padrão global inventado aqui apareceria como dívida com a
 /// equipe que ninguém combinou.
 ///
+/// <para>
+/// <b>O NÍVEL DA EQUIPE SOMA</b> (NIVEIS §3.3: "percentual por nível, somando ao percentual do
+/// serviço"). Não substitui: o degrau é um acréscimo em PONTOS PERCENTUAIS sobre o que o serviço (ou
+/// o mecânico) já paga, e é a única fonte que a oficina configura por PESSOA. Dois cuidados:
+/// <list type="bullet">
+///   <item>o acréscimo só existe com o módulo financeiro E a comissão ligados — o
+///   <see cref="GerarDaEntregaAsync"/> já barra antes de ler nível nenhum;</item>
+///   <item>o acréscimo do nível é decisão EXPLÍCITA do dono (nenhum degrau padrão concede comissão —
+///   está escrito assim em <c>NiveisEquipeSeedDefaults</c>), então ele vale mesmo quando serviço e
+///   mecânico pagam 0. O que a regra proíbe é padrão INVENTADO pelo código, e esse não é o caso.</item>
+/// </list>
+/// </para>
+///
 /// O PERÍODO é o mês da ENTREGA, não o da execução: é quando a oficina recebeu, e é o fechamento que
 /// a equipe confere.
 /// </summary>
@@ -36,13 +50,23 @@ public sealed class CommissionService : ICommissionService
     private readonly IUnitOfWork _uow;
     private readonly IActivityLogger _log;
     private readonly IFinanceQuotePort _orcamento;
+    private readonly ITeamLevelReader _niveis;
 
-    public CommissionService(AppDbContext db, IUnitOfWork uow, IActivityLogger log, IFinanceQuotePort orcamento)
+    public CommissionService(AppDbContext db, IUnitOfWork uow, IActivityLogger log, IFinanceQuotePort orcamento,
+        ITeamLevelReader? niveis = null)
     {
         _db = db;
         _uow = uow;
         _log = log;
         _orcamento = orcamento;
+        // Porta de leitura dos níveis, parâmetro OPCIONAL de propósito: o container injeta a
+        // implementação real quando o módulo `niveis` está na árvore e, sem ele, o valor padrão
+        // (`null`) vira a porta NEUTRA, que não concede nada. É por isso que o `Add<Modulo>()` que
+        // registra este serviço NÃO chama `AddNiveisClienteNeutro()`/`AddNiveisEquipeNeutro()`: o
+        // `Add` do módulo de níveis roda DEPOIS no Program.cs, e um `TryAdd` da neutra aqui entraria
+        // primeiro e venceria (no lado cliente a porta real também entra com `TryAdd`), desligando o
+        // efeito sem erro nenhum — o pior tipo de falha.
+        _niveis = niveis ?? new TeamLevelReaderNeutro();
     }
 
     // ───────────────────────── geração (T26) ─────────────────────────
@@ -83,7 +107,7 @@ public sealed class CommissionService : ICommissionService
         var pendentes = itens.Where(i => !jaFeitos.Contains(i.QuoteItemId) && i.Total > 0m).ToList();
         if (pendentes.Count == 0) return [];
 
-        var percentuais = await PercentuaisAsync(tenantId, pendentes, os.LeadMechanicId, ct);
+        var (percentuais, acrescimos) = await PercentuaisAsync(tenantId, pendentes, os.LeadMechanicId, ct);
         var periodo = Commission.PeriodoDe(os.DeliveredAt.Value);
         var novas = new List<Commission>();
 
@@ -127,6 +151,13 @@ public sealed class CommissionService : ICommissionService
                 periodo,
                 linhas = novas.Count,
                 total = Math.Round(novas.Sum(c => c.Amount), 2, MidpointRounding.AwayFromZero),
+                // Acréscimo de nível por pessoa, para a auditoria poder reconstruir o percentual de
+                // cada linha depois (o nível muda; a linha guarda o percentual do dia).
+                acrescimoDeNivel = novas
+                    .Select(c => c.UserId).Distinct()
+                    .Select(u => new { usuarioId = u, pontos = AcrescimoDoNivel(acrescimos, u) })
+                    .Where(x => x.pontos > 0m)
+                    .ToList(),
             });
 
         // Sem evento: comissão não notifica ninguém (NOTIFICACOES §3 não tem chave para ela). O
@@ -150,7 +181,8 @@ public sealed class CommissionService : ICommissionService
     /// Resolve o % de cada par (mecânico, serviço do catálogo) em DUAS consultas, não uma por item:
     /// uma OS de revisão tem dez linhas de mão de obra e isto rodava a cada entrega.
     /// </summary>
-    private async Task<Dictionary<(Guid Usuario, Guid? Catalogo), decimal>> PercentuaisAsync(
+    private async Task<(Dictionary<(Guid Usuario, Guid? Catalogo), decimal> Percentuais,
+        IReadOnlyDictionary<Guid, EfeitosDoNivel> Niveis)> PercentuaisAsync(
         Guid tenantId, List<ItemComissionavel> itens, Guid? mecanicoDaOs, CancellationToken ct)
     {
         var usuarioIds = itens.Select(i => i.ExecutadoPorId ?? mecanicoDaOs)
@@ -173,6 +205,11 @@ public sealed class CommissionService : ICommissionService
                 .Select(s => new { s.Id, s.CommissionPercent })
                 .ToDictionaryAsync(s => s.Id, s => s.CommissionPercent, ct);
 
+        // Acréscimo do nível, na SOBRECARGA DE LISTA: uma OS de revisão tem dez linhas de mão de obra
+        // e nem sempre do mesmo executor. Uma leitura por item seria o N+1 que a porta existe para
+        // evitar.
+        var doNivel = await _niveis.EfeitosAsync(tenantId, usuarioIds, ct);
+
         var mapa = new Dictionary<(Guid, Guid?), decimal>();
         foreach (var item in itens)
         {
@@ -189,10 +226,24 @@ public sealed class CommissionService : ICommissionService
             if (percent is null or <= 0m && doUsuario.TryGetValue(usuarioId.Value, out var doMecanico))
                 percent = doMecanico;
 
-            mapa[chave] = percent is > 0m ? Math.Round(percent.Value, 2, MidpointRounding.AwayFromZero) : 0m;
+            var doServicoOuMecanico = percent is > 0m ? percent.Value : 0m;
+
+            // SOMA, nunca substitui (NIVEIS §3.3). Teto de 100 %: percentual acima disso não é
+            // comissão, é erro de configuração, e não pode virar dívida.
+            var acrescimo = AcrescimoDoNivel(doNivel, usuarioId.Value);
+            var total = Math.Clamp(doServicoOuMecanico + acrescimo, 0m, 100m);
+
+            mapa[chave] = Math.Round(total, 2, MidpointRounding.AwayFromZero);
         }
-        return mapa;
+        return (mapa, doNivel);
     }
+
+    /// <summary>
+    /// Pontos percentuais que o nível da pessoa SOMA. 0 sem nível, sem módulo, com a flag desligada
+    /// ou com o degrau sem comissão configurada (que é o padrão semeado).
+    /// </summary>
+    private static decimal AcrescimoDoNivel(IReadOnlyDictionary<Guid, EfeitosDoNivel> efeitos, Guid usuarioId) =>
+        efeitos.TryGetValue(usuarioId, out var e) && e.ComissaoPercentual is { } p && p > 0m ? p : 0m;
 
     // ───────────────────────── consulta ─────────────────────────
 
@@ -216,6 +267,15 @@ public sealed class CommissionService : ICommissionService
             nomes.TryGetValue(c.UserId, out var nome) ? nome : "Mecânico",
             numeros.TryGetValue(c.ServiceOrderId, out var numero) ? numero : 0)).ToList();
 
+        // Nível e acréscimo ATUAIS de cada mecânico do período, nas sobrecargas de LISTA (duas
+        // consultas para a tela toda). É o que explica, no fechamento, por que o percentual de uma
+        // linha é maior que o do serviço no catálogo — sem isso o número não tem defesa na conversa
+        // com a equipe. Fica claro na tela que é o nível de HOJE: a linha guarda o percentual do dia
+        // da entrega, que é o que vale para pagar.
+        var usuariosDoPeriodo = linhas.Select(c => c.UserId).Distinct().ToList();
+        var efeitos = await _niveis.EfeitosAsync(tenantId, usuariosDoPeriodo, ct);
+        var niveis = await _niveis.NiveisAsync(tenantId, usuariosDoPeriodo, ct);
+
         var porMecanico = linhas
             .GroupBy(c => c.UserId)
             .Select(g => new ComissaoPorMecanico(
@@ -226,7 +286,9 @@ public sealed class CommissionService : ICommissionService
                 Soma(g.Select(c => c.Amount)),
                 Soma(g.Where(c => c.Status == CommissionStatus.Pending).Select(c => c.Amount)),
                 Soma(g.Where(c => c.Status == CommissionStatus.Approved).Select(c => c.Amount)),
-                Soma(g.Where(c => c.Status == CommissionStatus.Paid).Select(c => c.Amount))))
+                Soma(g.Where(c => c.Status == CommissionStatus.Paid).Select(c => c.Amount)),
+                niveis.TryGetValue(g.Key, out var nivel) ? nivel.Nome : null,
+                AcrescimoDoNivel(efeitos, g.Key) is var acrescimo && acrescimo > 0m ? acrescimo : null))
             .OrderByDescending(m => m.Total)
             .ToList();
 

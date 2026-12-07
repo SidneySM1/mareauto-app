@@ -33,8 +33,34 @@ export interface TotaisDoOrcamento {
     /** Quantidade × preço antes de qualquer desconto. */
     bruto: number;
     percentualDesconto: number;
+    /** O limite que VALE para quem está olhando: o maior entre o da oficina e o do nível (NIVEIS §3.3). */
     limiteDescontoPercent: number;
     descontoAcimaDoLimite: boolean;
+    /** O limite geral de Configurações, para a tela poder dizer o que mudou. */
+    limiteDescontoDaOficina: number;
+    /** Limite do nível de quem está olhando; `null` = o nível não amplia nada. */
+    limiteDescontoDoNivel: number | null;
+    /** `"oficina"` ou `"nivel"`: de onde veio o limite efetivo. */
+    limiteDescontoFonte: "oficina" | "nivel";
+}
+
+/**
+ * Desconto que o NÍVEL DO CLIENTE sugere (NIVEIS §1.4). É sugestão, nunca aplicação automática, e o
+ * MAIOR VENCE: o desconto manual da OS continua valendo quando for maior.
+ */
+export interface DescontoDoNivel {
+    /** Percentual do nível; 0 = o nível não concede desconto (ou o módulo está desligado). */
+    percentual: number;
+    /** `"degrau"` ou `"vip"` — qual das duas marcas venceu o melhor-dos-dois. */
+    fonte: "degrau" | "vip" | null;
+    /** Como a tela escreve a fonte ("nível do cliente", "Cliente+"). */
+    fonteRotulo: string | null;
+    /** Desconto efetivo já aplicado no orçamento. */
+    percentualAtual: number;
+    /** O que valeria ao aplicar: o maior entre o do nível e o manual. */
+    percentualEfetivo: number;
+    /** O manual já é maior ou igual — aplicar não mudaria nada. */
+    jaAtendido: boolean;
 }
 
 /** Uma linha do orçamento como a tela interna a vê (API §8). */
@@ -124,12 +150,17 @@ export interface OrcamentoResposta {
     /** `DepositPercentForParts`: 0 = a oficina não pede sinal (ORC-07). */
     sinalPercentual: number;
     osRowVersion: number | null;
+    /** Sugestão do nível do cliente; ausente nas versões em leitura (histórico não recebe desconto novo). */
+    descontoDoNivel?: DescontoDoNivel | null;
 }
 
 export interface ItensCriadosResposta {
     itens: ItemDoOrcamento[];
     totais: TotaisDoOrcamento;
     quoteRowVersion: number | null;
+    descontoDoNivel?: DescontoDoNivel | null;
+    /** "O desconto já aplicado é maior que o do nível": é a regra funcionando, não erro. */
+    aviso?: string | null;
 }
 
 export interface MensagemEnfileirada {
@@ -407,6 +438,13 @@ export const orcamentoApi = {
     },
 
     desconto: (osId: string, body: DescontoInput) => request<ItensCriadosResposta>(`${base(osId)}/desconto`, { method: "PUT", body }),
+
+    /**
+     * NIVEIS §1.4 — aplica o desconto que o nível do cliente sugere. O servidor aplica o MAIOR entre
+     * ele e o desconto manual: com o manual maior, a resposta volta com `aviso` e nada muda.
+     */
+    descontoDoNivel: (osId: string, rowVersion?: number | null) =>
+        request<ItensCriadosResposta>(`${base(osId)}/desconto/do-nivel`, { method: "PUT", body: { rowVersion } }),
 
     enviar: (osId: string, body: EnviarInput) => request<EnvioResposta>(`${base(osId)}/enviar`, { method: "POST", body }),
 

@@ -66,7 +66,17 @@ export function AppointmentCard({ agendamento: a, onClick, compact, heightPx, cl
                 </Badge>
             </span>
 
-            <span className={cx("truncate font-medium text-primary", compact ? "text-xs" : "text-sm")}>{a.cliente.nome}</span>
+            <span className="flex min-w-0 items-center gap-1.5">
+                <span className={cx("truncate font-medium text-primary", compact ? "text-xs" : "text-sm")}>{a.cliente.nome}</span>
+                {/* Card que subiu na faixa por causa do nível (NIVEIS §1.4). Sem o selo, a recepção vê
+                    a ordem mudar e não sabe por quê — e ordem que muda sozinha destrói a confiança na
+                    agenda. Só aparece acima de 0, ou seja, só onde houve disputa de horário. */}
+                {a.prioridadeNivel > 0 && (
+                    <Badge size="sm" color="brand" className="shrink-0">
+                        {compact ? "Prior." : "Prioridade do nível"}
+                    </Badge>
+                )}
+            </span>
 
             {a.veiculo ? (
                 <span className="flex min-w-0 items-center gap-1.5">
@@ -79,9 +89,7 @@ export function AppointmentCard({ agendamento: a, onClick, compact, heightPx, cl
             ) : (
                 // Pedido do link traz o veículo nas palavras do cliente; sem isso o card diria só
                 // "Sem veículo cadastrado" e a recepção teria de abrir o agendamento para saber o carro.
-                <span className={cx("truncate text-tertiary", compact ? "text-xs" : "text-sm")}>
-                    {a.veiculoInformado ?? "Sem veículo cadastrado"}
-                </span>
+                <span className={cx("truncate text-tertiary", compact ? "text-xs" : "text-sm")}>{a.veiculoInformado ?? "Sem veículo cadastrado"}</span>
             )}
 
             {!compact && <span className="truncate text-sm text-tertiary">{a.motivo}</span>}

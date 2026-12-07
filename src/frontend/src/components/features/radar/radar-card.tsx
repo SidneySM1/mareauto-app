@@ -16,6 +16,7 @@
 import { type FC, type MouseEvent as ReactMouseEvent, useEffect, useState } from "react";
 import { Calendar, Car01, Clock, Heart, SkipForward, XClose, Zap } from "@untitledui/icons";
 import { Button } from "@/components/base/buttons/button";
+import { SelosDoCliente } from "@/components/features/niveis/selo-de-nivel";
 import { EvidenceChip } from "@/components/features/radar/evidence-chip";
 import { BrandLogo } from "@/components/shared/brand-logo";
 import { PlateBadge } from "@/components/shared/plate-badge";
@@ -224,11 +225,14 @@ export function RadarCard({
                 <p className="text-sm text-tertiary">{linhaDoVeiculo}</p>
 
                 {cliente && (
-                    <p className="text-sm text-secondary">
-                        <span className="font-medium text-primary">{cliente.nome}</span>
+                    <p className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-secondary">
+                        <span className="min-w-0 truncate font-medium text-primary">{cliente.nome}</span>
+                        {/* Selo de nível, embutido no cartão (API §25; NIVEIS §1.5). É o lugar em que
+                            o nível mais vale: o cartão É a decisão de ligar ou não para o cliente.
+                            `sm` e `flex-wrap` para não empurrar a contagem de serviços em 390 px. */}
+                        <SelosDoCliente selo={cliente.selo} nomeVip={cliente.selo?.vipNome} corVip={cliente.selo?.vipCor} size="sm" />
                         {cliente.totalOs > 0 && (
                             <span className="text-tertiary">
-                                {" "}
                                 · {cliente.totalOs} {cliente.totalOs === 1 ? "serviço" : "serviços"} na oficina
                             </span>
                         )}

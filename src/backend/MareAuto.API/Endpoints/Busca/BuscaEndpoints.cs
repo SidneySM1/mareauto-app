@@ -1,6 +1,7 @@
 using MareAuto.API.Common;
 using MareAuto.API.Hospedagem;
 using MareAuto.Infrastructure.Data;
+using MareAuto.Infrastructure.Services.Niveis;
 using MareAuto.Infrastructure.Services.Search;
 using Microsoft.EntityFrameworkCore;
 
@@ -36,7 +37,8 @@ public sealed class BuscaEndpoints : IEndpointModule
         g.MapGet("", Buscar);
     }
 
-    private static async Task<IResult> Buscar(AppDbContext db, IGlobalSearchService busca, HttpContext ctx, CancellationToken ct)
+    private static async Task<IResult> Buscar(AppDbContext db, IGlobalSearchService busca, ITierReader selos,
+        HttpContext ctx, CancellationToken ct)
     {
         var q = ctx.Request.Query["q"].FirstOrDefault()?.Trim() ?? string.Empty;
         if (q.Length < TermoDeBusca.MinimoDeCaracteres)
@@ -62,6 +64,10 @@ public sealed class BuscaEndpoints : IEndpointModule
         var precisaDaFlag = Permissoes.ModoDe(Usuario.Role(ctx), Permissoes.Clientes.TelefoneCompleto) == Permissoes.Modo.Flag;
         var settings = precisaDaFlag ? await db.TenantSettings.AsNoTracking().FirstOrDefaultAsync(ct) : null;
 
-        return Results.Ok(BuscaMapas.Resposta(resultado, BuscaMapas.PodeVerTelefone(papel, settings)));
+        // Selo de nível (API §25) de TODOS os clientes citados na resposta, numa consulta só —
+        // 15 resultados não podem virar 15 consultas de nível no Ctrl+K.
+        var niveis = await SelosDeNivel.LoteAsync(selos, Usuario.Tenant(ctx), BuscaMapas.ClienteIds(resultado), ct);
+
+        return Results.Ok(BuscaMapas.Resposta(resultado, BuscaMapas.PodeVerTelefone(papel, settings), niveis));
     }
 }

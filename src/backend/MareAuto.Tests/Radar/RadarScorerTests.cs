@@ -270,7 +270,7 @@ public class RadarSelectorTests
             null, null, false, false, 0, new HashSet<string>(StringComparer.Ordinal), new TenantSettings());
 
         var sinais = new List<RadarSignal> { new("codigo", faixa, "Sinal") };
-        var pontuacao = new RadarPontuacao(score, faixa, RadarScorer.Base(faixa), 0, 0, 0, 0, 0, null, []);
+        var pontuacao = new RadarPontuacao(score, faixa, RadarScorer.Base(faixa), 0, 0, 0, 0, 0, 0, null, []);
 
         return new RadarCandidato(ctx, sinais, pontuacao, []);
     }

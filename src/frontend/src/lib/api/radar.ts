@@ -18,6 +18,7 @@ import type {
     PlateFormat,
     RadarPriority,
     RadarSuggestionStatus,
+    SeloDeNivel,
     ServiceOrderOrigin,
     ServiceOrderStatus,
     UserRole,
@@ -52,6 +53,11 @@ export interface ClienteDoRadar {
     /** ISO `yyyy-MM-dd`. */
     ultimaVisitaEm: string | null;
     totalOs: number;
+    /**
+     * Nível do cliente, embutido (API §25). No cartão do Radar é onde ele mais vale: a decisão é
+     * ligar ou não para este cliente. A fila inteira vem de uma consulta só.
+     */
+    selo?: SeloDeNivel | null;
 }
 
 /** Um sinal detectado pelas regras, com a origem que o chip de evidência abre (DOMINIO §5.2). */

@@ -1,6 +1,7 @@
 using MareAuto.API.Common;
 using MareAuto.Domain.Entities;
 using MareAuto.Domain.Enums;
+using MareAuto.Infrastructure.Services.Niveis;
 using MareAuto.Infrastructure.Services.Quotes;
 
 namespace MareAuto.API.Endpoints.Orcamento;
@@ -42,10 +43,29 @@ public static class OrcamentoMapas
             i.ExpectedReturnAt, i.AssignedUserId, i.WarrantyDays, i.WarrantyKm, i.IsCoveredByWarranty,
             fotos, rowVersion);
 
-    public static TotaisDoOrcamento Totais(QuoteTotals.Resultado totais, decimal aprovado, decimal limitePercent) =>
+    /// <summary>
+    /// Totais com o limite de desconto que VALE para quem está olhando: o maior entre o da oficina e
+    /// o do nível de quem chama (NIVEIS §3.3). A tela mostra as duas pontas para o número ter
+    /// explicação — "limite 15 %" sozinho, numa oficina configurada com 10 %, lê-se como bug.
+    /// </summary>
+    public static TotaisDoOrcamento Totais(QuoteTotals.Resultado totais, decimal aprovado,
+        QuoteService.LimiteDeDesconto limite) =>
         new(totais.MaoDeObra, totais.Pecas, totais.Taxas, totais.Terceiros, totais.Desconto, totais.Total,
-            aprovado, totais.Bruto, totais.PercentualDeDesconto, limitePercent,
-            QuoteTotals.DescontoAcimaDoLimite(totais, limitePercent));
+            aprovado, totais.Bruto, totais.PercentualDeDesconto, limite.Efetivo,
+            QuoteTotals.DescontoAcimaDoLimite(totais, limite.Efetivo),
+            limite.DaOficina, limite.DoNivel, limite.Fonte);
+
+    /// <summary>
+    /// O desconto sugerido pelo nível do cliente. Fica no mapa (e não no endpoint) porque o RÓTULO da
+    /// fonte é texto de tela, e texto de tela mora num lugar só.
+    /// </summary>
+    public static DescontoDoNivelDto DescontoDoNivel(QuoteService.DescontoDoNivel d) =>
+        new(d.Percentual, d.Fonte, d.Fonte switch
+        {
+            FonteDeBeneficio.Vip => "Cliente+",
+            FonteDeBeneficio.Degrau => "nível do cliente",
+            _ => null,
+        }, d.PercentualAtual, d.PercentualEfetivo, d.JaAtendido);
 
     // ───────────────────────── público (API §8.1) ─────────────────────────
 

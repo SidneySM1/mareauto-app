@@ -2,24 +2,25 @@
 // tipo e de "sem visita desde", tabela no desktop e cards no celular, "+ Cliente" numa folha mínima.
 // Estado vazio oferece o cadastro e a importação (que nasce "em breve").
 import { useMemo, useState } from "react";
-import { useNavigate } from "react-router";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { MessageChatCircle, Plus, SearchLg, Upload01, Users01 } from "@untitledui/icons";
+import { useNavigate } from "react-router";
+import { PaginationCardDefault } from "@/components/application/pagination/pagination";
+import { MobileList } from "@/components/application/table/mobile-list";
+import { Table, TableCard } from "@/components/application/table/table";
 import { Badge } from "@/components/base/badges/badges";
 import { Button } from "@/components/base/buttons/button";
 import { Input } from "@/components/base/input/input";
-import { Table, TableCard } from "@/components/application/table/table";
-import { MobileList } from "@/components/application/table/mobile-list";
-import { PaginationCardDefault } from "@/components/application/pagination/pagination";
 import { CustomerCard } from "@/components/features/clientes/customer-card";
 import { CustomerFormSheet } from "@/components/features/clientes/customer-form-sheet";
 import { ImportWizard } from "@/components/features/clientes/import-wizard";
+import { SelosDoCliente } from "@/components/features/niveis/selo-de-nivel";
+import { CustomerAvatar } from "@/components/shared/customer-avatar";
 import { EmptyState, NoResults } from "@/components/shared/empty-state";
 import { ErrorState } from "@/components/shared/error-state";
-import { CustomerAvatar } from "@/components/shared/customer-avatar";
 import { FilterBar } from "@/components/shared/filter-bar";
-import { SkeletonList } from "@/components/shared/skeleton-list";
 import { Can } from "@/components/shared/role-gate";
+import { SkeletonList } from "@/components/shared/skeleton-list";
 import { type ClienteLista, type ClientesFiltro, clientesApi, clientesKeys } from "@/lib/api/clientes";
 import type { CustomerType } from "@/lib/api/types";
 import { useAuth } from "@/lib/auth";
@@ -173,7 +174,18 @@ export default function ClientesListaPage() {
                                             <div className="flex items-center gap-3">
                                                 <CustomerAvatar nome={cliente.nome} tipo={cliente.tipo} className="shrink-0" />
                                                 <div className="flex min-w-0 flex-col">
-                                                    <span className="truncate font-medium text-primary">{cliente.nomeFantasia || cliente.nome}</span>
+                                                    <span className="flex min-w-0 flex-wrap items-center gap-2">
+                                                        <span className="min-w-0 truncate font-medium text-primary">
+                                                            {cliente.nomeFantasia || cliente.nome}
+                                                        </span>
+                                                        {/* Selo de nível embutido na linha (API §25) — nenhuma chamada por linha. */}
+                                                        <SelosDoCliente
+                                                            selo={cliente.selo}
+                                                            nomeVip={cliente.selo?.vipNome}
+                                                            corVip={cliente.selo?.vipCor}
+                                                            size="sm"
+                                                        />
+                                                    </span>
                                                     {cliente.nomeFantasia && <span className="truncate text-xs text-quaternary">{cliente.nome}</span>}
                                                 </div>
                                             </div>

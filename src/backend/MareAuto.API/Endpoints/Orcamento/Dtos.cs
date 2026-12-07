@@ -8,6 +8,10 @@ namespace MareAuto.API.Endpoints.Orcamento;
 /// Totais do orçamento (API §8). Nomes iguais aos da <c>TotalsBar</c> do front: o componente
 /// recebe este objeto inteiro e não precisa recalcular nada na tela.
 /// </summary>
+/// <param name="LimiteDescontoPercent">O limite que VALE para quem está olhando (o maior entre o da oficina e o do nível).</param>
+/// <param name="LimiteDescontoDaOficina">O limite geral de Configurações, para a tela poder comparar.</param>
+/// <param name="LimiteDescontoDoNivel">O limite do nível de quem está olhando; <c>null</c> = o nível não amplia.</param>
+/// <param name="LimiteDescontoFonte"><c>"oficina"</c> ou <c>"nivel"</c>: de onde veio o limite efetivo (NIVEIS §3.3).</param>
 public sealed record TotaisDoOrcamento(
     decimal MaoDeObra,
     decimal Pecas,
@@ -19,7 +23,28 @@ public sealed record TotaisDoOrcamento(
     decimal Bruto,
     decimal PercentualDesconto,
     decimal LimiteDescontoPercent,
-    bool DescontoAcimaDoLimite);
+    bool DescontoAcimaDoLimite,
+    decimal LimiteDescontoDaOficina = 0m,
+    decimal? LimiteDescontoDoNivel = null,
+    string LimiteDescontoFonte = "oficina");
+
+/// <summary>
+/// O desconto que o NÍVEL DO CLIENTE sugere (NIVEIS §1.4). Sempre presente na resposta; com o módulo
+/// desligado vem com <c>percentual = 0</c> e a tela não desenha nada.
+/// </summary>
+/// <param name="Percentual">Percentual sugerido pelo nível (já resolvido pelo melhor-dos-dois).</param>
+/// <param name="Fonte"><c>"degrau"</c> ou <c>"vip"</c>; <c>null</c> quando não há sugestão.</param>
+/// <param name="FonteRotulo">Como a tela escreve a fonte ("nível do cliente", "Cliente+").</param>
+/// <param name="PercentualAtual">Desconto efetivo já aplicado no orçamento.</param>
+/// <param name="PercentualEfetivo">O que valeria ao aplicar: o MAIOR entre o do nível e o manual.</param>
+/// <param name="JaAtendido">O desconto manual já é maior ou igual — aplicar não mudaria nada.</param>
+public sealed record DescontoDoNivelDto(
+    decimal Percentual,
+    string? Fonte,
+    string? FonteRotulo,
+    decimal PercentualAtual,
+    decimal PercentualEfetivo,
+    bool JaAtendido);
 
 /// <summary>Uma linha do orçamento como a tela interna a vê (API §8).</summary>
 public sealed record ItemDoOrcamento(
@@ -108,13 +133,20 @@ public sealed record OrcamentoResposta(
     int ValidadePadraoDias,
     IReadOnlyList<int> ValidadesSugeridas,
     decimal SinalPercentual,
-    uint? OsRowVersion);
+    uint? OsRowVersion,
+    // NIVEIS §1.4 — sugestão, nunca aplicação automática. Opcional no fim para a versão em leitura
+    // (`/versoes/{n}`) não ter de inventar um valor: histórico não recebe desconto novo.
+    DescontoDoNivelDto? DescontoDoNivel = null);
 
 /// <summary>Resposta das rotas que inserem linha (API §8 devolve itens + totais + rowVersion da quote).</summary>
 public sealed record ItensCriadosResposta(
     IReadOnlyList<ItemDoOrcamento> Itens,
     TotaisDoOrcamento Totais,
-    uint? QuoteRowVersion);
+    uint? QuoteRowVersion,
+    // Volta junto do desconto para a tela reavaliar o cartão "o nível sugere X %" sem outra chamada.
+    DescontoDoNivelDto? DescontoDoNivel = null,
+    // Mensagem de "o desconto manual já é maior que o do nível" (maior-vence): não é erro.
+    string? Aviso = null);
 
 /// <summary>Resposta de <c>POST …/enviar</c> e <c>POST …/round/enviar</c>.</summary>
 public sealed record EnvioResposta(OrcamentoDaOs Quote, string LinkAprovacao, MensagemEnfileirada? Mensagem,
@@ -188,6 +220,12 @@ public sealed record EditarItemRequest(
 
 /// <summary><c>PUT …/desconto</c>: <c>tipo</c> é <c>"percentual"</c> ou <c>"valor"</c>.</summary>
 public sealed record DescontoRequest(string? Tipo, decimal Valor, uint? RowVersion);
+
+/// <summary>
+/// <c>PUT …/desconto/do-nivel</c> — não leva percentual: quem diz quanto é o nível do cliente
+/// (NIVEIS §1.4). Corpo opcional, só para a conferência de concorrência.
+/// </summary>
+public sealed record DescontoDoNivelRequest(uint? RowVersion);
 
 public sealed record EnviarRequest(int? ValidadeDias, DestinatarioRequest? Destinatario, string? Mensagem, uint? RowVersion);
 

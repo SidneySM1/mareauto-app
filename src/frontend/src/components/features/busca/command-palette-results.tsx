@@ -12,6 +12,7 @@ import { type ReactNode, useEffect } from "react";
 import { Car01, ClipboardCheck, Plus, User01 } from "@untitledui/icons";
 import { guardarBuscaRecente } from "@/components/features/busca/buscas-recentes";
 import { escopoDaSessao } from "@/components/features/busca/escopo-da-sessao";
+import { SelosDoCliente } from "@/components/features/niveis/selo-de-nivel";
 import { CommandGroup, CommandItem, type CommandSource, registerCommandSource } from "@/components/shared/command-palette";
 import { PlateBadge } from "@/components/shared/plate-badge";
 import { StatusBadge } from "@/components/shared/status-badge";
@@ -142,6 +143,10 @@ function LinhaDeCliente({ item, onEscolher }: { item: BuscaCliente; onEscolher?:
             icon={User01}
             title={cliente.nome}
             description={[telefone, veiculosDeBuscaLabel(veiculos)].filter(Boolean).join(" · ")}
+            // Selo de nível do resultado de cliente (API §25; NIVEIS §1.5), embutido no DTO da
+            // busca: a paleta devolve 15 resultados e não faz uma chamada de nível por linha.
+            // No `trailing` para não competir com o nome, que é o que a pessoa está lendo.
+            trailing={<SelosDoCliente selo={cliente.selo} nomeVip={cliente.selo?.vipNome} corVip={cliente.selo?.vipCor} size="sm" />}
             href={`/clientes/${cliente.id}`}
             onSelect={onEscolher}
         />

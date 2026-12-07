@@ -74,6 +74,11 @@ export interface Agendamento {
     pedidoPublico: boolean;
     /** O veículo nas palavras de quem agendou ("Carro · Honda Civic 2008 · ABC-1D23"); null com veículo cadastrado. */
     veiculoInformado: string | null;
+    /**
+     * NIVEIS §1.4 — peso do nível do cliente que colocou este card na frente dos outros da MESMA
+     * faixa de horário. 0 = não disputou faixa, ou o nível não concede prioridade.
+     */
+    prioridadeNivel: number;
 }
 
 export interface HorarioDoDia {

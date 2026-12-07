@@ -39,6 +39,11 @@ public abstract class ClientesTestBase : IDisposable
         db.Database.EnsureCreated();
         db.Tenants.Add(new Tenant { Id = TenantA, Name = "Oficina A", Slug = "a" });
         db.Tenants.Add(new Tenant { Id = TenantB, Name = "Oficina B", Slug = "b" });
+        // TenantSettings existe porque o PROVISIONAMENTO real cria a linha, e código que lê flag de
+        // módulo (o resumo da ficha lê `FinanceEnabled`) se comportaria diferente aqui e na produção.
+        // Fixture mais amigável que a produção já escondeu defeito nesta base.
+        db.TenantSettings.Add(new TenantSettings { TenantId = TenantA });
+        db.TenantSettings.Add(new TenantSettings { TenantId = TenantB });
         db.SaveChanges();
     }
 

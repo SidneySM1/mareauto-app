@@ -56,12 +56,24 @@ public sealed class RadarScorer
         _ => BaseBaixa,
     };
 
+    /// <summary>Teto do peso do nível do cliente (NIVEIS §1.4), igual ao teto que a régua já grava.</summary>
+    public const int MaximoPesoDoNivel = 100;
+
     /// <summary>
     /// Pontua o veículo já avaliado. <paramref name="precoDosServicos"/> é a soma dos preços dos
     /// serviços que a sugestão propõe (fatia "ticket"); zero quando o catálogo não tem item ligado.
+    ///
+    /// <para>
+    /// <paramref name="pesoDoNivel"/> é o "Peso no Radar" do nível do cliente (NIVEIS §1.4: "sugestão
+    /// de cliente de nível alto sobe na fila"), já resolvido pelo melhor-dos-dois na porta
+    /// <c>ITierReader</c>. Entra como PARCELA da pontuação, e não como ordenação por fora, por dois
+    /// motivos: é a pontuação que decide quem entra no lote (a amostragem de
+    /// <c>RadarSelector</c> é ponderada por <c>score^1,5</c>) e é ela que ordena as Críticas na
+    /// frente do deck. 0 = o nível não concede peso, e aí a conta é a de hoje, dígito por dígito.
+    /// </para>
     /// </summary>
     public RadarPontuacao Pontuar(RadarVeiculoContexto ctx, IReadOnlyList<RadarSignal> sinais,
-        decimal precoDosServicos, Guid batchId)
+        decimal precoDosServicos, Guid batchId, int pesoDoNivel = 0)
     {
         var faixa = RadarSignal.MaiorFaixa(sinais);
         var baseDaFaixa = Base(faixa);
@@ -104,8 +116,9 @@ public sealed class RadarScorer
         }
 
         var aleatorio = Aleatorio(batchId, ctx.Veiculo.Id);
+        var nivel = Math.Clamp(pesoDoNivel, 0, MaximoPesoDoNivel);
 
-        var total = baseDaFaixa + extras + confianca + ticket - penalidades + aleatorio;
+        var total = baseDaFaixa + extras + confianca + ticket - penalidades + aleatorio + nivel;
 
         return new RadarPontuacao(
             Math.Max(total, 1),
@@ -116,6 +129,7 @@ public sealed class RadarScorer
             ticket,
             penalidades,
             aleatorio,
+            nivel,
             // NPS baixo direciona a sugestão ao Comercial (DOMINIO §5.3): quem já reclamou precisa de
             // conversa, não de oferta na fila da recepção.
             npsBaixo ? UserRole.Sales : null,
@@ -172,6 +186,7 @@ public sealed class RadarScorer
 /// <param name="Ticket">Valor dos serviços sugeridos.</param>
 /// <param name="Penalidades">Soma das penalidades.</param>
 /// <param name="Aleatorio">0–40, estável por lote + veículo.</param>
+/// <param name="PesoDoNivel">"Peso no Radar" do nível/Cliente+ deste cliente (NIVEIS §1.4); 0 sem nível.</param>
 /// <param name="FilaSugerida">Fila recomendada (<c>Sales</c> quando o NPS foi baixo); nulo = a do tenant.</param>
 /// <param name="MotivosDePenalidade">Texto das penalidades, para explicar a pontuação.</param>
 public sealed record RadarPontuacao(
@@ -183,5 +198,6 @@ public sealed record RadarPontuacao(
     int Ticket,
     int Penalidades,
     int Aleatorio,
+    int PesoDoNivel,
     UserRole? FilaSugerida,
     IReadOnlyList<string> MotivosDePenalidade);

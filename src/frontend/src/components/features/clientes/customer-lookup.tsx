@@ -119,6 +119,21 @@ export function CustomerLookup({
                     <div className="flex min-w-0 flex-col">
                         <span className="truncate font-semibold text-primary">{encontrado.nome}</span>
                         <span className="text-sm text-tertiary tabular-nums">{encontrado.telefone ?? encontrado.telefoneMascarado}</span>
+
+                        {/* Os carros do cliente. Não é enfeite: nome igual é comum ("José Silva") e a
+                            placa é o que confirma, num olhar, que a recepção achou a pessoa certa. O
+                            backend devolvia `[]` com um comentário dizendo que faltava ligar, e a tela
+                            nem lia o campo — então ninguém nunca viu esta linha. */}
+                        {encontrado.veiculos.length > 0 && (
+                            <span className="truncate text-xs text-tertiary">
+                                {encontrado.veiculos
+                                    .slice(0, 3)
+                                    .map((v) => [v.familia || v.modelo, v.placaFormatada].filter(Boolean).join(" "))
+                                    .join(" · ")}
+                                {encontrado.veiculos.length > 3 && ` · +${encontrado.veiculos.length - 3}`}
+                            </span>
+                        )}
+
                         {!encontrado.ativo && <span className="text-xs text-warning-primary">Cliente inativo — será reativado ao dar entrada.</span>}
                     </div>
                 </div>

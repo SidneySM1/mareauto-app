@@ -13,12 +13,22 @@ namespace MareAuto.API.Endpoints.Radar;
 /// As URLs de imagem e de logo apontam para o PRÓPRIO backend (CONTEXTO §4.6). No Radar isso importa
 /// mais do que em qualquer outra tela: o cartão é meia tela de foto do modelo, e um CDN de terceiro
 /// bloqueado no Wi-Fi da oficina deixaria o deck inteiro cinza.
+///
+/// <b>A classe é <c>public</c> como <c>OsMapas</c> e <c>BuscaMapas</c></b>, e pelo mesmo motivo:
+/// mapeamento entidade → DTO tem teste de unidade. Era <c>internal</c>, e <c>MareAuto.Tests</c> não
+/// tem <c>InternalsVisibleTo</c> — o cartão ficaria sem teste do mapeamento, que é o que esta classe
+/// faz. Só o que o teste exercita abriu (<see cref="Cartao"/> e <see cref="Cliente"/>); o resto
+/// segue <c>internal</c>.
 /// </summary>
-internal static class RadarMapas
+public static class RadarMapas
 {
-    /// <summary>Cartão completo (API §14).</summary>
-    internal static CartaoDoRadar Cartao(RadarSuggestion s, Vehicle? veiculo, Customer? cliente,
-        IReadOnlyDictionary<Guid, ServicoDoRadar> servicos, Guid? usuarioId, int totalOs, DateOnly? ultimaVisita)
+    /// <summary>
+    /// Cartão completo (API §14). <paramref name="selo"/> é o nível do cliente já resolvido pela
+    /// porta <c>ITierReader</c> e vem do dicionário montado em lote para a fila (API §25).
+    /// </summary>
+    public static CartaoDoRadar Cartao(RadarSuggestion s, Vehicle? veiculo, Customer? cliente,
+        IReadOnlyDictionary<Guid, ServicoDoRadar> servicos, Guid? usuarioId, int totalOs, DateOnly? ultimaVisita,
+        SeloDoClienteResponse? selo = null)
     {
         var sinais = s.Sinais().Select(Sinal).ToList();
 
@@ -28,7 +38,7 @@ internal static class RadarMapas
             Rotulos.RadarPrioridade(s.Priority),
             s.Score,
             Veiculo(veiculo),
-            Cliente(cliente, totalOs, ultimaVisita),
+            Cliente(cliente, totalOs, ultimaVisita, selo),
             s.Headline,
             s.Body,
             s.MessagePreview,
@@ -86,12 +96,14 @@ internal static class RadarMapas
             v.ModelYear, v.Color, v.CurrentMileage,
             v.PreviewImageUrl ?? ImagemDoModelo(v), v.BrandLogoUrl ?? LogoDaMarca(v.Brand), v.Category);
 
-    internal static ClienteDoRadar? Cliente(Customer? c, int totalOs, DateOnly? ultimaVisita) => c is null
+    public static ClienteDoRadar? Cliente(Customer? c, int totalOs, DateOnly? ultimaVisita,
+        SeloDoClienteResponse? selo = null) => c is null
         ? null
         : new ClienteDoRadar(c.Id, RadarFormato.PrimeiroNome(c.Name), c.NomeExibicao, c.PhoneIsWhatsApp,
             c.WhatsAppMarketingAllowed,
             ultimaVisita ?? (c.LastVisitAt is { } v ? DateOnly.FromDateTime(v) : null),
-            totalOs);
+            totalOs,
+            selo);
 
     internal static DestinatarioDaPrevia? Destinatario(Customer? c, bool telefoneCompleto) => c is null
         ? null

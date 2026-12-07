@@ -3,6 +3,8 @@ using MareAuto.Infrastructure.Data;
 using MareAuto.Infrastructure.Data.Seed;
 using MareAuto.Infrastructure.Services.Ai;
 using MareAuto.Infrastructure.Services.Catalog;
+using MareAuto.Infrastructure.Services.Niveis;
+using MareAuto.Infrastructure.Services.NiveisEquipe;
 using MareAuto.Infrastructure.Services.Quotes;
 using MareAuto.Infrastructure.Services.Quotes.Jobs;
 using MareAuto.Infrastructure.Services.ServiceOrders;
@@ -36,7 +38,15 @@ public static class OrcamentoModule
             sp.GetRequiredService<IServiceOrderService>(),
             sp.GetRequiredService<OsLinks>(),
             sp.GetRequiredService<ILogger<QuoteService>>(),
-            sp.GetService<ICatalogSearchService>()));
+            sp.GetService<ICatalogSearchService>(),
+            // Níveis (NIVEIS §1.4 e §3.3): o do CLIENTE sugere o desconto e o da EQUIPE amplia o
+            // limite de desconto sem aprovação. `GetService` pelo mesmo motivo do catálogo — e NÃO
+            // `AddNiveisClienteNeutro()`: `AddNiveisCliente()` registra a porta REAL com `TryAdd` e
+            // é chamado DEPOIS deste módulo no Program.cs, então um `TryAdd` da neutra aqui entraria
+            // primeiro, venceria, e o módulo de níveis inteiro viraria selo decorativo outra vez —
+            // sem erro nenhum, que é o pior tipo de falha. Nula aqui = porta neutra no serviço.
+            sp.GetService<ITierReader>(),
+            sp.GetService<ITeamLevelReader>()));
 
         services.AddScoped(sp => new QuoteApprovalService(
             sp.GetRequiredService<AppDbContext>(),

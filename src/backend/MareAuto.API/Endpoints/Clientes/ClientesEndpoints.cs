@@ -7,6 +7,7 @@ using MareAuto.Domain.Enums;
 using MareAuto.Domain.Events;
 using MareAuto.Infrastructure.Data;
 using MareAuto.Infrastructure.Services.Customers;
+using MareAuto.Infrastructure.Services.Niveis;
 using Microsoft.EntityFrameworkCore;
 
 namespace MareAuto.API.Endpoints.Clientes;
@@ -56,10 +57,12 @@ public sealed class ClientesEndpoints : IEndpointModule
 
     // ───────────────────────── Lista e lookup ─────────────────────────
 
-    private static async Task<IResult> Listar(AppDbContext db, ICustomerSearchService busca, HttpContext ctx, CancellationToken ct)
+    private static async Task<IResult> Listar(AppDbContext db, ICustomerSearchService busca, ITierReader selos,
+        HttpContext ctx, CancellationToken ct)
     {
         if (Permissoes.Exigir(ctx, Permissoes.Clientes.Ver) is { } erro) return erro;
 
+        var tenantId = Usuario.Tenant(ctx);
         var p = Paginacao.Ler(ctx.Request);
         var telefoneCompleto = await PodeVerTelefoneAsync(db, ctx, ct);
 
@@ -93,7 +96,13 @@ public sealed class ClientesEndpoints : IEndpointModule
         };
 
         var itens = await ordenada.Aplicar(p).ToListAsync(ct);
-        return Results.Ok(Paginacao.Montar(itens.Select(c => Linha(c, telefoneCompleto)).ToList(), total, p));
+
+        // UMA consulta de selo para a página inteira (API §25). Um `SeloAsync` por linha seria N+1
+        // justamente na lista que a recepção abre no celular.
+        var selosDaPagina = await SelosDeNivel.LoteAsync(selos, tenantId, itens.Select(c => c.Id).ToList(), ct);
+
+        return Results.Ok(Paginacao.Montar(
+            itens.Select(c => Linha(c, telefoneCompleto, selosDaPagina.Do(c.Id))).ToList(), total, p));
     }
 
     private static async Task<IResult> PorTelefone(AppDbContext db, ICustomerSearchService busca, HttpContext ctx, CancellationToken ct)
@@ -111,6 +120,18 @@ public sealed class ClientesEndpoints : IEndpointModule
         if (cliente is null) return Results.NoContent();
 
         var telefoneCompleto = await PodeVerTelefoneAsync(db, ctx, ct);
+
+        // Os veículos ATIVOS do cliente. Estava `[]` com um comentário dizendo que o integrador
+        // ligaria — e é esta lista que faz o atalho valer: a recepção digita o telefone e escolhe o
+        // carro, em vez de digitar placa, marca e modelo de novo. Usa o `VeiculoResumo` do módulo
+        // `os`, que é o resumo COMPARTILHADO (API §0), e não um terceiro formato de veículo.
+        var veiculos = await db.Vehicles.AsNoTracking()
+            .Where(v => v.CustomerId == cliente.Id && v.Status == VehicleStatus.Active)
+            .OrderByDescending(v => v.MileageUpdatedAt)
+            .ThenBy(v => v.Model)
+            .Take(10)
+            .ToListAsync(ct);
+
         return Results.Ok(new ClientePorTelefone(
             cliente.Id,
             cliente.Name,
@@ -120,19 +141,20 @@ public sealed class ClientesEndpoints : IEndpointModule
             cliente.Type,
             new ConsentimentosResumo(cliente.WhatsAppTransactionalAllowed, cliente.WhatsAppMarketingAllowed),
             cliente.IsActive,
-            // Veículos são do módulo `veiculos`: o integrador liga a lista aqui (GET /api/vehicles?clienteId=).
-            []));
+            veiculos.Select(v => Os.OsMapas.Veiculo(v)!).ToList()));
     }
 
     // ───────────────────────── Ficha ─────────────────────────
 
     private static async Task<IResult> Detalhe(Guid id, AppDbContext db, IConsentService consentimentos, IPublicLinkTokens tokens,
-        IConfiguration cfg, HttpContext ctx, CancellationToken ct)
+        IConfiguration cfg, ITierReader selos, HttpContext ctx, CancellationToken ct)
     {
         if (Permissoes.Exigir(ctx, Permissoes.Clientes.Ver) is { } erro) return erro;
 
         var cliente = await db.Customers.AsNoTracking().FirstOrDefaultAsync(c => c.Id == id, ct);
         if (cliente is null) return Erros.NotFound("Cliente não encontrado.");
+
+        var selo = await SelosDeNivel.UmAsync(selos, Usuario.Tenant(ctx), cliente.Id, ct);
 
         var telefoneCompleto = await PodeVerTelefoneAsync(db, ctx, ct);
 
@@ -171,9 +193,9 @@ public sealed class ClientesEndpoints : IEndpointModule
             cliente.UpdatedAt,
             contatos.Select(c => Contato(c, telefoneCompleto)).ToList(),
             historico.Select(Consentimento).ToList(),
-            // OS, ticket médio, NPS, saldo e veículos vêm de outros módulos; zerados até o integrador ligar.
-            new ClienteResumoFicha(0, 0, cliente.LastVisitAt, null, null, null, 0),
-            LinkOptOut(cliente, tokens, cfg)));
+            await ResumoDaFichaAsync(db, cliente, ct),
+            LinkOptOut(cliente, tokens, cfg),
+            selo));
     }
 
     // ───────────────────────── Cadastro e edição ─────────────────────────
@@ -536,6 +558,67 @@ public sealed class ClientesEndpoints : IEndpointModule
     /// <c>clientes.telefone_completo</c> em modo <c>f</c> (Mecânico/Auxiliar) depende de
     /// <c>MechanicSeesCustomerPhone</c>, por isso precisa das settings do tenant (PLANO §6 item 14).
     /// </summary>
+
+    /// <summary>
+    /// Os números da ficha 360 (TELAS §3.14). Escrito pelo INTEGRADOR, e é por isso que estava
+    /// zerado: `ClienteResumoFicha` precisa de OS, pesquisa, financeiro e veículos, e o dono do
+    /// módulo `clientes` não vai ler tabela de outro módulo — ele deixou o `new (0, 0, …)` com o
+    /// comentário dizendo que faltava ligar. Faltava mesmo: a ficha mostrava zero para todo cliente,
+    /// inclusive para quem tinha dez OS entregues.
+    ///
+    /// Duas decisões aqui:
+    ///
+    /// · **Saldo em aberto só com o Financeiro ligado.** Sem o módulo, `receivables` não é alimentado
+    ///   e somar zero daria "R$ 0,00 em aberto" — que a recepção leria como "este cliente não deve
+    ///   nada", uma afirmação que o sistema não pode fazer. Desligado, vem `null`: a tela some com a
+    ///   linha em vez de mentir.
+    ///
+    /// · **Ticket médio sobre OS ENTREGUES**, não sobre todas: OS aberta tem total parcial e ainda
+    ///   vai mudar, e incluí-la faria o ticket médio cair a cada carro que entra na oficina.
+    /// </summary>
+    /// <remarks>Público para ter teste: `MareAuto.Tests` não tem `InternalsVisibleTo`.</remarks>
+    public static async Task<ClienteResumoFicha> ResumoDaFichaAsync(AppDbContext db, Customer cliente, CancellationToken ct)
+    {
+        var os = db.ServiceOrders.AsNoTracking().Where(o => o.CustomerId == cliente.Id);
+
+        var contagens = await os
+            .GroupBy(_ => 1)
+            .Select(g => new
+            {
+                Total = g.Count(),
+                Abertas = g.Count(o => o.Status != ServiceOrderStatus.Delivered && o.Status != ServiceOrderStatus.Cancelled),
+                // `Average` sobre conjunto vazio explode no provedor; a soma/contagem das entregues
+                // divide no C#, que trata o zero sem drama.
+                EntregueTotal = g.Sum(o => o.Status == ServiceOrderStatus.Delivered ? o.Total : 0m),
+                Entregues = g.Count(o => o.Status == ServiceOrderStatus.Delivered),
+            })
+            .FirstOrDefaultAsync(ct);
+
+        var notas = await db.SatisfactionSurveys.AsNoTracking()
+            .Where(s => s.CustomerId == cliente.Id && s.Score != null)
+            .Select(s => (int)s.Score!.Value)
+            .ToListAsync(ct);
+
+        var veiculos = await db.Vehicles.AsNoTracking()
+            .CountAsync(v => v.CustomerId == cliente.Id && v.Status == VehicleStatus.Active, ct);
+
+        var settings = await db.TenantSettings.AsNoTracking().FirstOrDefaultAsync(s => s.TenantId == cliente.TenantId, ct);
+
+        decimal? saldo = null;
+        if (settings?.FinanceEnabled == true)
+            saldo = await db.Receivables.AsNoTracking()
+                .Where(r => r.CustomerId == cliente.Id && (r.Status == ReceivableStatus.Pending || r.Status == ReceivableStatus.Overdue))
+                .SumAsync(r => r.Amount - r.PaidAmount, ct);
+
+        return new ClienteResumoFicha(
+            OsAbertas: contagens?.Abertas ?? 0,
+            OsTotal: contagens?.Total ?? 0,
+            UltimaVisita: cliente.LastVisitAt,
+            TicketMedio: contagens is { Entregues: > 0 } c ? decimal.Round(c.EntregueTotal / c.Entregues, 2) : null,
+            NpsMedio: notas.Count > 0 ? Math.Round(notas.Average(), 1) : null,
+            SaldoEmAberto: saldo,
+            Veiculos: veiculos);
+    }
     private static async Task<bool> PodeVerTelefoneAsync(AppDbContext db, HttpContext ctx, CancellationToken ct)
     {
         var papel = Usuario.Papel(ctx);
@@ -673,7 +756,12 @@ public sealed class ClientesEndpoints : IEndpointModule
     internal static string LinkOptOut(Customer cliente, IPublicLinkTokens tokens, IConfiguration cfg) =>
         $"{Auth.AuthEndpoints.BaseDoApp(cfg)}/p/optout/{tokens.Create(PublicLinkScopes.OptOut, cliente.Id, cliente.PublicTokenVersion)}";
 
-    private static ClienteLista Linha(Customer c, bool telefoneCompleto) => new(
+    /// <summary>
+    /// <c>Customer</c> → linha da lista. <c>public</c> como <c>OsMapas</c>/<c>BuscaMapas</c>, e pelo
+    /// mesmo motivo: é o mapeamento do módulo e tem teste de unidade — inclusive o do selo de nível,
+    /// que é dado de leitura embutido e não pode aparecer na linha do cliente errado.
+    /// </summary>
+    public static ClienteLista Linha(Customer c, bool telefoneCompleto, SeloDoClienteResponse? selo = null) => new(
         c.Id,
         c.Name,
         c.TradeName,
@@ -689,7 +777,8 @@ public sealed class ClientesEndpoints : IEndpointModule
         c.Tags,
         c.LastVisitAt,
         new ConsentimentosResumo(c.WhatsAppTransactionalAllowed, c.WhatsAppMarketingAllowed),
-        c.IsActive);
+        c.IsActive,
+        selo);
 
     private static ContatoResposta Contato(CustomerContact c, bool telefoneCompleto) => new(
         c.Id,

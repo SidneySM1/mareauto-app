@@ -5,6 +5,8 @@ using MareAuto.Domain.Events;
 using MareAuto.Infrastructure.Data;
 using MareAuto.Infrastructure.Services.Catalog;
 using MareAuto.Infrastructure.Services.Common;
+using MareAuto.Infrastructure.Services.Niveis;
+using MareAuto.Infrastructure.Services.NiveisEquipe;
 using MareAuto.Infrastructure.Services.Quotes;
 using MareAuto.Infrastructure.Services.Quotes.Jobs;
 using MareAuto.Infrastructure.Services.Security;
@@ -293,7 +295,10 @@ public sealed class OrcamentoBanco : IDisposable
         var os = new ServiceOrderService(db, uow, log, new NumberSequenceService(db), ponte, links,
             NullLogger<ServiceOrderService>.Instance);
 
-        var quotes = new QuoteService(db, uow, log, os, links, NullLogger<QuoteService>.Instance, catalogo);
+        // As portas REAIS de `niveis`: o teste do desconto do nível e do limite de desconto exercita
+        // a leitura de verdade (escada, estado do cliente, degrau da equipe), não um fake.
+        var quotes = new QuoteService(db, uow, log, os, links, NullLogger<QuoteService>.Instance, catalogo,
+            new TierReader(db), new TeamLevelReader(db));
         var aprovacao = new QuoteApprovalService(db, uow, log, os, quotes, aceites, links);
         var estimativas = new EstimateService(db, uow, log, os, quotes);
         var expiracao = new QuoteExpirationJob(db, uow, log, os, quotes, NullLogger<QuoteExpirationJob>.Instance);

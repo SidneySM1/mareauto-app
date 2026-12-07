@@ -8,9 +8,9 @@
 // de peça, apontamentos. "Marcar pronto" fica no fim, com as pendências escritas ANTES de o botão ser
 // tocado — descobrir pendência depois de apertar é o pior momento.
 import { useMemo, useState } from "react";
-import { useParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle, ClipboardCheck, Clock, Package, Plus } from "@untitledui/icons";
+import { useParams } from "react-router";
 import { Badge } from "@/components/base/badges/badges";
 import { Button } from "@/components/base/buttons/button";
 import { EtaSheet } from "@/components/features/execucao/eta-sheet";
@@ -22,13 +22,7 @@ import { ErrorState } from "@/components/shared/error-state";
 import { SkeletonCard } from "@/components/shared/skeleton-card";
 import { Stopwatch } from "@/components/shared/stopwatch";
 import { ApiError, errorMessage } from "@/lib/api";
-import {
-    type ChecklistDaOs,
-    type ItemDeChecklist,
-    type ItemDeExecucao,
-    execucaoApi,
-    execucaoKeys,
-} from "@/lib/api/execucao";
+import { type ChecklistDaOs, type ItemDeChecklist, type ItemDeExecucao, execucaoApi, execucaoKeys } from "@/lib/api/execucao";
 import type { ChecklistState, ExecutionStatus } from "@/lib/api/types";
 import { useAuth } from "@/lib/auth";
 import {
@@ -77,10 +71,7 @@ export function ExecucaoTab() {
         mutationFn: (quoteItemId?: string | null) => execucaoApi.iniciar(id, { quoteItemId }),
         onSuccess: async (resposta) => {
             if (resposta.fechouAnterior?.osNumero) {
-                notify.warning(
-                    `Cronômetro da OS #${resposta.fechouAnterior.osNumero} foi parado`,
-                    "Só é possível ter um serviço em andamento por vez.",
-                );
+                notify.warning(`Cronômetro da OS #${resposta.fechouAnterior.osNumero} foi parado`, "Só é possível ter um serviço em andamento por vez.");
             }
             notify.success("Cronômetro iniciado");
             await recarregar();
@@ -272,9 +263,7 @@ export function ExecucaoTab() {
                                                 })
                                             }
                                             onAddToQuote={
-                                                podeOrcar
-                                                    ? (alvo: ItemDeChecklist) => alvo.resultadoId && aoOrcamento.mutate(alvo.resultadoId)
-                                                    : undefined
+                                                podeOrcar ? (alvo: ItemDeChecklist) => alvo.resultadoId && aoOrcamento.mutate(alvo.resultadoId) : undefined
                                             }
                                         />
                                     </div>
@@ -301,10 +290,7 @@ export function ExecucaoTab() {
                 ) : (
                     <ul className="flex flex-col gap-2">
                         {dados.pedidosPeca.map((p) => (
-                            <li
-                                key={p.id}
-                                className="flex items-center justify-between gap-3 rounded-xl bg-primary p-3 ring-1 ring-secondary ring-inset"
-                            >
+                            <li key={p.id} className="flex items-center justify-between gap-3 rounded-xl bg-primary p-3 ring-1 ring-secondary ring-inset">
                                 <div className="min-w-0">
                                     <p className="truncate text-md font-medium text-primary">
                                         {p.quantidade > 1 ? `${p.quantidade}× ` : ""}
@@ -376,6 +362,14 @@ export function ExecucaoTab() {
                         </p>
                     )}
 
+                    {/* Por que ESTE mecânico pode fechar uma OS que não é dele (NIVEIS §3.3). Botão
+                        que aparece sem motivo é botão em que ninguém confia. */}
+                    {dados.pronto.autonomiaDoNivel && (
+                        <p className="text-xs text-tertiary">
+                            Seu nível{dados.pronto.nivelNome ? ` (${dados.pronto.nivelNome})` : ""} permite marcar “Pronto” sem a conferência de outra pessoa.
+                        </p>
+                    )}
+
                     <div className="flex flex-col gap-2 sm:flex-row">
                         <Button
                             size="lg"
@@ -387,13 +381,7 @@ export function ExecucaoTab() {
                             Marcar pronto
                         </Button>
                         {dados.pronto.itensEmAberto.length > 0 && (
-                            <Button
-                                size="lg"
-                                color="secondary"
-                                className="min-h-14"
-                                isLoading={pronto.isPending}
-                                onClick={() => pronto.mutate(true)}
-                            >
+                            <Button size="lg" color="secondary" className="min-h-14" isLoading={pronto.isPending} onClick={() => pronto.mutate(true)}>
                                 Marcar todos como feitos e concluir
                             </Button>
                         )}
@@ -419,13 +407,7 @@ export function ExecucaoTab() {
                 descricaoInicial={pedindoPeca?.descricao ?? null}
             />
 
-            <EtaSheet
-                open={mudandoPrazo}
-                onClose={() => setMudandoPrazo(false)}
-                osId={id}
-                osNumero={dados.os.numero}
-                prazoAtual={dados.os.prazo}
-            />
+            <EtaSheet open={mudandoPrazo} onClose={() => setMudandoPrazo(false)} osId={id} osNumero={dados.os.numero} prazoAtual={dados.os.prazo} />
         </div>
     );
 }
@@ -441,16 +423,7 @@ interface ItemDoServicoProps {
     onPedirPeca: () => void;
 }
 
-function ItemDoServico({
-    item,
-    minutos,
-    isSaving,
-    podeApontar,
-    podePedirPeca,
-    onStatus,
-    onIniciar,
-    onPedirPeca,
-}: ItemDoServicoProps) {
+function ItemDoServico({ item, minutos, isSaving, podeApontar, podePedirPeca, onStatus, onIniciar, onPedirPeca }: ItemDoServicoProps) {
     const [pedindoMotivo, setPedindoMotivo] = useState(false);
     const [motivo, setMotivo] = useState("");
 
@@ -491,13 +464,7 @@ function ItemDoServico({
                             Começar este
                         </Button>
                     )}
-                    <Button
-                        size="md"
-                        color="secondary"
-                        className="min-h-11"
-                        isLoading={isSaving}
-                        onClick={() => onStatus("Done")}
-                    >
+                    <Button size="md" color="secondary" className="min-h-11" isLoading={isSaving} onClick={() => onStatus("Done")}>
                         Marcar feito
                     </Button>
                     {podePedirPeca && (
@@ -506,13 +473,7 @@ function ItemDoServico({
                         </Button>
                     )}
                     {!pulado && (
-                        <Button
-                            size="md"
-                            color="tertiary"
-                            className="min-h-11"
-                            isDisabled={isSaving}
-                            onClick={() => setPedindoMotivo((v) => !v)}
-                        >
+                        <Button size="md" color="tertiary" className="min-h-11" isDisabled={isSaving} onClick={() => setPedindoMotivo((v) => !v)}>
                             Não fiz
                         </Button>
                     )}

@@ -222,6 +222,13 @@ export interface PreProntoResumo {
     cronometrosAbertos: number;
     exigeFotoDepois: boolean;
     temFotoDepois: boolean;
+    /**
+     * NIVEIS §3.3 — o nível desta pessoa dispensa a conferência de outra: ela pode fechar uma OS que
+     * não é dela. `false` com o módulo desligado.
+     */
+    autonomiaDoNivel: boolean;
+    /** Nível que concedeu a autonomia; `null` quando não há. */
+    nivelNome: string | null;
 }
 
 export interface ExecucaoDaOs {
@@ -350,8 +357,7 @@ const os = (osId: string) => `/execucao/os/${encodeURIComponent(osId)}`;
 
 export const execucaoApi = {
     /** Cards do pátio (EXE-01). `mecanicoId` só tem efeito para quem tem `execucao.patio_geral`. */
-    patio: (filtro: PatioFiltro = "hoje", mecanicoId?: string | null) =>
-        request<PatioResposta>("/execucao/patio", { query: { filtro, mecanicoId } }),
+    patio: (filtro: PatioFiltro = "hoje", mecanicoId?: string | null) => request<PatioResposta>("/execucao/patio", { query: { filtro, mecanicoId } }),
 
     /** Visão do mecânico de uma OS: itens, apontamentos, checklists, peças, fotos e pré-conferência. */
     daOs: (osId: string) => request<ExecucaoDaOs>(os(osId)),
@@ -359,18 +365,14 @@ export const execucaoApi = {
     apontamentos: (osId: string) => request<ApontamentosResposta>(`${os(osId)}/apontamentos`),
 
     /** Inicia o cronômetro; fecha o aberto anterior do usuário (RN-21) e pode disparar T10/T19. */
-    iniciar: (osId: string, body: IniciarCronometroBody = {}) =>
-        request<CronometroResposta>(`${os(osId)}/cronometro/iniciar`, { method: "POST", body }),
+    iniciar: (osId: string, body: IniciarCronometroBody = {}) => request<CronometroResposta>(`${os(osId)}/cronometro/iniciar`, { method: "POST", body }),
 
-    pausar: (osId: string, body: PausarCronometroBody) =>
-        request<CronometroResposta>(`${os(osId)}/cronometro/pausar`, { method: "POST", body }),
+    pausar: (osId: string, body: PausarCronometroBody) => request<CronometroResposta>(`${os(osId)}/cronometro/pausar`, { method: "POST", body }),
 
-    retomar: (osId: string, body: IniciarCronometroBody = {}) =>
-        request<CronometroResposta>(`${os(osId)}/cronometro/retomar`, { method: "POST", body }),
+    retomar: (osId: string, body: IniciarCronometroBody = {}) => request<CronometroResposta>(`${os(osId)}/cronometro/retomar`, { method: "POST", body }),
 
     /** Lançamento manual (`execucao.apontar_manual`): exige nota e não dispara transição. */
-    apontamentoManual: (osId: string, body: ApontamentoManualBody) =>
-        request<Apontamento>(`${os(osId)}/apontamento-manual`, { method: "POST", body }),
+    apontamentoManual: (osId: string, body: ApontamentoManualBody) => request<Apontamento>(`${os(osId)}/apontamento-manual`, { method: "POST", body }),
 
     /** Status de execução do item (EXE-03). `Skipped` exige `motivoSkip` (RN-24). */
     itemExecucao: (osId: string, itemId: string, body: ExecucaoDeItemBody) =>
@@ -379,8 +381,7 @@ export const execucaoApi = {
     pedidosDaOs: (osId: string) => request<PedidoDePeca[]>(`${os(osId)}/pedidos-peca`),
 
     /** `urgencia: "Blocking"` leva a OS para Aguardando peças (T20/T22) e pausa o cronômetro. */
-    pedirPeca: (osId: string, body: NovoPedidoDePecaBody) =>
-        request<PedidoDePecaResposta>(`${os(osId)}/pedidos-peca`, { method: "POST", body }),
+    pedirPeca: (osId: string, body: NovoPedidoDePecaBody) => request<PedidoDePecaResposta>(`${os(osId)}/pedidos-peca`, { method: "POST", body }),
 
     /** Fila do estoquista/recepção (`execucao.separar_peca`). Sem `status`, só os em aberto. */
     fila: (params: FilaDePedidosParams = {}) =>
@@ -396,17 +397,11 @@ export const execucaoApi = {
 
     /** Salvamento por item (EXE-05): a rede do pátio cai, o que já foi marcado não se perde. */
     responderChecklist: (osId: string, templateId: string, itemId: string, body: RespostaDeChecklistBody) =>
-        request<RespostaDeChecklist>(
-            `${os(osId)}/checklists/${encodeURIComponent(templateId)}/itens/${encodeURIComponent(itemId)}`,
-            { method: "PUT", body },
-        ),
+        request<RespostaDeChecklist>(`${os(osId)}/checklists/${encodeURIComponent(templateId)}/itens/${encodeURIComponent(itemId)}`, { method: "PUT", body }),
 
     /** RN-25 — achado vira item do orçamento (`Source=Checklist`). Exige `orcamento.editar`. */
     adicionarAoOrcamento: (osId: string, resultadoId: string, body: { servicoDoCatalogoId?: string | null; quantidade?: number } = {}) =>
-        request<RespostaDeChecklist>(
-            `${os(osId)}/checklists/resultados/${encodeURIComponent(resultadoId)}/adicionar-ao-orcamento`,
-            { method: "POST", body },
-        ),
+        request<RespostaDeChecklist>(`${os(osId)}/checklists/resultados/${encodeURIComponent(resultadoId)}/adicionar-ao-orcamento`, { method: "POST", body }),
 
     /** T23. 409 `transicao_invalida` traz `motivos[]` em `ApiError.data`. */
     marcarPronto: (osId: string, body: { marcarTodosComoExecutados?: boolean; rowVersion?: number } = {}) =>
@@ -427,12 +422,8 @@ export const execucaoKeys = {
     patio: (tenantId: string | null | undefined, filtro: PatioFiltro, mecanicoId?: string | null) =>
         ["execucao", tenantId ?? null, "patio", filtro, mecanicoId ?? null] as const,
     os: (tenantId: string | null | undefined, osId: string) => ["execucao", tenantId ?? null, "os", osId] as const,
-    apontamentos: (tenantId: string | null | undefined, osId: string) =>
-        ["execucao", tenantId ?? null, "apontamentos", osId] as const,
-    checklists: (tenantId: string | null | undefined, osId: string) =>
-        ["execucao", tenantId ?? null, "checklists", osId] as const,
-    pedidosDaOs: (tenantId: string | null | undefined, osId: string) =>
-        ["execucao", tenantId ?? null, "pedidos-os", osId] as const,
-    fila: (tenantId: string | null | undefined, params: FilaDePedidosParams) =>
-        ["execucao", tenantId ?? null, "fila", params] as const,
+    apontamentos: (tenantId: string | null | undefined, osId: string) => ["execucao", tenantId ?? null, "apontamentos", osId] as const,
+    checklists: (tenantId: string | null | undefined, osId: string) => ["execucao", tenantId ?? null, "checklists", osId] as const,
+    pedidosDaOs: (tenantId: string | null | undefined, osId: string) => ["execucao", tenantId ?? null, "pedidos-os", osId] as const,
+    fila: (tenantId: string | null | undefined, params: FilaDePedidosParams) => ["execucao", tenantId ?? null, "fila", params] as const,
 };

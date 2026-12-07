@@ -6,6 +6,7 @@ using MareAuto.Domain.Enums;
 using MareAuto.Domain.Events;
 using MareAuto.Infrastructure.Data;
 using MareAuto.Infrastructure.Services.Common;
+using MareAuto.Infrastructure.Services.Niveis;
 using MareAuto.Infrastructure.Services.Radar;
 using Microsoft.EntityFrameworkCore;
 
@@ -71,7 +72,7 @@ public sealed class RadarEndpoints : IEndpointModule
     /// deck mostra como banner (WhatsApp desconectado, IA indisponível).
     /// </summary>
     private static async Task<IResult> Fila(HttpContext ctx, AppDbContext db, RadarQueueService fila,
-        RadarGenerator gerador, RadarTextService textos, IWhatsAppSender whats, CancellationToken ct)
+        RadarGenerator gerador, RadarTextService textos, IWhatsAppSender whats, ITierReader selos, CancellationToken ct)
     {
         if (await RadarAcesso.ExigirAsync(ctx, db, Permissoes.Radar.Ver, ct) is { } erro) return erro;
 
@@ -98,7 +99,7 @@ public sealed class RadarEndpoints : IEndpointModule
         }
 
         var pagina = Paginar(itens, ctx.Request.Query["cursor"], limite, out var proximoCursor);
-        var cartoes = await CartoesAsync(db, pagina, usuarioId, ct);
+        var cartoes = await CartoesAsync(db, selos, tenantId, pagina, usuarioId, ct);
         var contadores = await fila.ContadoresAsync(tenantId, usuarioId, inicioDoDia, ct);
 
         var status = await EstadoDoWhatsAppAsync(whats, tenantId, ct);
@@ -113,14 +114,15 @@ public sealed class RadarEndpoints : IEndpointModule
     /// <c>GET /api/radar/sugestoes/{id}</c> — cartão + painel lateral (últimas 5 OS, plano completo,
     /// últimas mensagens e sugestões anteriores do mesmo veículo).
     /// </summary>
-    private static async Task<IResult> Detalhe(HttpContext ctx, Guid id, AppDbContext db, CancellationToken ct)
+    private static async Task<IResult> Detalhe(HttpContext ctx, Guid id, AppDbContext db, ITierReader selos,
+        CancellationToken ct)
     {
         if (await RadarAcesso.ExigirAsync(ctx, db, Permissoes.Radar.Ver, ct) is { } erro) return erro;
 
         var sugestao = await db.RadarSuggestions.AsNoTracking().FirstOrDefaultAsync(s => s.Id == id, ct);
         if (sugestao is null) return Erros.NotFound("Sugestão não encontrada.");
 
-        var cartao = (await CartoesAsync(db, [sugestao], Usuario.UserId(ctx), ct)).Single();
+        var cartao = (await CartoesAsync(db, selos, Usuario.Tenant(ctx), [sugestao], Usuario.UserId(ctx), ct)).Single();
 
         var ultimasOs = await db.ServiceOrders.AsNoTracking()
             .Where(o => o.VehicleId == sugestao.VehicleId)
@@ -507,11 +509,11 @@ public sealed class RadarEndpoints : IEndpointModule
     }
 
     /// <summary>
-    /// Monta os cartões de uma página: carrega veículos, clientes, serviços e o total de OS de cada
-    /// cliente em CONSULTAS POR LOTE. Uma consulta por cartão deixaria o deck lento justamente no
-    /// celular do pátio, que é onde ele mais é usado.
+    /// Monta os cartões de uma página: carrega veículos, clientes, serviços, o total de OS de cada
+    /// cliente e o SELO DE NÍVEL de cada um em CONSULTAS POR LOTE. Uma consulta por cartão deixaria o
+    /// deck lento justamente no celular do pátio, que é onde ele mais é usado.
     /// </summary>
-    private static async Task<List<CartaoDoRadar>> CartoesAsync(AppDbContext db,
+    private static async Task<List<CartaoDoRadar>> CartoesAsync(AppDbContext db, ITierReader selos, Guid tenantId,
         IReadOnlyList<RadarSuggestion> sugestoes, Guid? usuarioId, CancellationToken ct)
     {
         if (sugestoes.Count == 0) return [];
@@ -542,6 +544,10 @@ public sealed class RadarEndpoints : IEndpointModule
 
         var historico = entregues.ToDictionary(e => e.ClienteId, e => e);
 
+        // O selo de nível da fila inteira em UMA consulta (API §25). É o card em que o nível mais
+        // vale: a decisão é ligar ou não para este cliente.
+        var selosPorCliente = await SelosDeNivel.LoteAsync(selos, tenantId, clienteIds, ct);
+
         return sugestoes.Select(s =>
         {
             var dados = historico.GetValueOrDefault(s.CustomerId);
@@ -552,7 +558,8 @@ public sealed class RadarEndpoints : IEndpointModule
                 servicos,
                 usuarioId,
                 dados?.Total ?? 0,
-                dados?.Ultima is { } u ? DateOnly.FromDateTime(u) : null);
+                dados?.Ultima is { } u ? DateOnly.FromDateTime(u) : null,
+                selosPorCliente.Do(s.CustomerId));
         }).ToList();
     }
 

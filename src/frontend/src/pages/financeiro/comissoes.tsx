@@ -182,6 +182,12 @@ export default function ComissoesPage() {
                                     <span className="font-medium text-primary">{m.nome}</span>
                                     <span className="text-xs text-quaternary">
                                         {m.itens} {m.itens === 1 ? "item" : "itens"} · base {formatMoney(m.base)}
+                                        {/* NIVEIS §3.3: o percentual da linha pode ser maior que o do
+                                            catálogo por causa do nível. Sem esta frase, o fechamento
+                                            vira discussão com a equipe sobre "a conta está errada". */}
+                                        {m.nivelNome && m.acrescimoDoNivelPercentual !== null
+                                            ? ` · nível ${m.nivelNome} soma ${m.acrescimoDoNivelPercentual.toLocaleString("pt-BR", { maximumFractionDigits: 2 })} p.p. hoje`
+                                            : ""}
                                     </span>
                                 </div>
                                 <div className="flex flex-wrap items-center gap-2">

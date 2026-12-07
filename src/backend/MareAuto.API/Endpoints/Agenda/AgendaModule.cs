@@ -32,6 +32,14 @@ public static class AgendaModule
         services.AddScoped<IAvailabilityService, AvailabilityService>();
         services.AddScoped<IAppointmentService, AppointmentService>();
 
+        // Prioridade do nível do cliente no empate de faixa (NIVEIS §1.4). A porta `ITierReader` é
+        // parâmetro OPCIONAL do construtor: com o módulo `niveis` na árvore o container injeta a
+        // implementação real; sem ele, o valor padrão (`null`) vira a porta neutra e a agenda fica
+        // como está hoje. Por isso NÃO se chama `AddNiveisClienteNeutro()` aqui: aquele `TryAdd`
+        // entraria ANTES do `TryAdd` da porta real (que roda depois, no Program.cs) e venceria,
+        // desligando o módulo de níveis inteiro sem erro nenhum.
+        services.AddScoped<PrioridadeDaAgenda>();
+
         // Link público de agendamento (AGE-06): a configuração (tela de Configurações) e a página
         // anônima /p/agendar/{token}. Escopo, como todo o resto — os dois leem AppDbContext.
         services.AddScoped<IPublicBookingSettingsService, PublicBookingSettingsService>();

@@ -8,17 +8,19 @@
 // que o servidor autorizou em `transicoesPermitidas`/`acoesPermitidas`.
 import type { ReactNode } from "react";
 import { useMemo, useState } from "react";
-import { useNavigate, useParams, useSearchParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, ClipboardCheck, Clock, FileCheck02, MessageChatCircle, Phone, Printer, Share07 } from "@untitledui/icons";
+import { AlertTriangle, BookOpen01, ClipboardCheck, Clock, FileCheck02, MessageChatCircle, Phone, Printer, Share07 } from "@untitledui/icons";
+import { useNavigate, useParams, useSearchParams } from "react-router";
 import { Badge } from "@/components/base/badges/badges";
 import { Button } from "@/components/base/buttons/button";
 import { Dropdown } from "@/components/base/dropdown/dropdown";
+import { SelosDoCliente } from "@/components/features/niveis/selo-de-nivel";
 import { AbaFotos } from "@/components/features/os/abas/fotos";
 import { AbaHistorico } from "@/components/features/os/abas/historico";
 import { AbaMensagens } from "@/components/features/os/abas/mensagens";
 import { AbaResumo } from "@/components/features/os/abas/resumo";
 import { TransicaoSheet } from "@/components/features/os/transicao-sheet";
+import { ManuaisSheet } from "@/components/features/tecnico/manuais-sheet";
 import { EmptyState } from "@/components/shared/empty-state";
 import { ErrorState } from "@/components/shared/error-state";
 import { PlateBadge } from "@/components/shared/plate-badge";
@@ -31,9 +33,9 @@ import { ApiError } from "@/lib/api";
 import { type OsDetalhe, osApi, osKeys } from "@/lib/api/os";
 import type { ServiceOrderStatus } from "@/lib/api/types";
 import { useAuth } from "@/lib/auth";
-import { useOsTabs } from "@/lib/os-extensions";
 import { SERVICE_ORDER_ORIGIN_LABELS } from "@/lib/labels/base";
 import { ACAO_PRIMARIA, cancelReasonLabel, dataHora, moneyLabel, prazoRelativo } from "@/lib/labels/os";
+import { useOsTabs } from "@/lib/os-extensions";
 import { cx } from "@/utils/cx";
 
 /** Abas do próprio módulo `os`; as de fora entram por `useOsTabs()` e são mescladas pela ordem. */
@@ -51,6 +53,7 @@ export default function OsDetalhePage() {
     const { tenant, can, user } = useAuth();
     const [params, setParams] = useSearchParams();
     const [transicao, setTransicao] = useState<ServiceOrderStatus | null>(null);
+    const [manuaisAberto, setManuaisAberto] = useState(false);
 
     const consulta = useQuery({
         queryKey: osKeys.detalhe(tenant?.id, id),
@@ -167,9 +170,15 @@ export default function OsDetalhePage() {
                                     {os.veiculo.anoModelo ? ` ${os.veiculo.anoModelo}` : ""}
                                 </span>
                             </div>
-                            <p className="truncate text-md text-tertiary">
-                                {os.cliente.nome}
-                                {telefone ? ` · ${telefone}` : ""}
+                            {/* Cliente, telefone e o SELO DE NÍVEL do cabeçalho (NIVEIS §1.5;
+                                API §25). `md` porque é cabeçalho; `flex-wrap` para o selo descer em
+                                390 px em vez de empurrar o telefone para fora. */}
+                            <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-md text-tertiary">
+                                <span className="min-w-0 truncate">
+                                    {os.cliente.nome}
+                                    {telefone ? ` · ${telefone}` : ""}
+                                </span>
+                                <SelosDoCliente selo={os.cliente.selo} nomeVip={os.cliente.selo?.vipNome} corVip={os.cliente.selo?.vipCor} size="md" />
                             </p>
 
                             <div className="flex flex-wrap items-center gap-1.5">
@@ -224,13 +233,26 @@ export default function OsDetalhePage() {
                                 WhatsApp
                             </Button>
                         )}
+                        {/* Biblioteca técnica (API §26): abre a gaveta já com O CARRO DESTA OS. O
+                            ganho sobre buscar à mão é não digitar "Honda Civic 2008" com a chave de
+                            roda na outra mão — por isso o botão mora aqui, e não só no menu lateral.
+                            `tecnico.ver` é de todo mundo na oficina, inclusive do auxiliar. */}
+                        {can("tecnico.ver") && (
+                            <Button size="md" color="secondary" className="min-h-11" iconLeading={BookOpen01} onClick={() => setManuaisAberto(true)}>
+                                Manuais e diagramas
+                            </Button>
+                        )}
                         <Button size="md" color="secondary" className="min-h-11" iconLeading={Printer} href={`/os/${os.id}/imprimir`}>
                             Imprimir
                         </Button>
                     </div>
                 </div>
 
-                <StatusStepper status={os.status} className="hidden lg:flex" datas={{ CheckedIn: os.recebidaEm, Ready: os.prontaEm, Delivered: os.entregueEm }} />
+                <StatusStepper
+                    status={os.status}
+                    className="hidden lg:flex"
+                    datas={{ CheckedIn: os.recebidaEm, Ready: os.prontaEm, Delivered: os.entregueEm }}
+                />
                 <StatusStepper status={os.status} compact className="lg:hidden" />
 
                 {os.status === "Cancelled" && os.motivoCancelamento && (
@@ -318,6 +340,23 @@ export default function OsDetalhePage() {
                     )}
                 </aside>
             </div>
+
+            {/* A gaveta recebe o veículo em dado PURO (ela abre também da ficha do veículo e de um
+                carro que ainda não existe). ATENÇÃO ao nome: a prop é `ano`, e o `VeiculoResumo`
+                traz `anoModelo`. */}
+            <ManuaisSheet
+                isOpen={manuaisAberto}
+                onClose={() => setManuaisAberto(false)}
+                veiculoId={os.veiculo?.id}
+                veiculo={{
+                    marca: os.veiculo?.marca,
+                    familia: os.veiculo?.familia,
+                    modelo: os.veiculo?.modelo,
+                    ano: os.veiculo?.anoModelo,
+                    categoria: os.veiculo?.categoria,
+                    placaFormatada: os.veiculo?.placaFormatada,
+                }}
+            />
 
             <TransicaoSheet
                 open={!!transicao}

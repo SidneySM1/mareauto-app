@@ -5,6 +5,7 @@ using MareAuto.Domain.Events;
 using MareAuto.Infrastructure.Data;
 using MareAuto.Infrastructure.Services.Common;
 using MareAuto.Infrastructure.Services.Execution;
+using MareAuto.Infrastructure.Services.NiveisEquipe;
 using MareAuto.Infrastructure.Services.ServiceOrders;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -185,7 +186,9 @@ public sealed class ExecucaoBanco : IDisposable
         var apontamentos = new WorkLogService(db, uow, log, servicoDeOs, ponte);
         var pedidos = new PartRequestService(db, uow, log, servicoDeOs, apontamentos, ponte);
         var checklists = new ChecklistService(db, uow, log, ponte);
-        var pronto = new ReadyService(db, uow, servicoDeOs, apontamentos, checklists, pedidos, ponte);
+        // Porta REAL do lado equipe: a autonomia de "Pronto" é lida de team_levels/team_member_profiles.
+        var pronto = new ReadyService(db, uow, servicoDeOs, apontamentos, checklists, pedidos, ponte,
+            new TeamLevelReader(db));
         var patio = new PatioService(db, uow, log, servicoDeOs, pedidos, ponte);
 
         return new Servicos(db, uow, despachante, servicoDeOs, ponte, apontamentos, pedidos, checklists, pronto, patio);

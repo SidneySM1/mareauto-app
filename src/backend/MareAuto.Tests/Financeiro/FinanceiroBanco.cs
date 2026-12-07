@@ -6,6 +6,7 @@ using MareAuto.Infrastructure.Data;
 using MareAuto.Infrastructure.Services.Catalog;
 using MareAuto.Infrastructure.Services.Common;
 using MareAuto.Infrastructure.Services.Finance;
+using MareAuto.Infrastructure.Services.NiveisEquipe;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -190,7 +191,8 @@ public sealed class FinanceiroBanco : IDisposable
         var pagamentos = new PaymentService(db, uow, log, pix, NullLogger<PaymentService>.Instance);
         var parcelas = new ReceivableService(db, uow, log, pagamentos, pix);
         var fake = porta ?? new PortaFake();
-        var comissoes = new CommissionService(db, uow, log, fake);
+        // Porta REAL do lado equipe: o acréscimo de comissão por nível é lido do banco.
+        var comissoes = new CommissionService(db, uow, log, fake, new TeamLevelReader(db));
         return new Servicos(db, uow, despachante, pagamentos, parcelas, comissoes, fake);
     }
 

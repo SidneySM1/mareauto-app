@@ -224,6 +224,14 @@ export interface ComissaoItem {
 export interface ComissaoPorMecanico {
     usuarioId: string;
     nome: string;
+    /** Nível ATUAL da pessoa (NIVEIS §3.1); `null` sem módulo ou sem nível. */
+    nivelNome: string | null;
+    /**
+     * Pontos percentuais que o nível ATUAL soma à comissão (NIVEIS §3.3). A linha de comissão guarda
+     * o percentual do dia da ENTREGA, que é o que vale para pagar; este número existe para a tela
+     * conseguir explicar um percentual maior que o do catálogo.
+     */
+    acrescimoDoNivelPercentual: number | null;
     itens: number;
     base: number;
     total: number;

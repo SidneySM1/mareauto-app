@@ -4,6 +4,7 @@
 import type { ReactNode } from "react";
 import { MessageChatCircle } from "@untitledui/icons";
 import { Badge } from "@/components/base/badges/badges";
+import { SelosDoCliente } from "@/components/features/niveis/selo-de-nivel";
 import { ContactActions } from "@/components/shared/contact-actions";
 import { CustomerAvatar } from "@/components/shared/customer-avatar";
 import type { ClienteLista } from "@/lib/api/clientes";
@@ -43,7 +44,11 @@ export function CustomerCard({ cliente, onOpen, hideActions, footer, compact, cl
             <CustomerAvatar nome={cliente.nome} tipo={cliente.tipo} className="mt-0.5 shrink-0" />
             <div className="flex min-w-0 flex-col gap-1">
                 <div className="flex min-w-0 flex-wrap items-center gap-2">
-                    <span className="truncate font-semibold text-primary">{cliente.nomeFantasia || cliente.nome}</span>
+                    <span className="min-w-0 truncate font-semibold text-primary">{cliente.nomeFantasia || cliente.nome}</span>
+                    {/* Selo de nível (API §25; NIVEIS §1.5). `size="sm"` e `flex-wrap` na linha: em
+                        390 px o selo desce para a linha de baixo em vez de empurrar o nome para fora.
+                        Sem degrau e sem marca o componente não renderiza nada. */}
+                    <SelosDoCliente selo={cliente.selo} nomeVip={cliente.selo?.vipNome} corVip={cliente.selo?.vipCor} size="sm" />
                     <Badge color="gray" size="sm" type="modern">
                         {CUSTOMER_TYPE_SHORT_LABELS[cliente.tipo]}
                     </Badge>

@@ -11,9 +11,9 @@
 //     desaparece — a pessoa precisa saber o que fazer (chamar o gerente);
 //   · versões anteriores entram num `Select` e abrem em LEITURA: histórico não se edita.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Clock, Plus, RefreshCw01, Send01, Tool02, Truck01 } from "@untitledui/icons";
+import { Link, useParams } from "react-router";
 import { Badge } from "@/components/base/badges/badges";
 import { Button } from "@/components/base/buttons/button";
 import { Input } from "@/components/base/input/input";
@@ -24,6 +24,7 @@ import { SendSheet } from "@/components/features/orcamento/send-sheet";
 import { BottomSheet } from "@/components/shared/bottom-sheet";
 import { CatalogSearch } from "@/components/shared/catalog-search";
 import { ErrorState } from "@/components/shared/error-state";
+import type { LineItemChange } from "@/components/shared/line-item";
 import { MoneyInput } from "@/components/shared/money-input";
 import { PercentInput } from "@/components/shared/percent-input";
 import { QuantityStepper } from "@/components/shared/quantity-stepper";
@@ -31,14 +32,15 @@ import { QuoteTable } from "@/components/shared/quote-table";
 import { SkeletonList } from "@/components/shared/skeleton-list";
 import { SupplierComboBox } from "@/components/shared/supplier-combo-box";
 import { TotalsBar } from "@/components/shared/totals-bar";
-import type { LineItemChange } from "@/components/shared/line-item";
 import { ApiError, errorMessage } from "@/lib/api";
 import type { CatalogoBuscaItem } from "@/lib/api/catalogo";
 import {
     type AprovacaoNoBalcaoInput,
+    type DescontoDoNivel,
     type EnviarInput,
     type NovoItemInput,
     type OrcamentoResposta,
+    type TotaisDoOrcamento,
     orcamentoApi,
     orcamentoKeys,
 } from "@/lib/api/orcamento";
@@ -62,9 +64,7 @@ export default function OrcamentoPage() {
                     Voltar para a OS
                 </Link>
                 <h1 className="text-display-xs font-semibold text-primary">Orçamento</h1>
-                <p className="text-md text-tertiary">
-                    Monte os itens, explique cada um em uma linha e mande para o cliente aprovar item por item.
-                </p>
+                <p className="text-md text-tertiary">Monte os itens, explique cada um em uma linha e mande para o cliente aprovar item por item.</p>
             </header>
 
             <EditorDeOrcamento osId={id} />
@@ -170,6 +170,23 @@ export function EditorDeOrcamento({ osId, compact }: EditorDeOrcamentoProps) {
         },
     });
 
+    // NIVEIS §1.4 — aplica o percentual que o nível do cliente sugere. O MAIOR VENCE no servidor:
+    // com desconto manual maior a resposta volta com `aviso` e nada muda, e isso não é erro.
+    const aplicarDescontoDoNivel = useMutation({
+        mutationFn: () => orcamentoApi.descontoDoNivel(osId),
+        onSuccess: (r) => {
+            setErroDesconto(null);
+            if (r.aviso) notify.warning("O desconto atual já é maior", r.aviso);
+            else notify.success("Desconto do nível aplicado");
+            invalidar();
+        },
+        onError: (e) => {
+            if (e instanceof ApiError && e.code === "desconto_requer_aprovacao") setErroDesconto(e.message);
+            else notify.error("Não deu para aplicar o desconto do nível", errorMessage(e));
+            invalidar();
+        },
+    });
+
     const enviar = useMutation({
         mutationFn: ({ modo, body }: { modo: "orcamento" | "round"; body: EnviarInput }) =>
             modo === "round" ? orcamentoApi.enviarRound(osId, body) : orcamentoApi.enviar(osId, body),
@@ -228,8 +245,7 @@ export function EditorDeOrcamento({ osId, compact }: EditorDeOrcamentoProps) {
         pendentes.current.clear();
         if (mudancas.length === 0) return;
         setSalvando(true);
-        Promise.all(mudancas.map(([itemId, change]) => atualizar.mutateAsync({ itemId, change }).catch(() => undefined)))
-            .finally(() => setSalvando(false));
+        Promise.all(mudancas.map(([itemId, change]) => atualizar.mutateAsync({ itemId, change }).catch(() => undefined))).finally(() => setSalvando(false));
     }, [atualizar]);
 
     const agendar = useCallback(
@@ -254,11 +270,7 @@ export function EditorDeOrcamento({ osId, compact }: EditorDeOrcamentoProps) {
     const inserirDoCatalogo = useCallback(
         async (item: CatalogoBuscaItem) => {
             const body: NovoItemInput =
-                item.tipo === "kit"
-                    ? { kitId: item.id }
-                    : item.tipo === "peca"
-                      ? { pecaId: item.id, tipo: "Part" }
-                      : { servicoId: item.id, tipo: "Labor" };
+                item.tipo === "kit" ? { kitId: item.id } : item.tipo === "peca" ? { pecaId: item.id, tipo: "Part" } : { servicoId: item.id, tipo: "Labor" };
             await adicionar.mutateAsync(body);
         },
         [adicionar],
@@ -310,30 +322,19 @@ export function EditorDeOrcamento({ osId, compact }: EditorDeOrcamentoProps) {
                         <Badge color={QUOTE_STATUS_COLORS[quote.status]}>{quote.statusRotulo}</Badge>
                         {quote.estimativa && <Badge color="blue">Estimativa</Badge>}
                         {quote.round > 1 && <Badge color="purple">Round {quote.round}</Badge>}
-                        {validadeLabel(quote.validoAte) && (
-                            <span className="text-sm text-tertiary">{validadeLabel(quote.validoAte)}</span>
-                        )}
+                        {validadeLabel(quote.validoAte) && <span className="text-sm text-tertiary">{validadeLabel(quote.validoAte)}</span>}
                         {esperando && quote.status === "Sent" && (
                             <span className="flex items-center gap-1 text-sm text-warning-primary">
                                 <Clock className="size-4" />
                                 Aguardando cliente há {esperando}
                             </span>
                         )}
-                        {quote.motivoRecusaRotulo && (
-                            <span className="text-sm text-error-primary">Recusado: {quote.motivoRecusaRotulo}</span>
-                        )}
+                        {quote.motivoRecusaRotulo && <span className="text-sm text-error-primary">Recusado: {quote.motivoRecusaRotulo}</span>}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
                         {opcoesDeVersao.length > 1 && (
-                            <Select
-                                size="sm"
-                                hideLabel
-                                label="Versão do orçamento"
-                                options={opcoesDeVersao}
-                                value={versaoVista}
-                                onChange={setVersaoVista}
-                            />
+                            <Select size="sm" hideLabel label="Versão do orçamento" options={opcoesDeVersao} value={versaoVista} onChange={setVersaoVista} />
                         )}
                         {quote.linkAprovacao && (
                             <Button size="sm" color="link-color" href={quote.linkAprovacao} target="_blank">
@@ -418,6 +419,10 @@ export function EditorDeOrcamento({ osId, compact }: EditorDeOrcamentoProps) {
                     erro={erroDesconto}
                     isSaving={aplicarDesconto.isPending}
                     onAplicar={(tipo, valor) => aplicarDesconto.mutate({ tipo, valor })}
+                    doNivel={dados.descontoDoNivel ?? null}
+                    aplicandoDoNivel={aplicarDescontoDoNivel.isPending}
+                    onAplicarDoNivel={() => aplicarDescontoDoNivel.mutate()}
+                    limite={dados.totais}
                 />
             )}
 
@@ -439,12 +444,7 @@ export function EditorDeOrcamento({ osId, compact }: EditorDeOrcamentoProps) {
                                 </Button>
                             )}
                             {dados.podeEnviar && (
-                                <Button
-                                    size="lg"
-                                    iconLeading={Send01}
-                                    isDisabled={itens.length === 0}
-                                    onClick={() => setSheetEnvio("orcamento")}
-                                >
+                                <Button size="lg" iconLeading={Send01} isDisabled={itens.length === 0} onClick={() => setSheetEnvio("orcamento")}>
                                     Enviar para aprovação
                                 </Button>
                             )}
@@ -504,14 +504,30 @@ function somaDoRound(itens: OrcamentoResposta["itens"], round: number) {
 
 // ─────────────────────────────── desconto ───────────────────────────────
 
-function DescontoDoOrcamento({
+/**
+ * O cartão de desconto (RN-13) e a explicação de ONDE o percentual veio (NIVEIS §1.4 e §3.3).
+ *
+ * Exportado para o teste de render: é aqui que o usuário lê "o nível do cliente concede 10 %" e
+ * "seu limite sem aprovação é 15 % pelo seu nível". Número de desconto sem procedência é lido como
+ * erro de conta, e aí alguém apaga o desconto que o nível concedeu.
+ */
+export function DescontoDoOrcamento({
     erro,
     isSaving,
     onAplicar,
+    doNivel,
+    aplicandoDoNivel,
+    onAplicarDoNivel,
+    limite,
 }: {
     erro: string | null;
     isSaving?: boolean;
     onAplicar: (tipo: "percentual" | "valor", valor: number) => void;
+    /** Sugestão do nível do cliente (NIVEIS §1.4); `null` com o módulo desligado. */
+    doNivel?: DescontoDoNivel | null;
+    aplicandoDoNivel?: boolean;
+    onAplicarDoNivel?: () => void;
+    limite?: TotaisDoOrcamento;
 }) {
     const [percentual, setPercentual] = useState<number | null>(null);
     const [valor, setValor] = useState<number | null>(null);
@@ -519,6 +535,33 @@ function DescontoDoOrcamento({
     return (
         <div className="flex flex-col gap-2 rounded-xl bg-secondary p-4">
             <span className="text-sm font-medium text-secondary">Desconto do orçamento</span>
+
+            {/* De onde vem o percentual. Sem esta linha, "8 %" aparecendo sozinho na conta é lido
+                como erro de cálculo — e aí alguém apaga o desconto que o nível concedeu. */}
+            {doNivel && doNivel.percentual > 0 && (
+                <div className="flex flex-col gap-2 rounded-lg border border-brand bg-brand-primary p-3 sm:flex-row sm:items-center sm:justify-between">
+                    <p className="text-sm text-brand-secondary">
+                        O {doNivel.fonteRotulo ?? "nível do cliente"} concede{" "}
+                        <strong className="font-semibold">{doNivel.percentual.toLocaleString("pt-BR", { maximumFractionDigits: 2 })} %</strong> de desconto.{" "}
+                        {doNivel.jaAtendido
+                            ? `O desconto já aplicado (${doNivel.percentualAtual.toLocaleString("pt-BR", { maximumFractionDigits: 2 })} %) é maior: o maior vence.`
+                            : "O desconto que você der na mão continua valendo, e o maior vence."}
+                    </p>
+                    {!doNivel.jaAtendido && onAplicarDoNivel && (
+                        <Button size="sm" color="secondary" isLoading={aplicandoDoNivel} onClick={onAplicarDoNivel}>
+                            Aplicar {doNivel.percentual.toLocaleString("pt-BR", { maximumFractionDigits: 2 })} %
+                        </Button>
+                    )}
+                </div>
+            )}
+
+            {/* O limite também pode vir do nível de QUEM ESTÁ APLICANDO (NIVEIS §3.3). */}
+            {limite?.limiteDescontoFonte === "nivel" && (
+                <p className="text-xs text-tertiary">
+                    Seu limite sem aprovação é {limite.limiteDescontoPercent.toLocaleString("pt-BR", { maximumFractionDigits: 2 })} % pelo seu nível (o da
+                    oficina é {limite.limiteDescontoDaOficina.toLocaleString("pt-BR", { maximumFractionDigits: 2 })} %).
+                </p>
+            )}
             <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
                 <PercentInput
                     label="Em %"
@@ -642,7 +685,7 @@ function ItemAvulsoSheet({
                         type="checkbox"
                         checked={salvarNoCatalogo}
                         onChange={(e) => setSalvarNoCatalogo(e.target.checked)}
-                        className="size-5 rounded border-secondary text-brand-solid focus:ring-brand"
+                        className="text-brand-solid size-5 rounded border-secondary focus:ring-brand"
                     />
                     <span className="text-sm text-secondary">Salvar no catálogo</span>
                 </label>
@@ -722,12 +765,7 @@ function TerceiroSheet({
                     <MoneyInput label="Cobrar do cliente" value={preco} onChange={setPreco} />
                     <MoneyInput label="Custo do terceiro" isRequired value={custo} onChange={setCusto} hint="Não aparece ao cliente." />
                 </div>
-                <Input
-                    label="Previsão de retorno"
-                    type="date"
-                    value={previsao}
-                    onChange={setPrevisao}
-                />
+                <Input label="Previsão de retorno" type="date" value={previsao} onChange={setPrevisao} />
             </div>
         </BottomSheet>
     );

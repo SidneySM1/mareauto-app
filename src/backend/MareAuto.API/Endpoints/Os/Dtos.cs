@@ -1,12 +1,20 @@
+using MareAuto.API.Common;
 using MareAuto.Domain.Enums;
 
 namespace MareAuto.API.Endpoints.Os;
 
 // ─────────────────────────────── objetos resumidos (API §0) ───────────────────────────────
 
-/// <summary>Cliente resumido de API §0 — telefone completo só para quem tem a permissão.</summary>
+/// <summary>
+/// Cliente resumido de API §0 — telefone completo só para quem tem a permissão.
+///
+/// <c>Selo</c> é o nível do cliente EMBUTIDO (API §25): como este objeto é o mesmo na lista, no
+/// Kanban, no detalhe da OS e nos três grupos da busca global, o selo entra uma vez e aparece nas
+/// quatro telas. <c>null</c> com o módulo desligado, sem degrau e sem marca — a tela não precisa
+/// saber da flag. Nenhuma rota de <c>/api/public/</c> devolve este objeto (NIVEIS §1.5).
+/// </summary>
 public sealed record ClienteResumo(Guid Id, string Nome, string? Telefone, string TelefoneMascarado,
-    bool TemWhatsApp, CustomerType Tipo);
+    bool TemWhatsApp, CustomerType Tipo, SeloDoClienteResponse? Selo = null);
 
 /// <summary>Veículo resumido de API §0 (<c>imagemUrl</c>/<c>logoUrl</c> são rotas do próprio backend).</summary>
 public sealed record VeiculoResumo(Guid Id, string? Placa, string PlacaFormatada, PlateFormat FormatoPlaca,

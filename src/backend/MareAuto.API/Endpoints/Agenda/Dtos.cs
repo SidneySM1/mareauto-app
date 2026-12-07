@@ -92,7 +92,11 @@ public sealed record AgendamentoResponse(
     bool PedidoPublico = false,
     // O veículo nas palavras de quem agendou ("Carro · Honda Civic 2008 · ABC-1D23"), quando não há
     // veículo cadastrado. Sem isto o card do pedido do link diria só "Sem veículo cadastrado".
-    string? VeiculoInformado = null);
+    string? VeiculoInformado = null,
+    // NIVEIS §1.4 — peso do nível do cliente que colocou este card na frente dos outros da MESMA
+    // faixa de horário. 0 = não disputou faixa com ninguém, ou o nível não concede prioridade. A tela
+    // mostra o selo só acima de 0: card reordenado sem explicação parece agenda bagunçada.
+    int PrioridadeNivel = 0);
 
 /// <summary>Horário de funcionamento de um dia (<c>dias[].horario</c>).</summary>
 public sealed record HorarioDoDiaResponse(int DiaSemana, string DiaSemanaRotulo, string? Abre, string? Fecha, string? AlmocoInicio, string? AlmocoFim, bool Fechado);

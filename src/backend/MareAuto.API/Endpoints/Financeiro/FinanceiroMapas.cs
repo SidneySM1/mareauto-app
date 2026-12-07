@@ -130,7 +130,8 @@ internal static class FinanceiroMapas
             linha.Comissao.PaidAt);
 
     internal static ComissaoPorMecanicoDto PorMecanico(ComissaoPorMecanico m) =>
-        new(m.UsuarioId, m.Nome, m.Itens, m.Base, m.Total, m.Pendente, m.Aprovado, m.Pago);
+        new(m.UsuarioId, m.Nome, m.Itens, m.Base, m.Total, m.Pendente, m.Aprovado, m.Pago,
+            m.NivelNome, m.AcrescimoDoNivelPercentual);
 
     internal static ResumoResposta Resumo(ResumoDoDia r) =>
         new(r.Dia,

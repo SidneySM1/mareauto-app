@@ -188,6 +188,6 @@ public class RadarFactsBuilderTests
         var servico = new RadarServicoSugerido(Guid.CreateVersion7(), "Troca de óleo e filtro", 189.9m, tipoId);
 
         return new RadarCandidato(ctx, [sinal],
-            new RadarPontuacao(350, RadarPriority.High, 300, 0, 30, 10, 0, 10, null, []), [servico]);
+            new RadarPontuacao(350, RadarPriority.High, 300, 0, 30, 10, 0, 10, 0, null, []), [servico]);
     }
 }

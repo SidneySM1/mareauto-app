@@ -142,7 +142,9 @@ public static class ExecucaoMapas
         p.ChecklistPendente,
         p.CronometrosAbertos,
         p.ExigeFotoDepois,
-        p.TemFotoDepois);
+        p.TemFotoDepois,
+        p.AutonomiaDoNivel,
+        p.NivelNome);
 
     public static FotoDaEtapaDto Foto(Attachment a, string? url) => new(
         a.Id, a.Stage, a.Slot, url, a.Caption, a.VisibleToCustomer, a.TakenAt ?? a.CreatedAt);

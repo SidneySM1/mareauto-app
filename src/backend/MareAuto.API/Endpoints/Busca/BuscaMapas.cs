@@ -31,22 +31,45 @@ public static class BuscaMapas
         return Permissoes.ModoEfetivo(papel.Value, Permissoes.Clientes.TelefoneCompleto, settings) == Permissoes.Modo.Total;
     }
 
-    public static BuscaResposta Resposta(BuscaGlobalResultado resultado, bool telefoneCompleto) => new(
+    /// <summary>
+    /// <paramref name="selos"/> é o dicionário de níveis da resposta INTEIRA, montado por
+    /// <c>SelosDeNivel.LoteAsync</c> numa consulta só (API §25): o selo vai no resultado de cliente,
+    /// e também no dono do veículo e no cliente da OS, porque são o mesmo <see cref="ClienteResumo"/>
+    /// e o mesmo cliente não pode aparecer com selo num grupo da paleta e sem selo no de baixo.
+    /// Omitido (ou vazio), a resposta sai sem selo — é o que o módulo desligado produz.
+    /// </summary>
+    public static BuscaResposta Resposta(BuscaGlobalResultado resultado, bool telefoneCompleto,
+        IReadOnlyDictionary<Guid, SeloDoClienteResponse>? selos = null) => new(
         resultado.Termo.Original,
         TermoDeBusca.Chave(resultado.Termo.Tipo),
         Acoes(resultado),
         resultado.Ordens
-            .Select(o => OsMapas.Resumo(o.Os, o.Cliente, o.Veiculo, o.Mecanico, telefoneCompleto))
+            .Select(o => OsMapas.Resumo(o.Os, o.Cliente, o.Veiculo, o.Mecanico, telefoneCompleto,
+                selo: Selo(selos, o.Cliente?.Id)))
             .ToList(),
         resultado.Veiculos
             .Select(v => new VeiculoDaBusca(
                 OsMapas.Veiculo(v.Veiculo)!,
-                OsMapas.Cliente(v.Cliente, telefoneCompleto),
+                OsMapas.Cliente(v.Cliente, telefoneCompleto, Selo(selos, v.Cliente?.Id)),
                 v.UltimaVisita))
             .ToList(),
         resultado.Clientes
-            .Select(c => new ClienteDaBusca(OsMapas.Cliente(c.Cliente, telefoneCompleto)!, c.Veiculos))
+            .Select(c => new ClienteDaBusca(
+                OsMapas.Cliente(c.Cliente, telefoneCompleto, Selo(selos, c.Cliente.Id))!, c.Veiculos))
             .ToList());
+
+    /// <summary>Todos os clientes citados na resposta, sem repetir — é o que vai para o lote de selos.</summary>
+    public static List<Guid> ClienteIds(BuscaGlobalResultado resultado) =>
+        resultado.Ordens.Select(o => o.Cliente?.Id)
+            .Concat(resultado.Veiculos.Select(v => v.Cliente?.Id))
+            .Concat(resultado.Clientes.Select(c => (Guid?)c.Cliente.Id))
+            .Where(id => id is not null)
+            .Select(id => id!.Value)
+            .Distinct()
+            .ToList();
+
+    private static SeloDoClienteResponse? Selo(IReadOnlyDictionary<Guid, SeloDoClienteResponse>? selos, Guid? clienteId) =>
+        selos is null || clienteId is null ? null : selos.GetValueOrDefault(clienteId.Value);
 
     /// <summary>
     /// Hoje só a "Nova entrada com a placa X": placa válida, inexistente no sistema e com

@@ -4,6 +4,8 @@ using MareAuto.Domain.Enums;
 using MareAuto.Domain.Events;
 using MareAuto.Infrastructure.Data;
 using MareAuto.Infrastructure.Services.Catalog;
+using MareAuto.Infrastructure.Services.Niveis;
+using MareAuto.Infrastructure.Services.NiveisEquipe;
 using MareAuto.Infrastructure.Services.ServiceOrders;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -43,9 +45,12 @@ public sealed class QuoteService
     private readonly OsLinks _links;
     private readonly ICatalogSearchService? _catalogo;
     private readonly ILogger<QuoteService> _logger;
+    private readonly ITierReader _niveisDoCliente;
+    private readonly ITeamLevelReader _niveisDaEquipe;
 
     public QuoteService(AppDbContext db, IUnitOfWork uow, IActivityLogger log, IServiceOrderService os,
-        OsLinks links, ILogger<QuoteService> logger, ICatalogSearchService? catalogo = null)
+        OsLinks links, ILogger<QuoteService> logger, ICatalogSearchService? catalogo = null,
+        ITierReader? niveisDoCliente = null, ITeamLevelReader? niveisDaEquipe = null)
     {
         _db = db;
         _uow = uow;
@@ -54,6 +59,14 @@ public sealed class QuoteService
         _links = links;
         _logger = logger;
         _catalogo = catalogo;
+        // As duas portas são de leitura e NUNCA lançam: módulo desligado, flag por oficina desligada
+        // ou pessoa sem nível devolvem "nada concedido". Por isso o padrão é a implementação NEUTRA e
+        // não um `if (_niveis is null)` espalhado pelos métodos — e por isso o `AddOrcamento()` passa
+        // `sp.GetService<...>()` em vez de chamar `AddNiveisClienteNeutro()`: aquele `TryAdd` entraria
+        // antes do `TryAdd` da porta REAL (que roda depois, no Program.cs) e venceria, desligando o
+        // módulo de níveis inteiro sem erro nenhum.
+        _niveisDoCliente = niveisDoCliente ?? new TierReaderNeutro();
+        _niveisDaEquipe = niveisDaEquipe ?? new TeamLevelReaderNeutro();
     }
 
     // ═════════════════════════════ leitura ═════════════════════════════
@@ -612,8 +625,8 @@ public sealed class QuoteService
 
         var totais = QuoteTotals.Recalcular(quote, itens);
 
-        var limite = await LimiteDeDescontoAsync(tenantId, ct);
-        if (QuoteTotals.DescontoAcimaDoLimite(totais, limite) && !podeDescontoAcimaDoLimite)
+        var limite = await LimiteDeDescontoAsync(tenantId, atorId, ct);
+        if (QuoteTotals.DescontoAcimaDoLimite(totais, limite.Efetivo) && !podeDescontoAcimaDoLimite)
             return (null, quote, totais, DescontoAcimaDoLimite(totais, limite));
 
         QuoteTotals.AplicarNaOs(os, itens);
@@ -667,12 +680,19 @@ public sealed class QuoteService
 
     /// <summary>
     /// RN-13 — desconto do orçamento como linha própria ("Desconto"). Percentual é calculado sobre o
-    /// bruto; valor entra direto. Acima de <c>MaxDiscountPercentWithoutApproval</c> sem a permissão
-    /// <c>orcamento.desconto_acima_limite</c> (G/O) → 400 <c>desconto_requer_aprovacao</c>.
+    /// bruto; valor entra direto. Acima do limite efetivo (o maior entre
+    /// <c>MaxDiscountPercentWithoutApproval</c> e o limite do nível de quem aplica, NIVEIS §3.3) sem a
+    /// permissão <c>orcamento.desconto_acima_limite</c> (G/O) → 400 <c>desconto_requer_aprovacao</c>.
+    ///
+    /// <para>
+    /// <paramref name="origemDoNivel"/> ("degrau" ou "vip") só é informado quando a aplicação vem do
+    /// nível do cliente: a linha de desconto passa a DIZER de onde o percentual saiu, e o
+    /// <c>ActivityLog</c> guarda a fonte. Nulo = desconto na mão, o comportamento de sempre.
+    /// </para>
     /// </summary>
     public async Task<(Quote? Quote, QuoteItem? Item, QuoteTotals.Resultado Totais, OsErro? Erro)> AplicarDescontoAsync(
         Guid tenantId, Guid osId, bool percentual, decimal valor, bool podeDescontoAcimaDoLimite,
-        Guid? atorId, string? atorNome, uint? rowVersion, CancellationToken ct)
+        Guid? atorId, string? atorNome, uint? rowVersion, CancellationToken ct, string? origemDoNivel = null)
     {
         var os = await OsAsync(tenantId, osId, ct);
         if (os is null) return (null, null, QuoteTotals.Resultado.Vazio, new OsErro(CodigosDeOrcamento.NaoEncontrado, "OS não encontrada."));
@@ -703,9 +723,16 @@ public sealed class QuoteService
         else
         {
             linha ??= NovaLinhaDeDesconto(quote, itens);
-            linha.Description = percentual
-                ? $"Desconto de {Math.Clamp(valor, 0m, 100m):0.##} %"
-                : "Desconto";
+            linha.Description = (percentual, origemDoNivel) switch
+            {
+                // O nome da linha é o que a aba Orçamento, o link do cliente e o PDF mostram: sem a
+                // origem, o cliente de nível Ouro veria "Desconto de 8 %" e ninguém no balcão saberia
+                // explicar o número.
+                (true, not null) => $"Desconto de {Math.Clamp(valor, 0m, 100m):0.##} % ({RotuloDaFonte(origemDoNivel)})",
+                (true, null) => $"Desconto de {Math.Clamp(valor, 0m, 100m):0.##} %",
+                (false, not null) => $"Desconto ({RotuloDaFonte(origemDoNivel)})",
+                _ => "Desconto",
+            };
             linha.Quantity = 1m;
             linha.UnitPrice = emReais;
             linha.Discount = 0m;
@@ -719,16 +746,26 @@ public sealed class QuoteService
         }
 
         var totais = QuoteTotals.Recalcular(quote, itens);
-        var limite = await LimiteDeDescontoAsync(tenantId, ct);
-        if (QuoteTotals.DescontoAcimaDoLimite(totais, limite) && !podeDescontoAcimaDoLimite)
+        var limite = await LimiteDeDescontoAsync(tenantId, atorId, ct);
+        if (QuoteTotals.DescontoAcimaDoLimite(totais, limite.Efetivo) && !podeDescontoAcimaDoLimite)
             return (quote, linha, totais, DescontoAcimaDoLimite(totais, limite));
 
         QuoteTotals.AplicarNaOs(os, itens);
 
         _log.Log(tenantId, atorId, atorNome ?? "Usuário", QuoteEventKeys.EntidadeQuote, quote.Id,
             "orcamento.desconto_aplicado",
-            new { osId = os.Id, tipo = percentual ? "percentual" : "valor", valor, emReais, percentualEfetivo = totais.PercentualDeDesconto },
-            highlight: QuoteTotals.DescontoAcimaDoLimite(totais, limite));
+            new
+            {
+                osId = os.Id,
+                tipo = percentual ? "percentual" : "valor",
+                valor,
+                emReais,
+                percentualEfetivo = totais.PercentualDeDesconto,
+                origem = origemDoNivel ?? "manual",
+                limiteEfetivo = limite.Efetivo,
+                limiteFonte = limite.Fonte,
+            },
+            highlight: QuoteTotals.DescontoAcimaDoLimite(totais, limite.Efetivo));
 
         await _uow.CommitAsync(ct);
         return (quote, linha, totais, null);
@@ -750,9 +787,14 @@ public sealed class QuoteService
         SortOrder = (itens.Count == 0 ? 0 : itens.Max(i => i.SortOrder)) + 100,
     };
 
-    private static OsErro DescontoAcimaDoLimite(QuoteTotals.Resultado totais, decimal limite) =>
+    /// <summary>Como a tela chama a marca de onde o benefício veio (NIVEIS §2.4).</summary>
+    private static string RotuloDaFonte(string fonte) =>
+        fonte == FonteDeBeneficio.Vip ? "Cliente+" : "nível do cliente";
+
+    private static OsErro DescontoAcimaDoLimite(QuoteTotals.Resultado totais, LimiteDeDesconto limite) =>
         new(CodigosDeOrcamento.DescontoRequerAprovacao,
-            $"O desconto chegou a {totais.PercentualDeDesconto:0.##} % e o limite sem aprovação é {limite:0.##} %. " +
+            $"O desconto chegou a {totais.PercentualDeDesconto:0.##} % e o limite sem aprovação é {limite.Efetivo:0.##} %" +
+            (limite.Fonte == "nivel" ? " (do seu nível). " : ". ") +
             "Peça ao gerente ou ao dono para aplicar.");
 
     // ═════════════════════════════ enviar ═════════════════════════════
@@ -1074,8 +1116,152 @@ public sealed class QuoteService
         await _db.TenantSettings.IgnoreQueryFilters().AsNoTracking()
             .FirstOrDefaultAsync(s => s.TenantId == tenantId, ct) ?? new TenantSettings { TenantId = tenantId };
 
-    private async Task<decimal> LimiteDeDescontoAsync(Guid tenantId, CancellationToken ct) =>
-        (await SettingsAsync(tenantId, ct)).MaxDiscountPercentWithoutApproval;
+    /// <summary>
+    /// RN-13 + NIVEIS §3.3 — o limite de desconto sem aprovação que vale para ESTA pessoa.
+    ///
+    /// <para>
+    /// Duas fontes e a regra é o MAIOR: o limite geral da oficina
+    /// (<c>TenantSettings.MaxDiscountPercentWithoutApproval</c>) e o limite do nível da pessoa
+    /// (<c>EfeitosDoNivel.LimiteDeDesconto</c>). O nível é AUTONOMIA: ele amplia o que a pessoa pode
+    /// fazer sozinha e nunca reduz — o degrau base padrão concede <c>0</c>, e com o maior-vence isso
+    /// deixa o limite da oficina exatamente como está hoje.
+    /// </para>
+    ///
+    /// <para>
+    /// Nenhuma flag é conferida aqui: a porta já devolve <see cref="EfeitosDoNivel.Neutro"/> com o
+    /// módulo (ou a flag da oficina) desligado.
+    /// </para>
+    /// </summary>
+    /// <param name="Efetivo">O limite que vale: o maior dos dois.</param>
+    /// <param name="DaOficina">O limite geral configurado em Configurações.</param>
+    /// <param name="DoNivel">O limite do nível da pessoa; <c>null</c> = o nível não concede nada.</param>
+    public sealed record LimiteDeDesconto(decimal Efetivo, decimal DaOficina, decimal? DoNivel)
+    {
+        /// <summary>"nivel" quando o do nível venceu; "oficina" no resto (inclusive no empate).</summary>
+        public string Fonte => DoNivel is { } n && n > DaOficina ? "nivel" : "oficina";
+    }
+
+    /// <summary>
+    /// Limite efetivo de desconto para <paramref name="usuarioId"/>. Sem usuário (job, worker, link
+    /// público) vale só o da oficina — nível é de pessoa, e um job não tem nível.
+    ///
+    /// <para>
+    /// <paramref name="settings"/> é para quem JÁ leu as configurações na mesma requisição (a aba
+    /// Orçamento lê, por causa da validade e do sinal): sem isso a mesma linha de
+    /// <c>tenant_settings</c> seria lida duas vezes por resposta.
+    /// </para>
+    /// </summary>
+    public async Task<LimiteDeDesconto> LimiteDeDescontoAsync(Guid tenantId, Guid? usuarioId, CancellationToken ct,
+        TenantSettings? settings = null)
+    {
+        var daOficina = (settings ?? await SettingsAsync(tenantId, ct)).MaxDiscountPercentWithoutApproval;
+        if (usuarioId is not { } id) return new LimiteDeDesconto(daOficina, daOficina, null);
+
+        var efeitos = await _niveisDaEquipe.EfeitosAsync(tenantId, id, ct);
+        var doNivel = efeitos.LimiteDeDesconto;
+        var efetivo = doNivel is { } n && n > daOficina ? n : daOficina;
+        return new LimiteDeDesconto(efetivo, daOficina, doNivel);
+    }
+
+    // ───────────────────────── desconto do nível do cliente (NIVEIS §1.4) ─────────────────────────
+
+    /// <summary>
+    /// O desconto que o NÍVEL DO CLIENTE sugere nesta OS, e o que está aplicado hoje.
+    ///
+    /// <para>
+    /// É SUGESTÃO, nunca aplicação automática (NIVEIS §1.4: "o orçamento sugere o percentual do
+    /// nível"). A tela mostra o número, de qual marca ele veio e o que acontece ao aplicar —
+    /// percentual que aparece sozinho na conta, sem dizer de onde saiu, é lido como erro de conta.
+    /// </para>
+    /// </summary>
+    /// <param name="Percentual">O percentual do nível (0 = o nível não concede desconto).</param>
+    /// <param name="Fonte">"degrau" ou "vip" (NIVEIS §2.4: a linha que VENCEU o melhor-dos-dois).</param>
+    /// <param name="PercentualAtual">Desconto efetivo já aplicado no orçamento (RN-13).</param>
+    /// <param name="PercentualEfetivo">O que valeria depois de aplicar: o MAIOR dos dois.</param>
+    /// <param name="JaAtendido">O desconto manual já é maior ou igual: aplicar não mudaria nada.</param>
+    public sealed record DescontoDoNivel(
+        decimal Percentual,
+        string? Fonte,
+        decimal PercentualAtual,
+        decimal PercentualEfetivo,
+        bool JaAtendido)
+    {
+        public static readonly DescontoDoNivel Nenhum = new(0m, null, 0m, 0m, true);
+
+        /// <summary>Há percentual de nível para a tela oferecer.</summary>
+        public bool Existe => Percentual > 0m;
+    }
+
+    /// <summary>
+    /// Lê o desconto sugerido pelo nível do cliente da OS. Nunca lança e nunca é nulo: sem módulo,
+    /// sem nível ou sem cliente, devolve <see cref="DescontoDoNivel.Nenhum"/>.
+    ///
+    /// <para>
+    /// <paramref name="percentualAtual"/> é para quem já somou os totais na mesma requisição (a aba
+    /// Orçamento soma): sem isso, a quote e os itens seriam relidos só para recalcular um percentual
+    /// que a resposta já tem em mão.
+    /// </para>
+    /// </summary>
+    public async Task<DescontoDoNivel> DescontoDoNivelAsync(Guid tenantId, Guid osId, CancellationToken ct,
+        decimal? percentualAtual = null)
+    {
+        var os = await _db.ServiceOrders.AsNoTracking()
+            .Where(o => o.Id == osId && o.TenantId == tenantId)
+            .Select(o => new { o.CustomerId })
+            .FirstOrDefaultAsync(ct);
+        if (os is null) return DescontoDoNivel.Nenhum;
+
+        var beneficios = await _niveisDoCliente.BeneficiosAsync(tenantId, os.CustomerId, ct);
+        var atual = percentualAtual ?? await PercentualDeDescontoAtualAsync(tenantId, osId, ct);
+
+        if (beneficios.DescontoPercentual <= 0m)
+            return new DescontoDoNivel(0m, null, atual, atual, true);
+
+        var fonte = beneficios.Linhas
+            .FirstOrDefault(l => l.Chave == "descontoPercentual")?.Fonte ?? FonteDeBeneficio.Degrau;
+
+        var efetivo = Math.Max(beneficios.DescontoPercentual, atual);
+        return new DescontoDoNivel(beneficios.DescontoPercentual, fonte, atual, efetivo, atual >= beneficios.DescontoPercentual);
+    }
+
+    /// <summary>
+    /// Aplica o desconto do nível do cliente — e o MAIOR VENCE (NIVEIS §1.4, que é contrato): se o
+    /// desconto manual da OS já é maior, nada é alterado e a resposta diz isso. O do nível nunca
+    /// reduz um desconto que alguém deu na mão.
+    /// </summary>
+    public async Task<(Quote? Quote, QuoteItem? Item, QuoteTotals.Resultado Totais, DescontoDoNivel Nivel, OsErro? Erro)>
+        AplicarDescontoDoNivelAsync(Guid tenantId, Guid osId, bool podeDescontoAcimaDoLimite,
+            Guid? atorId, string? atorNome, uint? rowVersion, CancellationToken ct)
+    {
+        var nivel = await DescontoDoNivelAsync(tenantId, osId, ct);
+
+        if (!nivel.Existe)
+            return (null, null, QuoteTotals.Resultado.Vazio, nivel, new OsErro(CodigosDeOrcamento.OperacaoInvalida,
+                "O nível deste cliente não concede desconto automático."));
+
+        // Maior vence: o manual já cobre o do nível, então aplicar seria REDUZIR. Não é erro — é a
+        // regra — e a tela precisa poder dizer "já está melhor que o do nível".
+        if (nivel.JaAtendido)
+        {
+            var quoteAtual = await VigenteAsync(tenantId, osId, ct, rastrear: false);
+            var itensAtuais = quoteAtual is null ? [] : await ItensAsync(tenantId, quoteAtual.Id, ct, rastrear: false);
+            return (quoteAtual, null, QuoteTotals.Somar(itensAtuais), nivel, null);
+        }
+
+        var (quote, linha, totais, erro) = await AplicarDescontoAsync(tenantId, osId, percentual: true,
+            nivel.Percentual, podeDescontoAcimaDoLimite, atorId, atorNome, rowVersion, ct, nivel.Fonte);
+
+        return (quote, linha, totais, nivel, erro);
+    }
+
+    /// <summary>Percentual de desconto efetivo do orçamento vigente (0 sem orçamento).</summary>
+    private async Task<decimal> PercentualDeDescontoAtualAsync(Guid tenantId, Guid osId, CancellationToken ct)
+    {
+        var quote = await VigenteAsync(tenantId, osId, ct, rastrear: false);
+        if (quote is null) return 0m;
+        var itens = await ItensAsync(tenantId, quote.Id, ct, rastrear: false);
+        return QuoteTotals.Somar(itens).PercentualDeDesconto;
+    }
 
     /// <summary>RN-14 — <c>HasPendingQuote</c> só fica ligado enquanto houver item esperando o cliente.</summary>
     internal static void AtualizarPendencia(ServiceOrder os, IReadOnlyCollection<QuoteItem> itens) =>

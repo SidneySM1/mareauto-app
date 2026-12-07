@@ -3,15 +3,16 @@ using MareAuto.Domain.Abstractions;
 using MareAuto.Domain.Entities;
 using MareAuto.Domain.Enums;
 using MareAuto.Domain.Events;
+using MareAuto.Domain.ServiceOrders;
 using MareAuto.Infrastructure.Data;
 using MareAuto.Infrastructure.Services.Common;
 using MareAuto.Infrastructure.Services.Customers;
 using MareAuto.Infrastructure.Services.Maintenance;
 using MareAuto.Infrastructure.Services.Messaging;
+using MareAuto.Infrastructure.Services.Niveis;
 using MareAuto.Infrastructure.Services.Radar;
 using MareAuto.Infrastructure.Services.Security;
 using MareAuto.Infrastructure.Services.ServiceOrders;
-using MareAuto.Domain.ServiceOrders;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -258,16 +259,21 @@ public sealed class RadarBanco : IDisposable
         var textos = new RadarTextService(clienteIa, new RadarFactsBuilder(), new IntegracoesFake(),
             NullLogger<RadarTextService>.Instance);
 
+        // Porta REAL do lado cliente: peso no Radar e modelo de mensagem saem do banco, como em
+        // produção. O `RadarMatchService` resolve a porta pelo IServiceProvider, então ela entra aqui.
+        var niveis = new TierReader(db);
+
         var provedor = new ProvedorFake(new Dictionary<Type, object?>
         {
             [typeof(IMaintenanceRecordService)] = registros,
             [typeof(IMaintenancePlanCalculator)] = plano,
             [typeof(IConsentService)] = consentimento,
+            [typeof(ITierReader)] = niveis,
         });
 
         var fila = new RadarQueueService(db, uow, log, provedor, NullLogger<RadarQueueService>.Instance, relogio);
         var gerador = new RadarGenerator(db, dados, new RadarSignalEvaluator(), new RadarScorer(), new RadarSelector(),
-            textos, plano, uow, log, NullLogger<RadarGenerator>.Instance, relogio);
+            textos, plano, uow, log, NullLogger<RadarGenerator>.Instance, relogio, niveis);
 
         var os = new OsFake(db, () => relogio.Agora);
         var match = new RadarMatchService(db, os, fila, dados, textos, uow, log,

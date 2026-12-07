@@ -161,6 +161,26 @@ export type ReceivableStatus = "Pending" | "Paid" | "Overdue" | "Cancelled";
 export type CommissionStatus = "Pending" | "Approved" | "Paid";
 
 // ── Objetos resumidos (API §0) ─────────────────────────────────────────────
+/**
+ * O selo de nível do cliente como CADA MÓDULO o entrega embutido no próprio DTO (API §25): card do
+ * cliente, lista e cabeçalho da OS, cartão do Radar e resultado da busca global. Nenhuma lista busca
+ * nível por linha — seria N+1 no celular da recepção.
+ *
+ * Degrau e Cliente+ são coisas DIFERENTES e convivem no mesmo cliente (NIVEIS §2.5), por isso são
+ * dois campos. Quem renderiza é `SelosDoCliente` (`components/features/niveis/selo-de-nivel.tsx`),
+ * que devolve nada sozinho quando não há degrau nem marca — a tela não precisa de `{selo && …}`.
+ *
+ * Opcional porque com o módulo de níveis DESLIGADO o campo vem `null` e nenhuma tela muda. Mesma
+ * forma de `SeloDoCliente` em `lib/api/niveis.ts` (lá a resposta é do próprio módulo).
+ */
+export interface SeloDeNivel {
+    degrau: { nome: string; cor: string | null; ordem: number } | null;
+    vip: boolean;
+    /** Nome que a oficina deu à marca ("Cliente+", "Parceiro"); null sem marca. */
+    vipNome?: string | null;
+    vipCor?: string | null;
+}
+
 export interface ClienteResumo {
     id: string;
     nome: string;
@@ -169,6 +189,8 @@ export interface ClienteResumo {
     telefoneMascarado: string | null;
     temWhatsApp: boolean;
     tipo: CustomerType;
+    /** Nível do cliente, embutido (API §25). Ausente/`null` = sem selo ou módulo desligado. */
+    selo?: SeloDeNivel | null;
 }
 
 export interface VeiculoResumo {

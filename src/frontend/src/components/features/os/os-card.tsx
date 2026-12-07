@@ -4,6 +4,7 @@
 import type { FC, ReactNode } from "react";
 import { AlertTriangle, Clock, CurrencyDollarCircle, User01 } from "@untitledui/icons";
 import { Avatar } from "@/components/base/avatar/avatar";
+import { SelosDoCliente } from "@/components/features/niveis/selo-de-nivel";
 import { PlateBadge } from "@/components/shared/plate-badge";
 import { StatusBadge } from "@/components/shared/status-badge";
 import type { OsResumo } from "@/lib/api/types";
@@ -31,7 +32,13 @@ export function OsCard({ os, hideStatus, showTotal, className }: OsCardProps) {
                 <span className="shrink-0 text-xs text-quaternary tabular-nums">#{os.numero}</span>
             </div>
 
-            <p className="truncate text-sm text-tertiary">{os.cliente.nome}</p>
+            {/* Cliente + selo de nível (API §25). `min-w-0` com `truncate` no nome e o selo
+                `shrink-0`: em 390 px quem encurta é o nome, nunca a placa nem o selo — e com o
+                módulo desligado `SelosDoCliente` não renderiza nada, então a linha não muda. */}
+            <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm text-tertiary">
+                <span className="min-w-0 truncate">{os.cliente.nome}</span>
+                <SelosDoCliente selo={os.cliente.selo} nomeVip={os.cliente.selo?.vipNome} corVip={os.cliente.selo?.vipCor} size="sm" />
+            </p>
 
             <div className="flex flex-wrap items-center gap-1.5">
                 {!hideStatus && <StatusBadge status={os.status} size="sm" />}
@@ -65,9 +72,7 @@ export function OsCard({ os, hideStatus, showTotal, className }: OsCardProps) {
                 </span>
                 <div className="flex items-center gap-2">
                     {showTotal && os.total > 0 && <span className="text-xs font-medium text-secondary tabular-nums">{moneyLabel(os.total)}</span>}
-                    {os.mecanico && (
-                        <Avatar size="xs" src={os.mecanico.avatarUrl ?? undefined} alt={os.mecanico.nome} initials={iniciais(os.mecanico.nome)} />
-                    )}
+                    {os.mecanico && <Avatar size="xs" src={os.mecanico.avatarUrl ?? undefined} alt={os.mecanico.nome} initials={iniciais(os.mecanico.nome)} />}
                 </div>
             </div>
         </div>

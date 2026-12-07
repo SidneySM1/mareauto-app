@@ -57,7 +57,8 @@ public sealed class AgendaEndpoints : IEndpointModule
     /// as colunas. <c>recurso</c> não muda os dados, só documenta a intenção da tela.
     /// </summary>
     private static async Task<IResult> VerAgenda(
-        HttpContext ctx, AppDbContext db, IAvailabilityService disponibilidade, IAgendaServiceOrderPort os, CancellationToken ct)
+        HttpContext ctx, AppDbContext db, IAvailabilityService disponibilidade, IAgendaServiceOrderPort os,
+        PrioridadeDaAgenda prioridades, CancellationToken ct)
     {
         if (Permissoes.Exigir(ctx, Permissoes.Agenda.Ver) is { } erro) return erro;
         if (!Usuario.TryTenant(ctx, out var tenantId)) return Erros.Unauthorized();
@@ -82,6 +83,11 @@ public sealed class AgendaEndpoints : IEndpointModule
 
         var agendamentos = await query.OrderBy(a => a.Date).ThenBy(a => a.StartTime).ToListAsync(ct);
 
+        // NIVEIS §1.4 — prioridade do nível ANTES da ordem de chegada, dentro da mesma faixa de
+        // horário. Resolvida uma vez para o período inteiro (não por card) e só para quem disputa
+        // faixa com outro — ver PrioridadeDaAgenda.
+        var pesos = await prioridades.PorClienteAsync(tenantId, agendamentos, ct);
+
         var contexto = await CarregarContextoAsync(ctx, db, os, tenantId, agendamentos, ct);
         var horarios = await disponibilidade.HorariosAsync(tenantId, Usuario.BranchId(ctx), ct);
         var bloqueios = await disponibilidade.BloqueiosAsync(tenantId, de, ate, ct);
@@ -97,7 +103,9 @@ public sealed class AgendaEndpoints : IEndpointModule
                 diaSemana,
                 MapearHorario(diaSemana, horario),
                 bloqueios.Where(b => b.Data == data).Select(b => MapearBloqueio(b, contexto)).ToList(),
-                agendamentos.Where(a => a.Date == data).Select(a => Mapear(a, contexto, null)).ToList()));
+                PrioridadeDaAgenda.Ordenar(agendamentos.Where(a => a.Date == data), pesos)
+                    .Select(a => Mapear(a, contexto, null, PrioridadeDaAgenda.Prioridade(a, pesos)))
+                    .ToList()));
         }
 
         return Results.Ok(new AgendaResponse(
@@ -579,7 +587,8 @@ public sealed class AgendaEndpoints : IEndpointModule
             Permissoes.Pode(ctx, Permissoes.Clientes.TelefoneCompleto));
     }
 
-    private static AgendamentoResponse Mapear(Appointment a, ContextoDaAgenda ctx, uint? rowVersion)
+    private static AgendamentoResponse Mapear(Appointment a, ContextoDaAgenda ctx, uint? rowVersion,
+        int prioridadeNivel = 0)
     {
         Customer? cliente = a.CustomerId is { } cid && ctx.Clientes.TryGetValue(cid, out var c) ? c : null;
         Vehicle? veiculo = a.VehicleId is { } vid && ctx.Veiculos.TryGetValue(vid, out var v) ? v : null;
@@ -635,7 +644,8 @@ public sealed class AgendaEndpoints : IEndpointModule
             a.CancelReason,
             rowVersion,
             a.PedidoPublico,
-            VeiculoInformado(a));
+            VeiculoInformado(a),
+            prioridadeNivel);
     }
 
     /// <summary>

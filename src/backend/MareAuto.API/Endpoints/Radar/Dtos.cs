@@ -1,3 +1,4 @@
+using MareAuto.API.Common;
 using MareAuto.Domain.Enums;
 
 namespace MareAuto.API.Endpoints.Radar;
@@ -23,7 +24,13 @@ public sealed record VeiculoDoRadar(
     string? LogoUrl,
     VehicleCategory Categoria);
 
-/// <summary>Cliente do cartão: só o que o deck mostra (API §14). O telefone fica para a prévia.</summary>
+/// <summary>
+/// Cliente do cartão: só o que o deck mostra (API §14). O telefone fica para a prévia.
+///
+/// <c>Selo</c> é o nível EMBUTIDO (API §25). No Radar ele vale mais do que em qualquer outra lista,
+/// porque o cartão é exatamente a decisão de ligar ou não para este cliente — e a fila inteira sai de
+/// UMA consulta à porta <c>ITierReader</c>, nunca uma por cartão.
+/// </summary>
 public sealed record ClienteDoRadar(
     Guid Id,
     string PrimeiroNome,
@@ -31,7 +38,8 @@ public sealed record ClienteDoRadar(
     bool TemWhatsApp,
     bool ConsentimentoMarketing,
     DateOnly? UltimaVisitaEm,
-    int TotalOs);
+    int TotalOs,
+    SeloDoClienteResponse? Selo = null);
 
 /// <summary>Um sinal com a origem que o chip de evidência abre (DOMINIO §5.2).</summary>
 public sealed record SinalDoRadar(

@@ -243,6 +243,11 @@ public sealed record ComissaoDto(
     DateTime? EntregueEm,
     DateTime? PagoEm);
 
+/// <param name="NivelNome">Nível ATUAL da pessoa (NIVEIS §3.1); nulo sem módulo ou sem nível.</param>
+/// <param name="AcrescimoDoNivelPercentual">
+/// Pontos percentuais que o nível ATUAL soma à comissão (NIVEIS §3.3). A tela mostra como "+2 p.p. do
+/// nível Mecânico II" ao lado dos totais: é o que explica um percentual maior que o do catálogo.
+/// </param>
 public sealed record ComissaoPorMecanicoDto(
     Guid UsuarioId,
     string Nome,
@@ -251,7 +256,9 @@ public sealed record ComissaoPorMecanicoDto(
     decimal Total,
     decimal Pendente,
     decimal Aprovado,
-    decimal Pago);
+    decimal Pago,
+    string? NivelNome = null,
+    decimal? AcrescimoDoNivelPercentual = null);
 
 /// <summary>
 /// Resposta de <c>GET /api/financeiro/comissoes?periodo=&amp;usuarioId=</c>. <c>comissaoLigada</c> é a

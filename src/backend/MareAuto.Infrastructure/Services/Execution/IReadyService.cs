@@ -14,8 +14,25 @@ public interface IReadyService
     /// <summary>
     /// Pré-conferência: o que falta para marcar pronto, em português. A tela mostra ANTES de o
     /// mecânico tentar — "Marcar pronto" que falha é o pior momento para descobrir pendência.
+    ///
+    /// <para>
+    /// <paramref name="usuarioId"/> é quem está olhando, e serve para UMA coisa: ler a autonomia do
+    /// nível (NIVEIS §3.3) e devolvê-la em <see cref="PreConferenciaDePronto.AutonomiaDoNivel"/>.
+    /// Nulo = sem autonomia de nível, que é o comportamento de sempre.
+    /// </para>
     /// </summary>
-    Task<PreConferenciaDePronto> ConferirAsync(Guid tenantId, Guid osId, UserRole? papel, CancellationToken ct);
+    Task<PreConferenciaDePronto> ConferirAsync(Guid tenantId, Guid osId, UserRole? papel, CancellationToken ct,
+        Guid? usuarioId = null);
+
+    /// <summary>
+    /// O nível desta pessoa concede "marcar Pronto sem conferência de outra pessoa" (NIVEIS §3.3)?
+    ///
+    /// <para>
+    /// É o que o endpoint consulta ANTES de exigir que quem marca seja o mecânico RESPONSÁVEL pela
+    /// OS. Sempre <c>false</c> com o módulo desligado — e aí nada muda.
+    /// </para>
+    /// </summary>
+    Task<AutonomiaDePronto> AutonomiaAsync(Guid tenantId, Guid? usuarioId, CancellationToken ct);
 
     /// <summary>
     /// Aplica T23: conclui os itens aprovados em aberto quando
@@ -23,6 +40,14 @@ public interface IReadyService
     /// <c>service_order.ready</c> pela transição. Falha devolve 409 com os motivos.
     /// </summary>
     Task<ResultadoDePronto> MarcarProntoAsync(PedidoDePronto pedido, CancellationToken ct);
+}
+
+/// <summary>Autonomia que o nível concede no "Pronto" (NIVEIS §3.3).</summary>
+/// <param name="SemConferencia">Pode fechar a OS sem a conferência de outra pessoa.</param>
+/// <param name="NivelNome">Nível que concedeu; nulo quando não há nível.</param>
+public sealed record AutonomiaDePronto(bool SemConferencia, string? NivelNome)
+{
+    public static readonly AutonomiaDePronto Nenhuma = new(false, null);
 }
 
 /// <summary>Pré-conferência de "marcar pronto".</summary>
@@ -37,6 +62,12 @@ public interface IReadyService
 /// <param name="CronometrosAbertos">Cronômetros que serão fechados ao marcar pronto.</param>
 /// <param name="ExigeFotoDepois">A oficina exige foto do serviço concluído.</param>
 /// <param name="TemFotoDepois">Já existe foto da etapa de execução.</param>
+/// <param name="AutonomiaDoNivel">
+/// O NÍVEL da pessoa concede "marcar Pronto sem conferência de outra pessoa" (NIVEIS §3.3). Com o
+/// módulo desligado é sempre <c>false</c> e nada muda. Vai na resposta para a tela poder EXPLICAR por
+/// que o botão está habilitado numa OS que não é dela.
+/// </param>
+/// <param name="NivelNome">Nome do nível que concedeu a autonomia; nulo quando não há.</param>
 public sealed record PreConferenciaDePronto(
     bool Encontrada,
     ServiceOrderStatus? Status,
@@ -48,7 +79,9 @@ public sealed record PreConferenciaDePronto(
     IReadOnlyList<string> ChecklistPendente,
     int CronometrosAbertos,
     bool ExigeFotoDepois,
-    bool TemFotoDepois)
+    bool TemFotoDepois,
+    bool AutonomiaDoNivel = false,
+    string? NivelNome = null)
 {
     public static readonly PreConferenciaDePronto NaoEncontrada =
         new(false, null, false, ["OS não encontrada."], 0, [], 0, [], 0, false, false);

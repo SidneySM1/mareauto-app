@@ -44,6 +44,9 @@ public sealed class OrcamentoEndpoints : IEndpointModule
         g.MapPost("/itens/{itemId:guid}/terceiro/retornou", TerceiroRetornou);
 
         g.MapPut("/desconto", AplicarDesconto);
+        // NIVEIS §1.4 — aplica o desconto que o NÍVEL DO CLIENTE sugere, com o maior-vence: se o
+        // desconto manual já é maior, a rota não reduz nada e devolve o aviso.
+        g.MapPut("/desconto/do-nivel", AplicarDescontoDoNivel);
 
         g.MapPost("/enviar", Enviar);
         g.MapPost("/round/enviar", EnviarRound);
@@ -71,6 +74,7 @@ public sealed class OrcamentoEndpoints : IEndpointModule
         var versoes = await quotes.VersoesAsync(tenantId, osId, ct);
         var itens = quote is null ? [] : await quotes.ItensAsync(tenantId, quote.Id, ct, rastrear: false);
         var settings = await quotes.SettingsAsync(tenantId, ct);
+        var limite = await quotes.LimiteDeDescontoAsync(tenantId, Usuario.UserId(ctx), ct, settings);
 
         var totais = QuoteTotals.Somar(itens);
         var verCusto = Permissoes.Pode(ctx, Permissoes.Catalogo.VerCustoPeca);
@@ -91,7 +95,7 @@ public sealed class OrcamentoEndpoints : IEndpointModule
             itens.Select(i => OrcamentoMapas.Item(i, verCusto,
                 fotos.GetValueOrDefault(i.Id, 0),
                 i.SupplierId is { } f ? fornecedores.GetValueOrDefault(f) : null)).ToList(),
-            OrcamentoMapas.Totais(totais, quote?.ApprovedTotal ?? 0m, settings.MaxDiscountPercentWithoutApproval),
+            OrcamentoMapas.Totais(totais, quote?.ApprovedTotal ?? 0m, limite),
             os.Status,
             Rotulos.Status(os.Status),
             PodeEditar(quote, ctx),
@@ -100,7 +104,11 @@ public sealed class OrcamentoEndpoints : IEndpointModule
             settings.QuoteValidityDays,
             QuoteService.ValidadesSugeridas,
             settings.DepositPercentForParts,
-            (servico as ServiceOrderService)?.RowVersion(os));
+            (servico as ServiceOrderService)?.RowVersion(os),
+            // NIVEIS §1.4 — SUGESTÃO. Vem no GET para o cartão de desconto poder dizer de onde sai o
+            // percentual antes de alguém clicar; aplicar é ação separada (`PUT …/desconto/do-nivel`).
+            OrcamentoMapas.DescontoDoNivel(
+                await quotes.DescontoDoNivelAsync(tenantId, osId, ct, totais.PercentualDeDesconto)));
 
         return Results.Ok(resposta);
     }
@@ -120,6 +128,7 @@ public sealed class OrcamentoEndpoints : IEndpointModule
 
         var itens = await quotes.ItensAsync(tenantId, quote.Id, ct, rastrear: false);
         var settings = await quotes.SettingsAsync(tenantId, ct);
+        var limite = await quotes.LimiteDeDescontoAsync(tenantId, Usuario.UserId(ctx), ct, settings);
         var verCusto = Permissoes.Pode(ctx, Permissoes.Catalogo.VerCustoPeca);
         var fotos = await FotosPorItemAsync(db, tenantId, itens, ct);
         var fornecedores = await FornecedoresAsync(db, tenantId, itens, ct);
@@ -129,7 +138,7 @@ public sealed class OrcamentoEndpoints : IEndpointModule
             [],
             itens.Select(i => OrcamentoMapas.Item(i, verCusto, fotos.GetValueOrDefault(i.Id, 0),
                 i.SupplierId is { } f ? fornecedores.GetValueOrDefault(f) : null)).ToList(),
-            OrcamentoMapas.Totais(QuoteTotals.Somar(itens), quote.ApprovedTotal, settings.MaxDiscountPercentWithoutApproval),
+            OrcamentoMapas.Totais(QuoteTotals.Somar(itens), quote.ApprovedTotal, limite),
             os.Status, Rotulos.Status(os.Status),
             PodeEditar: false, PodeEnviar: false, TemRoundPendente: false,
             settings.QuoteValidityDays, QuoteService.ValidadesSugeridas, settings.DepositPercentForParts, null));
@@ -180,14 +189,14 @@ public sealed class OrcamentoEndpoints : IEndpointModule
             req.RowVersion, ct);
         if (!r.Ok) return ErroHttp(r.Erro!);
 
-        var settings = await quotes.SettingsAsync(tenantId, ct);
+        var limite = await quotes.LimiteDeDescontoAsync(tenantId, Usuario.UserId(ctx), ct);
         var verCusto = Permissoes.Pode(ctx, Permissoes.Catalogo.VerCustoPeca);
         var fornecedores = await FornecedoresAsync(db, tenantId, r.Itens, ct);
 
         return Results.Created($"/api/os/{osId}/orcamento", new ItensCriadosResposta(
             r.Itens.Select(i => OrcamentoMapas.Item(i, verCusto, 0,
                 i.SupplierId is { } f ? fornecedores.GetValueOrDefault(f) : null, quotes.RowVersion(i))).ToList(),
-            OrcamentoMapas.Totais(r.Totais, r.Quote!.ApprovedTotal, settings.MaxDiscountPercentWithoutApproval),
+            OrcamentoMapas.Totais(r.Totais, r.Quote!.ApprovedTotal, limite),
             quotes.RowVersion(r.Quote!)));
     }
 
@@ -208,14 +217,14 @@ public sealed class OrcamentoEndpoints : IEndpointModule
             Usuario.UserId(ctx), Usuario.Nome(ctx), req.RowVersion, ct);
         if (falha is not null) return ErroHttp(falha);
 
-        var settings = await quotes.SettingsAsync(tenantId, ct);
+        var limite = await quotes.LimiteDeDescontoAsync(tenantId, Usuario.UserId(ctx), ct);
         var verCusto = Permissoes.Pode(ctx, Permissoes.Catalogo.VerCustoPeca);
         var fornecedores = await FornecedoresAsync(db, tenantId, [item!], ct);
 
         return Results.Ok(new ItensCriadosResposta(
             [OrcamentoMapas.Item(item!, verCusto, 0,
                 item!.SupplierId is { } f ? fornecedores.GetValueOrDefault(f) : null, quotes.RowVersion(item))],
-            OrcamentoMapas.Totais(totais, quote!.ApprovedTotal, settings.MaxDiscountPercentWithoutApproval),
+            OrcamentoMapas.Totais(totais, quote!.ApprovedTotal, limite),
             quotes.RowVersion(quote)));
     }
 
@@ -230,9 +239,9 @@ public sealed class OrcamentoEndpoints : IEndpointModule
             Usuario.UserId(ctx), Usuario.Nome(ctx), rowVersion, ct);
         if (falha is not null) return ErroHttp(falha);
 
-        var settings = await quotes.SettingsAsync(tenantId, ct);
+        var limite = await quotes.LimiteDeDescontoAsync(tenantId, Usuario.UserId(ctx), ct);
         return Results.Ok(new ItensCriadosResposta([],
-            OrcamentoMapas.Totais(totais, quote!.ApprovedTotal, settings.MaxDiscountPercentWithoutApproval),
+            OrcamentoMapas.Totais(totais, quote!.ApprovedTotal, limite),
             quotes.RowVersion(quote)));
     }
 
@@ -248,10 +257,42 @@ public sealed class OrcamentoEndpoints : IEndpointModule
             Usuario.UserId(ctx), Usuario.Nome(ctx), req.RowVersion, ct);
         if (falha is not null) return ErroHttp(falha);
 
-        var settings = await quotes.SettingsAsync(tenantId, ct);
+        var limite = await quotes.LimiteDeDescontoAsync(tenantId, Usuario.UserId(ctx), ct);
         return Results.Ok(new ItensCriadosResposta([],
-            OrcamentoMapas.Totais(totais, quote!.ApprovedTotal, settings.MaxDiscountPercentWithoutApproval),
-            quotes.RowVersion(quote)));
+            OrcamentoMapas.Totais(totais, quote!.ApprovedTotal, limite),
+            quotes.RowVersion(quote),
+            OrcamentoMapas.DescontoDoNivel(
+                await quotes.DescontoDoNivelAsync(tenantId, osId, ct, totais.PercentualDeDesconto))));
+    }
+
+    /// <summary>
+    /// <c>PUT /api/os/{osId}/orcamento/desconto/do-nivel</c> — aplica o percentual que o nível do
+    /// cliente sugere (NIVEIS §1.4). Regra que é contrato: <b>o maior vence</b> — com desconto manual
+    /// maior, nada muda e a resposta volta com <c>aviso</c> em vez de erro, porque não foi erro de
+    /// ninguém: foi a regra funcionando.
+    /// </summary>
+    private static async Task<IResult> AplicarDescontoDoNivel(Guid osId, DescontoDoNivelRequest? req, AppDbContext db,
+        QuoteService quotes, HttpContext ctx, CancellationToken ct)
+    {
+        if (await ExigirEdicaoAsync(db, osId, ctx, ct) is { } erro) return erro;
+        var tenantId = Usuario.Tenant(ctx);
+
+        var (quote, _, totais, nivel, falha) = await quotes.AplicarDescontoDoNivelAsync(tenantId, osId,
+            Permissoes.Pode(ctx, Permissoes.Orcamento.DescontoAcimaLimite),
+            Usuario.UserId(ctx), Usuario.Nome(ctx), req?.RowVersion, ct);
+        if (falha is not null) return ErroHttp(falha);
+
+        var limite = await quotes.LimiteDeDescontoAsync(tenantId, Usuario.UserId(ctx), ct);
+        var atualizado = await quotes.DescontoDoNivelAsync(tenantId, osId, ct, totais.PercentualDeDesconto);
+
+        return Results.Ok(new ItensCriadosResposta([],
+            OrcamentoMapas.Totais(totais, quote?.ApprovedTotal ?? 0m, limite),
+            quote is null ? null : quotes.RowVersion(quote),
+            OrcamentoMapas.DescontoDoNivel(atualizado),
+            nivel.JaAtendido
+                ? $"O desconto já aplicado ({nivel.PercentualAtual:0.##} %) é maior que o do nível " +
+                  $"({nivel.Percentual:0.##} %). O maior vence: nada foi alterado."
+                : null));
     }
 
     private static async Task<IResult> TerceiroRetornou(Guid osId, Guid itemId, AppDbContext db, QuoteService quotes,
@@ -456,14 +497,14 @@ public sealed class OrcamentoEndpoints : IEndpointModule
         if (!r.Ok) return ErroHttp(r.Erro!);
 
         var itens = await quotes.ItensAsync(tenantId, r.Quote!.Id, ct, rastrear: false);
-        var settings = await quotes.SettingsAsync(tenantId, ct);
+        var limite = await quotes.LimiteDeDescontoAsync(tenantId, Usuario.UserId(ctx), ct);
         var verCusto = Permissoes.Pode(ctx, Permissoes.Catalogo.VerCustoPeca);
 
         return Results.Ok(new DecisaoResposta(
             r.Quote!.Status, OrcamentoMapas.ResultadoRotulo(r.Quote!.Status), r.TotalAprovado,
             OrcamentoMapas.Quote(r.Quote!, null, r.Os!.HasPendingQuote, quotes.RowVersion(r.Quote!)),
             itens.Select(i => OrcamentoMapas.Item(i, verCusto)).ToList(),
-            OrcamentoMapas.Totais(QuoteTotals.Somar(itens), r.Quote!.ApprovedTotal, settings.MaxDiscountPercentWithoutApproval),
+            OrcamentoMapas.Totais(QuoteTotals.Somar(itens), r.Quote!.ApprovedTotal, limite),
             r.Os!.Status, Rotulos.Status(r.Os!.Status), r.Transicao, r.Quote!.AcceptanceRecordId, null, r.Eventos));
     }
 
@@ -546,7 +587,7 @@ public sealed class OrcamentoEndpoints : IEndpointModule
         AppDbContext db, QuoteService quotes, HttpContext ctx, CancellationToken ct)
     {
         var tenantId = Usuario.Tenant(ctx);
-        var settings = await quotes.SettingsAsync(tenantId, ct);
+        var limite = await quotes.LimiteDeDescontoAsync(tenantId, Usuario.UserId(ctx), ct);
         var verCusto = Permissoes.Pode(ctx, Permissoes.Catalogo.VerCustoPeca);
         var fotos = await FotosPorItemAsync(db, tenantId, r.Itens, ct);
         var fornecedores = await FornecedoresAsync(db, tenantId, r.Itens, ct);
@@ -557,7 +598,7 @@ public sealed class OrcamentoEndpoints : IEndpointModule
             r.Itens.Select(i => OrcamentoMapas.Item(i, verCusto, fotos.GetValueOrDefault(i.Id, 0),
                 i.SupplierId is { } f ? fornecedores.GetValueOrDefault(f) : null)).ToList(),
             OrcamentoMapas.Totais(QuoteTotals.Somar(r.Itens), r.Quote!.ApprovedTotal,
-                settings.MaxDiscountPercentWithoutApproval),
+                limite),
             r.Os!.Status, Rotulos.Status(r.Os!.Status), r.Transicao, r.Aceite?.Id, r.Aceite?.DocumentHash, r.Eventos);
     }
 

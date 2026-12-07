@@ -109,3 +109,35 @@ Módulo `tecnico` (biblioteca técnica da oficina), a construir:
 - Busca por placa/modelo e **anexável à OS**: o mecânico abre o diagrama na baia, no celular, a partir da OS que ele já tem aberta.
 - Tipos: manual de serviço, diagrama elétrico, vista explodida, tabela de torque, boletim técnico, procedimento próprio da oficina (este último é o que vira acervo da casa).
 - **Integração paga opcional**, na tela de Integrações igual ao provedor de placa: se o dono assinar um fornecedor, plugamos o provedor e a busca passa a consultá-lo. Sem assinatura, o módulo funciona com o acervo da própria oficina — que é o caso de hoje.
+
+### 8.3 Sites de REFERÊNCIA (acrescentado em 07/12/2026, a pedido do dono)
+
+O dono reclamou, com razão: *"Manuais e diagramas só buscam no duckduck? não é possível pegar um site referência?"* — e mandou três exemplos, incluindo `manualpdf.com.br/mercedes/sprinter-2018/manual` ("esse é muito top e específico").
+
+**`manualpdf.com.br` tem URL previsível, e isso dá LINK DIRETO em vez de busca.** Conferido em 07/12/2026:
+
+```
+GET https://www.manualpdf.com.br/{marca}/{modelo}-{ano}/manual
+  /mercedes/sprinter-2018/manual  → 200
+  /honda/civic-2015/manual        → 200
+  /honda/cg-160-2018/manual       → 200   (moto, e o slug com espaço virou "cg-160")
+  /volkswagen/gol-2012/manual     → 301 → /volkswagen   (a marca, não um 404)
+```
+
+O 301 é o que torna o link seguro: **modelo/ano que o site não tem cai na lista de manuais da MARCA**, nunca em erro.
+
+**O nome da FIPE NÃO é o slug do site, e os aliases caem na home** — também conferido:
+
+```
+/mercedes 200 · /mercedes-benz 301 → /          (a HOME, não /mercedes)
+/chevrolet 200 · /gm 301 → /
+/volkswagen 200 · /vw 301 → /
+```
+
+Por isso existe o mapa `BuscasProntas.Referencias`: "Mercedes-Benz" → `mercedes`, "VW - VolksWagen" → `volkswagen`, "GM - Chevrolet" → `chevrolet`. **Marca fora do mapa não ganha link direto nem busca no site** — ganha as buscas genéricas, que sempre funcionam. Chutar slug mandaria a recepção para a home de um site de manuais, e parecer que o sistema achou o manual é pior que não oferecer o botão.
+
+**Site da montadora: busca restrita, não URL curada.** `site:vw.com.br manual do proprietário Gol 2012`. Páginas de manual de montadora mudam de endereço e morrem; a busca restrita ao domínio não. Os domínios foram conferidos (`mercedes-benz.com.br`, `vw.com.br`, `chevrolet.com.br`, `ford.com.br`, `fiat.com.br`, `toyota.com.br`, `honda.com.br`, `hyundai.com.br`, `renault.com.br`, `nissan.com.br`, `peugeot.com.br`, `citroen.com.br`, `jeep.com.br`) — alguns devolvem **403 para `curl`** por proteção de bot, e isso é irrelevante: o domínio só entra DENTRO do `site:`, e quem o resolve é o buscador.
+
+**Diagrama de fusíveis ganhou busca própria.** Era o resultado que o dono achou mais útil nos exemplos dele, e é procura específica, não "um diagrama qualquer": vai para a aba de imagens com `diagrama de fusíveis e relés {veículo}`.
+
+**O que NÃO foi embarcado**: o terceiro exemplo do dono era um documento no Scribd. Conteúdo enviado por usuário, atrás de login, de origem incerta — não entra como fonte do sistema. Ele continua aparecendo na busca de imagens/web, que é onde esse tipo de material realmente vive.

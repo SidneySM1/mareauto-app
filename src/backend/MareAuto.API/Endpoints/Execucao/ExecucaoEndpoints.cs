@@ -117,7 +117,7 @@ public sealed class ExecucaoEndpoints : IEndpointModule
             listaDePedidos.SelectMany(p => new[] { p.RequestedById, p.HandledById ?? Guid.Empty }), ct);
 
         var listaDeChecklists = await checklists.DaOsAsync(tenantId, osId, ct);
-        var conferencia = await pronto.ConferirAsync(tenantId, osId, Usuario.Papel(ctx), ct);
+        var conferencia = await pronto.ConferirAsync(tenantId, osId, Usuario.Papel(ctx), ct, usuarioId);
 
         var fotos = (await anexos.DaOsAsync(tenantId, osId, ct))
             .Where(a => a.Kind == AttachmentKind.Photo
@@ -508,7 +508,16 @@ public sealed class ExecucaoEndpoints : IEndpointModule
     private static async Task<IResult> MarcarPronto(Guid osId, MarcarProntoBody? body, AppDbContext db,
         IReadyService pronto, HttpContext ctx, CancellationToken ct)
     {
-        var (os, erro) = await OsPermitidaAsync(db, ctx, osId, Permissoes.Execucao.MarcarPronto, ct, exigirResponsavel: true);
+        // NIVEIS §3.3 — autonomia: o nível pode dispensar a conferência de outra pessoa, que neste
+        // sistema é concretamente "só o mecânico RESPONSÁVEL fecha a OS". Quem não tem a autonomia
+        // (ou está com o módulo desligado) continua com a regra de hoje, letra por letra.
+        //
+        // A leitura vai como FUNÇÃO e não como valor: ela só é cobrada dentro do modo "p" (mecânico),
+        // que é o único em que o vínculo com o responsável existe. Dono, gerente e quem não tem a
+        // permissão nem chegam a consultar nível — e ninguém paga consulta antes do 403.
+        var (os, erro) = await OsPermitidaAsync(db, ctx, osId, Permissoes.Execucao.MarcarPronto, ct,
+            exigirResponsavel: true,
+            autonomiaDeNivel: () => pronto.AutonomiaAsync(Usuario.Tenant(ctx), Usuario.UserId(ctx), ct));
         if (erro is not null) return erro;
 
         var r = await pronto.MarcarProntoAsync(new PedidoDePronto(os!.TenantId, osId, Usuario.UserId(ctx),
@@ -527,9 +536,18 @@ public sealed class ExecucaoEndpoints : IEndpointModule
     /// auxiliar) exige ser o responsável — ou a OS não ter responsável, que é o carro que ninguém
     /// pegou ainda; <paramref name="exigirResponsavel"/> fecha essa brecha onde o documento diz
     /// "p (responsável)" (marcar pronto). O modo <c>L</c> (Financeiro, Estoquista) só lê.
+    ///
+    /// <para>
+    /// <paramref name="autonomiaDeNivel"/> existe para UM caso e só: a autonomia do nível em "marcar
+    /// Pronto" (NIVEIS §3.3). Ela dispensa o vínculo com o RESPONSÁVEL, nunca a permissão — um papel
+    /// sem <c>execucao.marcar_pronto</c> continua recebendo 403 na linha do <c>modo</c> acima, porque
+    /// nível é autonomia dentro do papel e não papel novo. É <c>Func</c> para ser consultada apenas
+    /// dentro do modo <c>p</c>: nos outros a resposta não mudaria nada.
+    /// </para>
     /// </summary>
     private static async Task<(ServiceOrder? Os, IResult? Erro)> OsPermitidaAsync(AppDbContext db, HttpContext ctx,
-        Guid osId, string chave, CancellationToken ct, bool exigirResponsavel = false)
+        Guid osId, string chave, CancellationToken ct, bool exigirResponsavel = false,
+        Func<Task<AutonomiaDePronto>>? autonomiaDeNivel = null)
     {
         var papel = Usuario.Papel(ctx);
         if (papel is null) return (null, Erros.Unauthorized());
@@ -556,10 +574,19 @@ public sealed class ExecucaoEndpoints : IEndpointModule
             var usuarioId = Usuario.UserId(ctx);
             var ehResponsavel = usuarioId is not null && os.LeadMechanicId == usuarioId;
             var semResponsavel = os.LeadMechanicId is null;
+
             if (!ehResponsavel && (exigirResponsavel || !semResponsavel))
-                return (null, Erros.Forbidden(exigirResponsavel
-                    ? "Só o mecânico responsável pela OS pode fazer isto."
-                    : "Esta OS está atribuída a outra pessoa."));
+            {
+                // Última pergunta antes do 403: o nível desta pessoa dispensa a conferência de outra?
+                var autonomia = autonomiaDeNivel is null
+                    ? AutonomiaDePronto.Nenhuma
+                    : await autonomiaDeNivel();
+
+                if (!autonomia.SemConferencia)
+                    return (null, Erros.Forbidden(exigirResponsavel
+                        ? "Só o mecânico responsável pela OS pode fazer isto."
+                        : "Esta OS está atribuída a outra pessoa."));
+            }
         }
 
         return (os, null);

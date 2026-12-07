@@ -17,10 +17,16 @@ namespace MareAuto.API.Endpoints.Os;
 /// </summary>
 public static class OsMapas
 {
-    public static ClienteResumo? Cliente(Customer? c, bool telefoneCompleto) => c is null
+    /// <summary>
+    /// <paramref name="selo"/> é o nível do cliente já resolvido pela porta <c>ITierReader</c>
+    /// (API §25). Em LISTA ele vem do dicionário de <c>SelosDeNivel.LoteAsync</c> — uma consulta para
+    /// a página inteira; um <c>SeloAsync</c> por linha seria o N+1 que o contrato proíbe. Ausente =
+    /// sem selo, nunca erro.
+    /// </summary>
+    public static ClienteResumo? Cliente(Customer? c, bool telefoneCompleto, SeloDoClienteResponse? selo = null) => c is null
         ? null
         : new ClienteResumo(c.Id, c.NomeExibicao, telefoneCompleto ? c.Phone : null,
-            Telefone.Mascarar(c.Phone), c.PhoneIsWhatsApp, c.Type);
+            Telefone.Mascarar(c.Phone), c.PhoneIsWhatsApp, c.Type, selo);
 
     public static VeiculoResumo? Veiculo(Vehicle? v) => v is null
         ? null
@@ -43,10 +49,15 @@ public static class OsMapas
     public static string? LogoDaMarca(string? marca) =>
         string.IsNullOrWhiteSpace(marca) ? null : $"/api/vehicles/brands/{Uri.EscapeDataString(marca)}/logo";
 
+    /// <summary>
+    /// <paramref name="selo"/> vai no fim (e com padrão) para as dezenas de respostas de AÇÃO da OS
+    /// continuarem chamando este mapeador sem mudar: quem monta lista, Kanban ou detalhe passa o selo;
+    /// a resposta de uma transição não precisa dele, porque a tela recarrega a linha.
+    /// </summary>
     public static OsResumo Resumo(ServiceOrder os, Customer? cliente, Vehicle? veiculo, AppUser? mecanico,
-        bool telefoneCompleto, uint? rowVersion = null) =>
+        bool telefoneCompleto, uint? rowVersion = null, SeloDoClienteResponse? selo = null) =>
         new(os.Id, os.Number, os.Status, Rotulos.Status(os.Status), os.Origin,
-            Cliente(cliente, telefoneCompleto), Veiculo(veiculo), Usuario(mecanico),
+            Cliente(cliente, telefoneCompleto, selo), Veiculo(veiculo), Usuario(mecanico),
             os.PromisedAt, os.EstaAtrasada(DateTime.UtcNow), os.CustomerWaiting, os.Total,
             os.HasPendingQuote, os.UpdatedAt ?? os.CreatedAt, os.Priority, os.CheckInIncomplete, rowVersion);
 

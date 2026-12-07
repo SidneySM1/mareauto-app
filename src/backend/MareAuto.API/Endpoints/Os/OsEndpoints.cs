@@ -9,6 +9,7 @@ using MareAuto.Domain.Events;
 using MareAuto.Domain.ServiceOrders;
 using MareAuto.Infrastructure.Data;
 using MareAuto.Infrastructure.Services.Customers;
+using MareAuto.Infrastructure.Services.Niveis;
 using MareAuto.Infrastructure.Services.ServiceOrders;
 using MareAuto.Infrastructure.Services.Vehicles;
 using Microsoft.AspNetCore.Mvc;
@@ -90,7 +91,7 @@ public sealed class OsEndpoints : IEndpointModule
 
     // ═════════════════════════════ lista e kanban ═════════════════════════════
 
-    private static async Task<IResult> Listar(AppDbContext db, HttpContext ctx, CancellationToken ct)
+    private static async Task<IResult> Listar(AppDbContext db, ITierReader selos, HttpContext ctx, CancellationToken ct)
     {
         if (Permissoes.Exigir(ctx, Permissoes.Os.Ver) is { } erro) return erro;
         var tenantId = Usuario.Tenant(ctx);
@@ -113,11 +114,11 @@ public sealed class OsEndpoints : IEndpointModule
         };
 
         var itens = await ordenada.Aplicar(p).ToListAsync(ct);
-        var resumos = await ResumosAsync(db, tenantId, itens, ctx, ct);
+        var resumos = await ResumosAsync(db, tenantId, itens, ctx, ct, selos);
         return Results.Ok(Paginacao.Montar(resumos, total, p));
     }
 
-    private static async Task<IResult> Kanban(AppDbContext db, HttpContext ctx, CancellationToken ct)
+    private static async Task<IResult> Kanban(AppDbContext db, ITierReader selos, HttpContext ctx, CancellationToken ct)
     {
         if (Permissoes.Exigir(ctx, Permissoes.Os.Ver) is { } erro) return erro;
         var tenantId = Usuario.Tenant(ctx);
@@ -139,7 +140,7 @@ public sealed class OsEndpoints : IEndpointModule
                 .ThenBy(o => o.LastStatusChangeAt)
                 .ToList();
             // Até 50 por coluna (API §7): coluna com 300 OS trava o navegador, não ajuda ninguém.
-            var resumos = await ResumosAsync(db, tenantId, doStatus.Take(50).ToList(), ctx, ct);
+            var resumos = await ResumosAsync(db, tenantId, doStatus.Take(50).ToList(), ctx, ct, selos);
             colunas.Add(new ColunaDoKanban(status, Rotulos.Status(status), doStatus.Count, resumos));
         }
 
@@ -149,7 +150,7 @@ public sealed class OsEndpoints : IEndpointModule
     // ═════════════════════════════ detalhe ═════════════════════════════
 
     private static async Task<IResult> Detalhe(Guid id, AppDbContext db, IServiceOrderService servico, OsLinks links,
-        OsBridge ponte, AttachmentService anexos, HttpContext ctx, CancellationToken ct)
+        OsBridge ponte, AttachmentService anexos, ITierReader selos, HttpContext ctx, CancellationToken ct)
     {
         if (Permissoes.Exigir(ctx, Permissoes.Os.Ver) is { } erro) return erro;
         var tenantId = Usuario.Tenant(ctx);
@@ -185,10 +186,14 @@ public sealed class OsEndpoints : IEndpointModule
         var telefoneCompleto = await PodeVerTelefoneAsync(db, ctx, ct);
         var rowVersion = (servico as ServiceOrderService)?.RowVersion(os);
 
+        // Selo de nível no CABEÇALHO da OS (API §25; NIVEIS §1.5). É UM cliente, então vai pelo
+        // `SeloAsync` e traz o nome e a cor que a oficina deu à marca Cliente+.
+        var selo = await SelosDeNivel.UmAsync(selos, tenantId, cliente?.Id, ct);
+
         var detalhe = new OsDetalhe(
             os.Id, os.Number, os.Status, Rotulos.Status(os.Status), os.Origin, Rotulos.OrigemDaOs(os.Origin),
             os.Priority, Rotulos.PrioridadeDaOs(os.Priority), os.CustomerWaiting,
-            OsMapas.Cliente(cliente, telefoneCompleto), OsMapas.Veiculo(veiculo), OsMapas.Usuario(mecanico),
+            OsMapas.Cliente(cliente, telefoneCompleto, selo), OsMapas.Veiculo(veiculo), OsMapas.Usuario(mecanico),
             os.BayId, os.AppointmentId, os.RadarSuggestionId, os.QueueRole, os.AssignedAgentId,
             os.WarrantyOfServiceOrderId,
             os.CustomerComplaint, os.Diagnosis, os.DtcCodes, os.InternalNotes,
@@ -1078,8 +1083,13 @@ public sealed class OsEndpoints : IEndpointModule
         return consulta;
     }
 
+    /// <summary>
+    /// Lista/Kanban → <see cref="OsResumo"/>, tudo em consultas POR LOTE — clientes, veículos,
+    /// mecânicos e, com <paramref name="selos"/>, o selo de nível de cada cliente (API §25). Uma
+    /// consulta para a página inteira, não uma por linha: o pátio abre isso no celular.
+    /// </summary>
     private static async Task<List<OsResumo>> ResumosAsync(AppDbContext db, Guid tenantId, List<ServiceOrder> ordens,
-        HttpContext ctx, CancellationToken ct)
+        HttpContext ctx, CancellationToken ct, ITierReader? selos = null)
     {
         if (ordens.Count == 0) return [];
 
@@ -1095,11 +1105,16 @@ public sealed class OsEndpoints : IEndpointModule
 
         var telefoneCompleto = await PodeVerTelefoneAsync(db, ctx, ct);
 
+        var selosPorCliente = selos is null
+            ? SelosDeNivel.Vazio
+            : await SelosDeNivel.LoteAsync(selos, tenantId, clienteIds, ct);
+
         return ordens.Select(o => OsMapas.Resumo(o,
             clientes.GetValueOrDefault(o.CustomerId),
             veiculos.GetValueOrDefault(o.VehicleId),
             o.LeadMechanicId is { } m ? mecanicos.GetValueOrDefault(m) : null,
-            telefoneCompleto)).ToList();
+            telefoneCompleto,
+            selo: selosPorCliente.Do(o.CustomerId))).ToList();
     }
 
     private static async Task<OsResumo> ResumoAsync(AppDbContext db, Guid tenantId, ServiceOrder os, HttpContext ctx,

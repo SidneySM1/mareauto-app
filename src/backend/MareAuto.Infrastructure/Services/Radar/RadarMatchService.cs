@@ -5,6 +5,7 @@ using MareAuto.Domain.Events;
 using MareAuto.Infrastructure.Data;
 using MareAuto.Infrastructure.Services.Common;
 using MareAuto.Infrastructure.Services.Messaging;
+using MareAuto.Infrastructure.Services.Niveis;
 using MareAuto.Infrastructure.Services.Quotes;
 using MareAuto.Infrastructure.Services.ServiceOrders;
 using Microsoft.EntityFrameworkCore;
@@ -141,7 +142,7 @@ public sealed class RadarMatchService
             .ToList();
 
         var candidato = new RadarCandidato(ctx, sinais,
-            new RadarPontuacao(sugestao.Score, sugestao.Priority, 0, 0, 0, 0, 0, 0, null, []), servicos);
+            new RadarPontuacao(sugestao.Score, sugestao.Priority, 0, 0, 0, 0, 0, 0, 0, null, []), servicos);
 
         return await _textos.RegenerarAsync(candidato, tenantId, tenant?.NomeExibicao ?? "a oficina", tom,
             mensagemAtual ?? sugestao.MessagePreview, sugestao.Id, ct);
@@ -471,13 +472,29 @@ public sealed class RadarMatchService
     private async Task<List<RadarModeloDeMensagem>> ModelosAsync(Guid tenantId, RadarSuggestion sugestao,
         Customer? cliente, Tenant? tenant, CancellationToken ct)
     {
+        // NIVEIS §1.4 — "pode usar modelo de mensagem próprio". A chave vem do nível (ou do Cliente+)
+        // já resolvida pelo melhor-dos-dois, e o modelo dela entra PRIMEIRO na lista, com o nome da
+        // marca: "Modelo do nível Ouro" é a única forma de o atendente saber por que aquele texto
+        // está ali — e é por isso que o nome carrega a marca, e não um "Modelo especial" genérico.
+        var (chaveDoNivel, nomeDoNivel) = await ModeloDoNivelAsync(tenantId, cliente, ct);
+
+        var chaves = chaveDoNivel is null
+            ? new[] { RadarEventKeys.Matched }
+            : [chaveDoNivel, RadarEventKeys.Matched];
+
         var templates = await _db.MessageTemplates.AsNoTracking()
-            .Where(t => t.EventKey == RadarEventKeys.Matched
+            .Where(t => chaves.Contains(t.EventKey)
                         && t.Channel == TemplateChannel.WhatsApp
                         && t.Audience == Audience.Customer)
             .ToListAsync(ct);
 
         if (templates.Count == 0) return [];
+
+        // Modelo do nível na frente; dentro de cada grupo, o da oficina antes do padrão do sistema.
+        templates = templates
+            .OrderByDescending(t => chaveDoNivel is not null && t.EventKey == chaveDoNivel)
+            .ThenBy(t => t.IsSystemDefault)
+            .ToList();
 
         var renderizador = _sp.GetService<ITemplateRenderer>();
         var veiculo = await VeiculoAsync(sugestao.VehicleId, ct);
@@ -499,9 +516,41 @@ public sealed class RadarMatchService
         return templates
             .Select(t => new RadarModeloDeMensagem(
                 t.Id,
-                t.IsSystemDefault ? "Modelo padrão" : "Modelo da oficina",
+                chaveDoNivel is not null && t.EventKey == chaveDoNivel
+                    ? $"Modelo do {nomeDoNivel}"
+                    : t.IsSystemDefault ? "Modelo padrão" : "Modelo da oficina",
                 renderizador is null ? t.Body : renderizador.Render(t.Body, vars, fuso).Text))
             .ToList();
+    }
+
+    /// <summary>
+    /// A chave do <c>MessageTemplate</c> que o nível do cliente manda usar no Radar, e o nome da
+    /// marca de onde ela veio (o degrau ou a marca Cliente+, conforme a linha que VENCEU o
+    /// melhor-dos-dois em NIVEIS §2.4). <c>(null, null)</c> com o módulo desligado, sem cliente ou
+    /// quando o nível não configura modelo — e aí a lista de modelos é a de hoje.
+    /// </summary>
+    private async Task<(string? Chave, string? Nome)> ModeloDoNivelAsync(Guid tenantId, Customer? cliente,
+        CancellationToken ct)
+    {
+        if (cliente is null) return (null, null);
+
+        // Opcional pelo IServiceProvider, como o renderizador e a calculadora de janela desta classe:
+        // sem o módulo `niveis` na árvore, o Radar segue inteiro.
+        var niveis = _sp.GetService<ITierReader>();
+        if (niveis is null) return (null, null);
+
+        var beneficios = await niveis.BeneficiosAsync(tenantId, cliente.Id, ct);
+        if (beneficios.ModeloDeMensagemRadar is not { } chave) return (null, null);
+
+        var doVip = beneficios.Linhas
+            .FirstOrDefault(l => l.Chave == "modeloDeMensagemRadar")?.Fonte == FonteDeBeneficio.Vip;
+
+        var selo = await niveis.SeloAsync(tenantId, cliente.Id, ct);
+        var nome = doVip
+            ? selo?.VipNome ?? "Cliente+"
+            : selo?.Degrau is { } degrau ? $"nível {degrau.Nome}" : "nível do cliente";
+
+        return (chave, nome);
     }
 
     /// <summary>

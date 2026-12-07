@@ -35,6 +35,12 @@ public interface ICommissionService
 /// <param name="Pendente">Parte ainda <c>Pending</c>.</param>
 /// <param name="Aprovado">Parte <c>Approved</c>.</param>
 /// <param name="Pago">Parte <c>Paid</c>.</param>
+/// <param name="NivelNome">Nível ATUAL da pessoa (NIVEIS §3.1); <c>null</c> sem módulo ou sem nível.</param>
+/// <param name="AcrescimoDoNivelPercentual">
+/// Pontos percentuais que o nível ATUAL soma à comissão (NIVEIS §3.3); <c>null</c> quando o nível não
+/// concede nada. É informativo: cada linha já guarda o percentual do dia da entrega, que é o que
+/// vale para pagar — este número existe para a tela conseguir EXPLICAR o percentual da linha.
+/// </param>
 public sealed record ComissaoPorMecanico(
     Guid UsuarioId,
     string Nome,
@@ -43,7 +49,9 @@ public sealed record ComissaoPorMecanico(
     decimal Total,
     decimal Pendente,
     decimal Aprovado,
-    decimal Pago);
+    decimal Pago,
+    string? NivelNome = null,
+    decimal? AcrescimoDoNivelPercentual = null);
 
 /// <summary>Resposta de <c>GET /api/financeiro/comissoes?periodo=&amp;usuarioId=</c>.</summary>
 /// <param name="Periodo"><c>AAAA-MM</c>.</param>

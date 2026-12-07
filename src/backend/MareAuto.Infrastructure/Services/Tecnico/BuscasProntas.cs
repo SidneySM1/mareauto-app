@@ -39,8 +39,21 @@ public static class BuscasProntas
     /// <summary>O que a pessoa está procurando. A ordem é a ordem em que aparece na tela.</summary>
     public enum TipoDeBusca
     {
+        /// <summary>
+        /// LINK DIRETO para o manual do modelo no `manualpdf.com.br` (URL previsível, conferida em
+        /// 07/12/2026). Só aparece quando a marca está mapeada e há família e ano — é o único jeito
+        /// de montar a URL sem chutar.
+        /// </summary>
+        ManualDoModelo,
+
+        /// <summary>Busca restrita ao SITE DA MONTADORA (`site:vw.com.br …`). Só com a marca mapeada.</summary>
+        SiteDaMontadora,
+
         /// <summary>Diagrama: vai para a aba de IMAGENS. Diagrama é imagem.</summary>
         Diagrama,
+
+        /// <summary>Diagrama de fusíveis e relés — é procura própria, não um "diagrama" qualquer.</summary>
+        Fusiveis,
 
         /// <summary>Vista explodida de peça (catálogo), também em imagens.</summary>
         VistaExplodida,
@@ -54,6 +67,41 @@ public static class BuscasProntas
         /// <summary>Vídeo do procedimento. YouTube direto — é onde a oficina já procura.</summary>
         Video,
     }
+
+    /// <summary>
+    /// Sites de REFERÊNCIA por marca: o slug no `manualpdf.com.br` e o domínio da montadora.
+    ///
+    /// Existe porque busca genérica não era suficiente (pedido do dono em 07/12/2026, com exemplos:
+    /// a página de manuais da Mercedes e `manualpdf.com.br/mercedes/sprinter-2018/manual`). O mapa é
+    /// necessário porque o nome da FIPE não é o slug do site: "Mercedes-Benz" lá é `mercedes`,
+    /// "VW - VolksWagen" é `volkswagen`, "GM - Chevrolet" é `chevrolet` — e os aliases
+    /// (`/mercedes-benz`, `/vw`, `/gm`) **redirecionam para a HOME**, não para a marca certa.
+    /// Mandar a recepção para a home de um site de manuais é pior que não oferecer o link.
+    ///
+    /// Marca fora do mapa não ganha link direto nem busca no site: ganha as buscas genéricas, que
+    /// sempre funcionam. **Nunca chutar slug** — um slug errado cai na home e parece que o sistema
+    /// achou o manual.
+    ///
+    /// O domínio da montadora é usado só DENTRO de `site:` — quem o resolve é o buscador, então
+    /// proteção de bot no site (403 para quem não é navegador) não atrapalha.
+    /// </summary>
+    private static readonly Dictionary<string, (string ManualPdf, string Dominio)> Referencias = new(StringComparer.Ordinal)
+    {
+        ["honda"] = ("honda", "honda.com.br"),
+        ["toyota"] = ("toyota", "toyota.com.br"),
+        ["fiat"] = ("fiat", "fiat.com.br"),
+        ["ford"] = ("ford", "ford.com.br"),
+        ["hyundai"] = ("hyundai", "hyundai.com.br"),
+        ["renault"] = ("renault", "renault.com.br"),
+        ["nissan"] = ("nissan", "nissan.com.br"),
+        ["peugeot"] = ("peugeot", "peugeot.com.br"),
+        ["citroen"] = ("citroen", "citroen.com.br"),
+        ["jeep"] = ("jeep", "jeep.com.br"),
+        ["chevrolet"] = ("chevrolet", "chevrolet.com.br"),
+        ["volkswagen"] = ("volkswagen", "vw.com.br"),
+        ["mercedes-benz"] = ("mercedes", "mercedes-benz.com.br"),
+        ["mercedes"] = ("mercedes", "mercedes-benz.com.br"),
+    };
 
     /// <summary>
     /// Sistema do veículo, para estreitar a busca. Lista curta de propósito: cobre o que aparece na
@@ -116,14 +164,44 @@ public static class BuscasProntas
             ? $"como fazer manutenção {alvo}"
             : $"como trocar {comSistema} {alvo}";
 
-        return
-        [
-            new Busca(TipoDeBusca.Diagrama, comSistema is null ? "Diagrama elétrico" : $"Diagrama de {comSistema}", diagrama, Imagens(diagrama, buscador)),
-            new Busca(TipoDeBusca.VistaExplodida, "Vista explodida (peças)", explodida, Imagens(explodida, buscador)),
-            new Busca(TipoDeBusca.Manual, "Manual de serviço", manual, Web(manual, buscador)),
-            new Busca(TipoDeBusca.Torque, "Tabela de torque", torque, Web(torque, buscador)),
-            new Busca(TipoDeBusca.Video, "Vídeo do procedimento", video, YouTube(video)),
-        ];
+        var fusiveis = $"diagrama de fusíveis e relés {alvo}";
+        var lista = new List<Busca>(8);
+
+        // Os de REFERÊNCIA vêm primeiro: link direto vale mais que busca, e busca num site que só
+        // publica manual vale mais que busca na internet inteira.
+        var referencia = Referencia(veiculo.Marca);
+
+        if (referencia is { } r)
+        {
+            // O link direto exige família E ano: sem o ano a URL viraria `/honda/civic-/manual`.
+            var modeloSlug = Slug(veiculo.Familia ?? veiculo.Modelo);
+            if (modeloSlug.Length > 0 && veiculo.Ano is > 1900 and < 2200)
+                lista.Add(new Busca(
+                    TipoDeBusca.ManualDoModelo,
+                    "Manual do modelo (PDF)",
+                    $"{alvo} — manualpdf.com.br",
+                    $"https://www.manualpdf.com.br/{r.ManualPdf}/{modeloSlug}-{veiculo.Ano}/manual"));
+
+            // Modelo/ano que o site não tem redireciona para a página da MARCA (conferido): o pior
+            // caso é cair na lista de manuais daquela marca, não num 404.
+            var noSite = comSistema is null
+                ? $"manual do proprietário {Alvo(veiculo with { Marca = null })}"
+                : $"{comSistema} {Alvo(veiculo with { Marca = null })}";
+            lista.Add(new Busca(
+                TipoDeBusca.SiteDaMontadora,
+                $"No site da {veiculo.Marca!.Trim()}",
+                noSite,
+                Web($"site:{r.Dominio} {noSite}", buscador)));
+        }
+
+        lista.Add(new Busca(TipoDeBusca.Diagrama, comSistema is null ? "Diagrama elétrico" : $"Diagrama de {comSistema}", diagrama, Imagens(diagrama, buscador)));
+        lista.Add(new Busca(TipoDeBusca.Fusiveis, "Diagrama de fusíveis", fusiveis, Imagens(fusiveis, buscador)));
+        lista.Add(new Busca(TipoDeBusca.VistaExplodida, "Vista explodida (peças)", explodida, Imagens(explodida, buscador)));
+        lista.Add(new Busca(TipoDeBusca.Manual, "Manual de serviço", manual, Web(manual, buscador)));
+        lista.Add(new Busca(TipoDeBusca.Torque, "Tabela de torque", torque, Web(torque, buscador)));
+        lista.Add(new Busca(TipoDeBusca.Video, "Vídeo do procedimento", video, YouTube(video)));
+
+        return lista;
     }
 
     /// <summary>
@@ -144,6 +222,43 @@ public static class BuscasProntas
         if (v.Ano is > 1900 and < 2200) partes.Add(v.Ano.Value.ToString());
 
         return string.Join(" ", partes);
+    }
+
+    /// <summary>
+    /// O site de referência da marca, aceitando o nome como a FIPE o escreve: "VW - VolksWagen",
+    /// "GM - Chevrolet", "Citroën". Tenta o nome inteiro normalizado e, depois, só o que vem DEPOIS
+    /// do " - " — que é onde a FIPE põe o nome de verdade.
+    /// </summary>
+    private static (string ManualPdf, string Dominio)? Referencia(string? marca)
+    {
+        if (string.IsNullOrWhiteSpace(marca)) return null;
+
+        var inteiro = semAcentoMinusculo(marca);
+        if (Referencias.TryGetValue(inteiro, out var achada)) return achada;
+
+        var corte = inteiro.LastIndexOf(" - ", StringComparison.Ordinal);
+        if (corte >= 0 && Referencias.TryGetValue(inteiro[(corte + 3)..].Trim(), out achada)) return achada;
+
+        return null;
+
+        static string semAcentoMinusculo(string texto) =>
+            string.Concat(texto.Normalize(System.Text.NormalizationForm.FormD)
+                    .Where(c => System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.NonSpacingMark))
+                .ToLowerInvariant()
+                .Trim();
+    }
+
+    /// <summary>Pedaço de URL: "CG 160" → "cg-160", "Sprinter" → "sprinter". Vazio quando não dá.</summary>
+    private static string Slug(string? texto)
+    {
+        if (string.IsNullOrWhiteSpace(texto)) return string.Empty;
+
+        var semAcento = string.Concat(texto.Normalize(System.Text.NormalizationForm.FormD)
+            .Where(c => System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.NonSpacingMark));
+
+        var bruto = new string(semAcento.ToLowerInvariant().Select(c => char.IsLetterOrDigit(c) ? c : '-').ToArray());
+        while (bruto.Contains("--", StringComparison.Ordinal)) bruto = bruto.Replace("--", "-", StringComparison.Ordinal);
+        return bruto.Trim('-');
     }
 
     private static string Web(string termo, Buscador buscador) => buscador switch

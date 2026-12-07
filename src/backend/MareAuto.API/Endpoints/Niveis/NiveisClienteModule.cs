@@ -38,7 +38,15 @@ public static class NiveisClienteModule
         services.AddScoped<INiveisClienteService, NiveisClienteService>();
 
         // A porta de leitura que orcamento, agenda, radar, garantia, clientes, os e busca consomem.
-        services.TryAddScoped<ITierReader, TierReader>();
+        //
+        // `Replace`, e NÃO `TryAdd`: com `TryAdd` a porta REAL só vencia se este `Add` rodasse antes
+        // de qualquer `AddNiveisClienteNeutro()`. No `Program.cs` ele roda DEPOIS dos consumidores
+        // (linha 123, contra 93–114), então bastaria um módulo registrar a neutra no próprio
+        // `Add<Modulo>()` — que é o que o resumo desta classe sugere fazer — para o lado cliente
+        // inteiro (selo, desconto, prioridade na agenda, peso no Radar) desligar **sem erro, sem log
+        // e sem nenhum teste falhando**. `Replace` não depende de ordem, que é a única garantia que
+        // sobrevive a alguém mexer no `Program.cs` daqui a seis meses.
+        services.Replace(ServiceDescriptor.Scoped<ITierReader, TierReader>());
 
         // Recálculo diário às 02:00 do fuso da oficina (NIVEIS §4).
         services.AddScoped<IScheduledJob, NiveisClienteJob>();

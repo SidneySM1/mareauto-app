@@ -3,25 +3,26 @@
 // 390 px: FilterBar de status rolável com contadores + cards; sem arrastar — o status muda pelo menu
 // do card ou pela tela de detalhe, como manda a tela.
 import { useMemo, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ClipboardCheck, Columns03, Plus, Rows03, SearchLg } from "@untitledui/icons";
-import { Button } from "@/components/base/buttons/button";
-import { Input } from "@/components/base/input/input";
-import { Dropdown } from "@/components/base/dropdown/dropdown";
-import { Select } from "@/components/base/select/select";
-import { ButtonTab, ButtonTabs } from "@/components/application/tabs/button-tabs";
+import { useNavigate, useSearchParams } from "react-router";
 import { PaginationCardDefault } from "@/components/application/pagination/pagination";
 import { MobileList } from "@/components/application/table/mobile-list";
 import { Table, TableCard } from "@/components/application/table/table";
+import { ButtonTab, ButtonTabs } from "@/components/application/tabs/button-tabs";
+import { Button } from "@/components/base/buttons/button";
+import { Dropdown } from "@/components/base/dropdown/dropdown";
+import { Input } from "@/components/base/input/input";
+import { Select } from "@/components/base/select/select";
+import { SelosDoCliente } from "@/components/features/niveis/selo-de-nivel";
 import { OsCard } from "@/components/features/os/os-card";
 import { TransicaoSheet } from "@/components/features/os/transicao-sheet";
 import { EmptyState, NoResults } from "@/components/shared/empty-state";
 import { ErrorState } from "@/components/shared/error-state";
 import { FilterBar } from "@/components/shared/filter-bar";
 import { PlateBadge } from "@/components/shared/plate-badge";
-import { SkeletonList } from "@/components/shared/skeleton-list";
 import { Can } from "@/components/shared/role-gate";
+import { SkeletonList } from "@/components/shared/skeleton-list";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { type OsFiltro, osApi, osKeys } from "@/lib/api/os";
 import { OPEN_SERVICE_ORDER_STATUSES, type OsResumo, type ServiceOrderOrigin, type ServiceOrderStatus } from "@/lib/api/types";
@@ -107,9 +108,7 @@ export default function OsListaPage() {
             <header className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                 <div className="flex flex-col gap-1">
                     <h1 className="text-display-xs font-semibold text-primary">Ordens de serviço</h1>
-                    <p className="text-md text-tertiary">
-                        {aba === "fechadas" ? "Entregues e canceladas." : "O que está acontecendo na oficina agora."}
-                    </p>
+                    <p className="text-md text-tertiary">{aba === "fechadas" ? "Entregues e canceladas." : "O que está acontecendo na oficina agora."}</p>
                 </div>
                 <Can permission="os.criar">
                     {/* Alvo grande: é o botão mais apertado do sistema. */}
@@ -121,14 +120,22 @@ export default function OsListaPage() {
 
             <div className="flex flex-col gap-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                    <ButtonTabs aria-label="Abertas ou fechadas" selectedKey={aba} onSelectionChange={(key) => trocarParam("aba", key === "fechadas" ? "fechadas" : null)}>
+                    <ButtonTabs
+                        aria-label="Abertas ou fechadas"
+                        selectedKey={aba}
+                        onSelectionChange={(key) => trocarParam("aba", key === "fechadas" ? "fechadas" : null)}
+                    >
                         <ButtonTab id="abertas">Abertas</ButtonTab>
                         <ButtonTab id="fechadas">Fechadas</ButtonTab>
                     </ButtonTabs>
 
                     {aba === "abertas" && (
                         <div className="hidden lg:block">
-                            <ButtonTabs aria-label="Kanban ou tabela" selectedKey={vista} onSelectionChange={(key) => trocarParam("vista", key === "tabela" ? "tabela" : null)}>
+                            <ButtonTabs
+                                aria-label="Kanban ou tabela"
+                                selectedKey={vista}
+                                onSelectionChange={(key) => trocarParam("vista", key === "tabela" ? "tabela" : null)}
+                            >
                                 <ButtonTab id="kanban">
                                     <Columns03 className="mr-1.5 inline size-4" aria-hidden="true" />
                                     Kanban
@@ -214,7 +221,9 @@ export default function OsListaPage() {
             {/* Kanban só no desktop (TELAS §3.4). */}
             {mostrarKanban && (
                 <div className="hidden lg:block">
-                    <OsKanbanBoard filtro={{ q: filtro.q, mecanicoId: filtro.mecanicoId, origem: filtro.origem, clienteAguardando: filtro.clienteAguardando }} />
+                    <OsKanbanBoard
+                        filtro={{ q: filtro.q, mecanicoId: filtro.mecanicoId, origem: filtro.origem, clienteAguardando: filtro.clienteAguardando }}
+                    />
                 </div>
             )}
 
@@ -286,14 +295,23 @@ export default function OsListaPage() {
                                                     <span className="truncate text-primary">{os.veiculo.familia || os.veiculo.modelo}</span>
                                                 </div>
                                             </Table.Cell>
-                                            <Table.Cell className="text-tertiary">{os.cliente.nome}</Table.Cell>
+                                            <Table.Cell className="text-tertiary">
+                                                <span className="flex min-w-0 flex-wrap items-center gap-2">
+                                                    <span className="min-w-0 truncate">{os.cliente.nome}</span>
+                                                    {/* Selo embutido no DTO da lista (API §25) — zero chamada por linha. */}
+                                                    <SelosDoCliente
+                                                        selo={os.cliente.selo}
+                                                        nomeVip={os.cliente.selo?.vipNome}
+                                                        corVip={os.cliente.selo?.vipCor}
+                                                        size="sm"
+                                                    />
+                                                </span>
+                                            </Table.Cell>
                                             <Table.Cell>
                                                 <StatusBadge status={os.status} size="sm" />
                                             </Table.Cell>
                                             <Table.Cell className="text-tertiary">{os.mecanico?.nome ?? "—"}</Table.Cell>
-                                            <Table.Cell className={os.atrasada ? "text-error-primary" : "text-tertiary"}>
-                                                {prazoRelativo(os.prazo)}
-                                            </Table.Cell>
+                                            <Table.Cell className={os.atrasada ? "text-error-primary" : "text-tertiary"}>{prazoRelativo(os.prazo)}</Table.Cell>
                                             <Table.Cell className="text-tertiary tabular-nums">{os.total > 0 ? moneyLabel(os.total) : "—"}</Table.Cell>
                                             <Table.Cell className="text-tertiary tabular-nums">{dataHora(os.atualizadoEm)}</Table.Cell>
                                         </Table.Row>

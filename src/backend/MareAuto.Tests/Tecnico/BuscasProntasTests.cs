@@ -119,13 +119,114 @@ public class BuscasProntasTests
     }
 
     [Fact]
-    public void Todos_os_tipos_aparecem_uma_vez_so()
+    public void Cada_tipo_aparece_uma_vez_so_e_toda_url_e_https()
     {
         var buscas = BuscasProntas.Para(Cg160, "motor");
 
-        Assert.Equal(Enum.GetValues<BuscasProntas.TipoDeBusca>().Length, buscas.Count);
         Assert.Equal(buscas.Count, buscas.Select(b => b.Tipo).Distinct().Count());
         Assert.All(buscas, b => Assert.StartsWith("https://", b.Url));
         Assert.All(buscas, b => Assert.False(string.IsNullOrWhiteSpace(b.Rotulo)));
+    }
+
+    // ── Sites de referência (pedido do dono em 07/12/2026) ────────────────────────────────────
+    //
+    // "Manuais e diagramas só buscam no duckduck? não é possível pegar um site referência?" — com
+    // três exemplos, entre eles `manualpdf.com.br/mercedes/sprinter-2018/manual`. O padrão de URL
+    // daquele site é previsível e foi conferido; o nome da FIPE, não: lá a Mercedes é `mercedes`, e
+    // os aliases (`/mercedes-benz`, `/vw`, `/gm`) **redirecionam para a HOME**.
+
+    [Fact]
+    public void Marca_mapeada_ganha_LINK_DIRETO_do_manual_do_modelo()
+    {
+        var sprinter = new BuscasProntas.Veiculo("Mercedes-Benz", "Sprinter", "Sprinter 415 CDI", 2018, VehicleCategory.Van);
+
+        var direto = Buscar(BuscasProntas.Para(sprinter), BuscasProntas.TipoDeBusca.ManualDoModelo);
+
+        // O exemplo que o dono mandou, montado pelo sistema.
+        Assert.Equal("https://www.manualpdf.com.br/mercedes/sprinter-2018/manual", direto.Url);
+    }
+
+    [Fact]
+    public void O_slug_do_modelo_vira_url_sem_acento_e_sem_espaco()
+    {
+        var direto = Buscar(BuscasProntas.Para(Cg160), BuscasProntas.TipoDeBusca.ManualDoModelo);
+
+        Assert.Equal("https://www.manualpdf.com.br/honda/cg-160-2018/manual", direto.Url);
+    }
+
+    [Theory]
+    [InlineData("VW - VolksWagen", "volkswagen")]
+    [InlineData("GM - Chevrolet", "chevrolet")]
+    [InlineData("Citroën", "citroen")]
+    [InlineData("Mercedes-Benz", "mercedes")]
+    public void O_nome_da_FIPE_e_traduzido_para_o_slug_do_site(string marcaFipe, string slug)
+    {
+        // Sem esta tradução, "VW - VolksWagen" montaria `/vw---volkswagen/…` — e `/vw` cai na HOME.
+        var v = new BuscasProntas.Veiculo(marcaFipe, "Modelo", null, 2015, VehicleCategory.Car);
+
+        var direto = Buscar(BuscasProntas.Para(v), BuscasProntas.TipoDeBusca.ManualDoModelo);
+
+        Assert.Contains($"/{slug}/", direto.Url);
+    }
+
+    [Fact]
+    public void Marca_FORA_do_mapa_nao_ganha_link_chutado()
+    {
+        // Chutar o slug mandaria a recepção para a home de um site de manuais, e parecer que o
+        // sistema achou o manual é pior que não oferecer o botão.
+        var exotica = new BuscasProntas.Veiculo("JAC", "T40", null, 2019, VehicleCategory.Car);
+        var buscas = BuscasProntas.Para(exotica);
+
+        Assert.DoesNotContain(buscas, b => b.Tipo == BuscasProntas.TipoDeBusca.ManualDoModelo);
+        Assert.DoesNotContain(buscas, b => b.Tipo == BuscasProntas.TipoDeBusca.SiteDaMontadora);
+        // E continua com as buscas genéricas, que sempre funcionam.
+        Assert.Contains(buscas, b => b.Tipo == BuscasProntas.TipoDeBusca.Diagrama);
+        Assert.Contains(buscas, b => b.Tipo == BuscasProntas.TipoDeBusca.Manual);
+    }
+
+    [Fact]
+    public void Sem_ANO_nao_ha_link_direto_porque_a_url_ficaria_quebrada()
+    {
+        var semAno = new BuscasProntas.Veiculo("Honda", "Civic", null, null, VehicleCategory.Car);
+        var buscas = BuscasProntas.Para(semAno);
+
+        // `/honda/civic-/manual` não é link, é erro.
+        Assert.DoesNotContain(buscas, b => b.Tipo == BuscasProntas.TipoDeBusca.ManualDoModelo);
+        // A busca no site da montadora não depende do ano e continua lá.
+        Assert.Contains(buscas, b => b.Tipo == BuscasProntas.TipoDeBusca.SiteDaMontadora);
+    }
+
+    [Fact]
+    public void A_busca_no_site_da_montadora_restringe_ao_dominio_e_nao_repete_a_marca()
+    {
+        var noSite = Buscar(BuscasProntas.Para(Gol), BuscasProntas.TipoDeBusca.SiteDaMontadora);
+
+        Assert.Contains("site%3Avw.com.br", noSite.Url);
+        Assert.Equal("No site da Volkswagen", noSite.Rotulo);
+        // Dentro do site da VW, "Volkswagen" no termo só estreita sem informar.
+        Assert.DoesNotContain("olkswagen", noSite.Termo);
+        Assert.Contains("Gol", noSite.Termo);
+    }
+
+    [Fact]
+    public void Fusivel_tem_busca_PROPRIA_e_vai_para_imagens()
+    {
+        // O dono citou o diagrama de fusíveis como o resultado mais útil que achou — é procura
+        // própria, não um "diagrama" qualquer.
+        var f = Buscar(BuscasProntas.Para(Cg160), BuscasProntas.TipoDeBusca.Fusiveis);
+
+        Assert.Contains("fus", f.Termo);
+        Assert.Contains("ia=images", f.Url);
+    }
+
+    [Fact]
+    public void Os_de_referencia_vem_ANTES_das_buscas_genericas()
+    {
+        // Link direto vale mais que busca, e busca num site que só publica manual vale mais que
+        // busca na internet inteira — então a ordem da lista é a ordem da tela.
+        var buscas = BuscasProntas.Para(Gol, "freios");
+
+        Assert.Equal(BuscasProntas.TipoDeBusca.ManualDoModelo, buscas[0].Tipo);
+        Assert.Equal(BuscasProntas.TipoDeBusca.SiteDaMontadora, buscas[1].Tipo);
     }
 }

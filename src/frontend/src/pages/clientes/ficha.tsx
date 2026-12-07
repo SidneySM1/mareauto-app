@@ -2,32 +2,20 @@
 // histórico, veículos e histórico de OS (slots dos módulos `veiculos`/`os`), mensagens, lembretes e
 // ações de LGPD. No celular as seções viram acordeão e as ações ficam no topo, ao alcance do polegar.
 import { type ReactNode, useState } from "react";
-import { useNavigate, useParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-    Building02,
-    Calendar,
-    ChevronDown,
-    Copy01,
-    Download01,
-    Edit03,
-    MessageChatCircle,
-    Phone,
-    Plus,
-    Trash01,
-    User01,
-    UserX01,
-} from "@untitledui/icons";
+import { Building02, Calendar, ChevronDown, Copy01, Download01, Edit03, MessageChatCircle, Phone, Plus, Trash01, User01, UserX01 } from "@untitledui/icons";
+import { useNavigate, useParams } from "react-router";
+import { ConfirmModal } from "@/components/application/modals/confirm-modal";
 import { Badge } from "@/components/base/badges/badges";
 import { Button } from "@/components/base/buttons/button";
-import { ConfirmModal } from "@/components/application/modals/confirm-modal";
 import { ConsentToggle } from "@/components/features/clientes/consent-toggle";
 import { ContatoFormSheet } from "@/components/features/clientes/contato-form-sheet";
 import { CustomerFormSheet } from "@/components/features/clientes/customer-form-sheet";
+import { SelosDoCliente } from "@/components/features/niveis/selo-de-nivel";
 import { EmptyState } from "@/components/shared/empty-state";
 import { ErrorState } from "@/components/shared/error-state";
-import { SkeletonCard } from "@/components/shared/skeleton-card";
 import { Can } from "@/components/shared/role-gate";
+import { SkeletonCard } from "@/components/shared/skeleton-card";
 import { errorMessage } from "@/lib/api";
 import { type ContatoCliente, clientesApi, clientesKeys } from "@/lib/api/clientes";
 import type { ConsentPurpose } from "@/lib/api/types";
@@ -36,8 +24,8 @@ import { CONSENT_SOURCE_LABELS } from "@/lib/labels/clientes";
 import { notify } from "@/lib/notify";
 import { useSettings } from "@/lib/settings";
 import { copyText } from "@/utils/copy-text";
-import { telLink, whatsAppLink } from "@/utils/phone";
 import { cx } from "@/utils/cx";
+import { telLink, whatsAppLink } from "@/utils/phone";
 
 function formatarData(iso: string | null | undefined, comHora = false) {
     if (!iso) return "—";
@@ -182,12 +170,7 @@ export default function ClienteFichaPage() {
     if (consulta.isError || !cliente) {
         return (
             <div className="flex flex-col gap-6 px-4 py-6 lg:px-8">
-                <ErrorState
-                    error={consulta.error}
-                    title="Não deu para abrir o cliente."
-                    onRetry={() => consulta.refetch()}
-                    isRetrying={consulta.isFetching}
-                />
+                <ErrorState error={consulta.error} title="Não deu para abrir o cliente." onRetry={() => consulta.refetch()} isRetrying={consulta.isFetching} />
                 <Button color="secondary" size="lg" className="min-h-11 self-start" onClick={() => navigate("/clientes")}>
                     Voltar para Clientes
                 </Button>
@@ -209,6 +192,10 @@ export default function ClienteFichaPage() {
                     <div className="flex min-w-0 flex-col gap-1">
                         <div className="flex flex-wrap items-center gap-2">
                             <h1 className="text-display-xs font-semibold text-primary">{cliente.nomeFantasia || cliente.nome}</h1>
+                            {/* Selo de nível na ficha (NIVEIS §1.5; API §25): `md` porque aqui é
+                                cabeçalho, não linha de lista. O nome e a cor da marca Cliente+ vêm
+                                no próprio selo — a oficina pode tê-la chamado de "Parceiro". */}
+                            <SelosDoCliente selo={cliente.selo} nomeVip={cliente.selo?.vipNome} corVip={cliente.selo?.vipCor} size="md" />
                             <Badge color="gray" size="sm" type="modern">
                                 {cliente.tipoRotulo}
                             </Badge>
@@ -282,15 +269,10 @@ export default function ClienteFichaPage() {
                                         .join(", ") || null
                                 }
                             />
-                            <Dado
-                                rotulo="Desconto contratual"
-                                valor={cliente.descontoPadrao != null ? `${cliente.descontoPadrao}%` : null}
-                            />
+                            <Dado rotulo="Desconto contratual" valor={cliente.descontoPadrao != null ? `${cliente.descontoPadrao}%` : null} />
                             <Dado rotulo="Última visita" valor={formatarData(cliente.resumo.ultimaVisita)} />
                         </dl>
-                        {cliente.observacoes && (
-                            <p className="rounded-lg bg-secondary p-3 text-sm whitespace-pre-line text-secondary">{cliente.observacoes}</p>
-                        )}
+                        {cliente.observacoes && <p className="rounded-lg bg-secondary p-3 text-sm whitespace-pre-line text-secondary">{cliente.observacoes}</p>}
                         {cliente.tags && cliente.tags.length > 0 && (
                             <div className="flex flex-wrap gap-2">
                                 {cliente.tags.map((tag) => (
@@ -474,13 +456,7 @@ export default function ClienteFichaPage() {
                                 </Button>
                             </Can>
                             {podeEditar && cliente.ativo && (
-                                <Button
-                                    color="secondary"
-                                    size="md"
-                                    iconLeading={UserX01}
-                                    className="min-h-11"
-                                    onClick={() => setConfirmacao("desativar")}
-                                >
+                                <Button color="secondary" size="md" iconLeading={UserX01} className="min-h-11" onClick={() => setConfirmacao("desativar")}>
                                     Desativar cliente
                                 </Button>
                             )}
@@ -530,8 +506,8 @@ export default function ClienteFichaPage() {
                 onConfirm={() => anonimizar.mutate()}
                 onClose={() => setConfirmacao(null)}
             >
-                Nome, telefone, documento, e-mail e endereço são apagados e os links já enviados param de funcionar. As ordens de serviço e o
-                financeiro continuam. Não dá para desfazer.
+                Nome, telefone, documento, e-mail e endereço são apagados e os links já enviados param de funcionar. As ordens de serviço e o financeiro
+                continuam. Não dá para desfazer.
             </ConfirmModal>
 
             <ConfirmModal

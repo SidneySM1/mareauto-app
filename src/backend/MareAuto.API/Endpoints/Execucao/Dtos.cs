@@ -177,6 +177,12 @@ public sealed record FotoDaEtapaDto(
     DateTime? Em);
 
 /// <summary>Pré-conferência de "marcar pronto" (EXE-06).</summary>
+/// <param name="AutonomiaDoNivel">
+/// O nível desta pessoa dispensa a conferência de outra (NIVEIS §3.3): ela pode fechar uma OS que não
+/// é dela. <c>false</c> com o módulo desligado. A tela usa isto para EXPLICAR o botão habilitado numa
+/// OS de outro mecânico — botão que aparece sem motivo é botão em que ninguém confia.
+/// </param>
+/// <param name="NivelNome">Nível que concedeu a autonomia; nulo quando não há.</param>
 public sealed record PreProntoDto(
     bool PodeMarcar,
     IReadOnlyList<string> Motivos,
@@ -186,7 +192,9 @@ public sealed record PreProntoDto(
     IReadOnlyList<string> ChecklistPendente,
     int CronometrosAbertos,
     bool ExigeFotoDepois,
-    bool TemFotoDepois);
+    bool TemFotoDepois,
+    bool AutonomiaDoNivel = false,
+    string? NivelNome = null);
 
 // ─────────────────────────────── Corpos de requisição ───────────────────────────────
 

@@ -2,21 +2,23 @@
 // A aba "Plano preventivo" é do módulo `manutencao`: aqui fica um SLOT comentado, não um texto
 // provisório escondido — quando `manutencao` entregar `PlanTable`, troca-se o conteúdo do slot.
 import { type ReactNode, useState } from "react";
-import { Link, useParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Image01, RefreshCw01, Speedometer02, Target04 } from "@untitledui/icons";
+import { ArrowLeft, BookOpen01, Image01, RefreshCw01, Speedometer02, Target04 } from "@untitledui/icons";
+import { Link, useParams } from "react-router";
 import { Badge } from "@/components/base/badges/badges";
-import { Button } from "@/components/base/buttons/button";
 import { ButtonGroup, ButtonGroupItem } from "@/components/base/button-group/button-group";
-import { ErrorState } from "@/components/shared/error-state";
+import { Button } from "@/components/base/buttons/button";
+import { ManuaisSheet } from "@/components/features/tecnico/manuais-sheet";
+import { RegistrarKmSheet } from "@/components/features/veiculos/registrar-km-sheet";
 import { EmptyState } from "@/components/shared/empty-state";
+import { ErrorState } from "@/components/shared/error-state";
 import { PlateBadge } from "@/components/shared/plate-badge";
 import { SkeletonCard } from "@/components/shared/skeleton-card";
 import { VehiclePreview } from "@/components/shared/vehicle-preview";
-import { RegistrarKmSheet } from "@/components/features/veiculos/registrar-km-sheet";
 import { ApiError, errorMessage } from "@/lib/api";
 import { type KmDoHistorico, veiculosApi, veiculosKeys } from "@/lib/api/veiculos";
 import { useAuth } from "@/lib/auth";
+import { kmPorSemana } from "@/lib/labels/base";
 import {
     FUEL_TYPE_LABELS,
     MILEAGE_SOURCE_LABELS,
@@ -25,9 +27,8 @@ import {
     VEHICLE_STATUS_COLORS,
     VEHICLE_STATUS_LABELS,
 } from "@/lib/labels/veiculos";
-import { kmPorSemana } from "@/lib/labels/base";
-import { formatKm } from "@/utils/km";
 import { notify } from "@/lib/notify";
+import { formatKm } from "@/utils/km";
 
 type Aba = "plano" | "historico" | "dados" | "radar";
 
@@ -46,6 +47,7 @@ export default function VeiculoFichaPage() {
 
     const [aba, setAba] = useState<Aba>("plano");
     const [kmAberto, setKmAberto] = useState(false);
+    const [manuaisAberto, setManuaisAberto] = useState(false);
 
     const ficha = useQuery({
         queryKey: veiculosKeys.ficha(tenantId, id),
@@ -57,10 +59,7 @@ export default function VeiculoFichaPage() {
         mutationFn: () => veiculosApi.atualizarFipe(id),
         onSuccess: (r) => {
             queryClient.invalidateQueries({ queryKey: veiculosKeys.ficha(tenantId, id) });
-            notify.success(
-                r.valor ? `FIPE atualizada: ${moeda(r.valor)}` : "FIPE atualizada",
-                r.mesReferencia ? `Referência ${r.mesReferencia}` : undefined,
-            );
+            notify.success(r.valor ? `FIPE atualizada: ${moeda(r.valor)}` : "FIPE atualizada", r.mesReferencia ? `Referência ${r.mesReferencia}` : undefined);
         },
         onError: (e) => {
             if (e instanceof ApiError && e.code === "fipe_sem_codigos") {
@@ -81,8 +80,7 @@ export default function VeiculoFichaPage() {
     });
 
     const alterarRadar = useMutation({
-        mutationFn: (excluido: boolean) =>
-            veiculosApi.alterarRadar(id, excluido, excluido ? "Pedido do cliente / decisão da oficina" : undefined),
+        mutationFn: (excluido: boolean) => veiculosApi.alterarRadar(id, excluido, excluido ? "Pedido do cliente / decisão da oficina" : undefined),
         onSuccess: (r) => {
             queryClient.invalidateQueries({ queryKey: veiculosKeys.ficha(tenantId, id) });
             notify.success(r.radarExcluido ? "Veículo fora do Radar" : "Veículo volta a ser sugerido no Radar");
@@ -156,14 +154,16 @@ export default function VeiculoFichaPage() {
                             </Button>
                         )}
                         {podeEditar && (
-                            <Button
-                                size="md"
-                                color="secondary"
-                                className="min-h-11"
-                                iconLeading={Speedometer02}
-                                onClick={() => setKmAberto(true)}
-                            >
+                            <Button size="md" color="secondary" className="min-h-11" iconLeading={Speedometer02} onClick={() => setKmAberto(true)}>
                                 Registrar km
+                            </Button>
+                        )}
+                        {/* Biblioteca técnica (API §26): a gaveta abre com ESTE carro resolvido, sem
+                            ninguém digitar marca, família e ano de novo. `tecnico.ver` é de toda a
+                            oficina — o mecânico consulta; quem edita o acervo é outra permissão. */}
+                        {can("tecnico.ver") && (
+                            <Button size="md" color="secondary" className="min-h-11" iconLeading={BookOpen01} onClick={() => setManuaisAberto(true)}>
+                                Manuais e diagramas
                             </Button>
                         )}
                     </div>
@@ -221,7 +221,7 @@ export default function VeiculoFichaPage() {
                     </div>
 
                     <Cartao titulo="Quilometragem">
-                        <p className="text-display-xs font-semibold tabular-nums text-primary">{formatKm(veiculo.kmAtual)}</p>
+                        <p className="text-display-xs font-semibold text-primary tabular-nums">{formatKm(veiculo.kmAtual)}</p>
                         <p className="text-sm text-tertiary">
                             {mediaDiariaKm !== null
                                 ? `Roda uns ${kmPorSemana(mediaDiariaKm)} km por semana`
@@ -234,9 +234,7 @@ export default function VeiculoFichaPage() {
                         {fipe?.valor ? (
                             <>
                                 <p className="text-lg font-semibold text-primary">{moeda(fipe.valor)}</p>
-                                <p className="text-sm text-tertiary">
-                                    {[fipe.codigo, fipe.mesReferencia].filter(Boolean).join(" · ") || "Sem referência"}
-                                </p>
+                                <p className="text-sm text-tertiary">{[fipe.codigo, fipe.mesReferencia].filter(Boolean).join(" · ") || "Sem referência"}</p>
                             </>
                         ) : (
                             <p className="text-sm text-tertiary">Sem valor FIPE neste veículo.</p>
@@ -263,7 +261,7 @@ export default function VeiculoFichaPage() {
                         <Cartao titulo="Radar">
                             <p className="text-sm text-tertiary">
                                 {ficha.data.radarExcluido
-                                    ? ficha.data.radarExcluidoMotivo ?? "Este veículo não entra nas sugestões."
+                                    ? (ficha.data.radarExcluidoMotivo ?? "Este veículo não entra nas sugestões.")
                                     : "Este veículo entra nas sugestões do Radar."}
                             </p>
                             <Button
@@ -343,12 +341,22 @@ export default function VeiculoFichaPage() {
                 </section>
             </div>
 
-            <RegistrarKmSheet
-                open={kmAberto}
-                onClose={() => setKmAberto(false)}
-                veiculoId={id}
-                kmAtual={veiculo.kmAtual}
-                placa={veiculo.placaFormatada}
+            <RegistrarKmSheet open={kmAberto} onClose={() => setKmAberto(false)} veiculoId={id} kmAtual={veiculo.kmAtual} placa={veiculo.placaFormatada} />
+
+            {/* ATENÇÃO ao nome do campo: a prop é `ano`, e o `VeiculoResumo` traz `anoModelo`. A
+                categoria vem de `tecnicos`, que é onde a ficha a guarda. */}
+            <ManuaisSheet
+                isOpen={manuaisAberto}
+                onClose={() => setManuaisAberto(false)}
+                veiculoId={veiculo.id}
+                veiculo={{
+                    marca: veiculo.marca,
+                    familia: veiculo.familia,
+                    modelo: veiculo.modelo,
+                    ano: veiculo.anoModelo,
+                    categoria: tecnicos.categoria,
+                    placaFormatada: veiculo.placaFormatada,
+                }}
             />
         </div>
     );
@@ -390,7 +398,7 @@ function HistoricoDeKm({ registros }: { registros: KmDoHistorico[] }) {
                 {registros.map((r) => (
                     <li key={r.id} className="flex items-start justify-between gap-3 border-b border-secondary pb-3 last:border-b-0 last:pb-0">
                         <div className="flex flex-col gap-0.5">
-                            <span className="text-sm font-semibold tabular-nums text-primary">{formatKm(r.km)}</span>
+                            <span className="text-sm font-semibold text-primary tabular-nums">{formatKm(r.km)}</span>
                             <span className="text-xs text-tertiary">
                                 {new Date(r.em).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })} ·{" "}
                                 {MILEAGE_SOURCE_LABELS[r.origem] ?? r.origemRotulo}
@@ -411,7 +419,10 @@ function HistoricoDeKm({ registros }: { registros: KmDoHistorico[] }) {
 
 /** Evolução do km em barras simples — sem biblioteca de gráfico, lê bem em 390px. */
 function EvolucaoDeKm({ registros }: { registros: KmDoHistorico[] }) {
-    const pontos = registros.filter((r) => !r.correcao).slice(0, 8).reverse();
+    const pontos = registros
+        .filter((r) => !r.correcao)
+        .slice(0, 8)
+        .reverse();
     if (pontos.length < 2) return null;
 
     const maior = Math.max(...pontos.map((p) => p.km));
