@@ -256,9 +256,15 @@ public sealed class AttachmentService
             .OrderBy(a => a.CreatedAt)
             .ToListAsync(ct);
 
-    /// <summary>URL servível do anexo (token curto no provedor local; pré-assinada no S3).</summary>
-    public string? Url(Attachment anexo) =>
-        string.IsNullOrEmpty(anexo.StorageKey) ? null : _storage.GetUrl(anexo.StorageKey);
+    /// <summary>
+    /// URL servível do anexo (token curto no provedor local; pré-assinada no S3).
+    ///
+    /// <paramref name="validade"/> existe para a mídia do WhatsApp: a mensagem pode esperar a janela
+    /// de envio e os retries, e com o TTL padrão de uma hora a foto venceria antes de o provedor
+    /// buscá-la (INTEGRACOES §8 fixa 7 dias para esse caso).
+    /// </summary>
+    public string? Url(Attachment anexo, TimeSpan? validade = null) =>
+        string.IsNullOrEmpty(anexo.StorageKey) ? null : _storage.GetUrl(anexo.StorageKey, validade);
 
     /// <summary>Converte <c>data:image/png;base64,AAA…</c> (ou base64 puro) em bytes; <c>null</c> se não der.</summary>
     public static byte[]? BytesDeDataUrl(string? dataUrl)

@@ -84,8 +84,7 @@ export function RuleSlideout({ evento, onClose, onSalvar, isSalvando, somenteLei
         setErro(null);
     }, [evento]);
 
-    const alternar = <T,>(lista: T[], item: T, set: (v: T[]) => void) =>
-        set(lista.includes(item) ? lista.filter((x) => x !== item) : [...lista, item]);
+    const alternar = <T,>(lista: T[], item: T, set: (v: T[]) => void) => set(lista.includes(item) ? lista.filter((x) => x !== item) : [...lista, item]);
 
     const salvar = async () => {
         if (!evento) return;
@@ -166,10 +165,16 @@ export function RuleSlideout({ evento, onClose, onSalvar, isSalvando, somenteLei
                             <input
                                 value={grupoJid}
                                 onChange={(e) => setGrupoJid(e.target.value)}
-                                placeholder="Em branco = grupo padrão de Integrações"
+                                placeholder="Em branco = grupo da oficina"
                                 disabled={somenteLeitura}
                                 className="h-11 rounded-lg bg-primary px-3 text-md text-primary ring-1 ring-primary outline-focus-ring ring-inset placeholder:text-placeholder focus-visible:outline-2"
                             />
+                            {/* O grupo é configurado em UM lugar (Integrações › WhatsApp, com a lista
+                                de grupos do número). Este campo é a exceção: um evento que vai para
+                                outro grupo, como o dos mecânicos. */}
+                            <span className="text-xs text-tertiary">
+                                Vazio usa o grupo escolhido em Configurações › Integrações › WhatsApp. Preencha só para mandar este evento a outro grupo.
+                            </span>
                         </label>
                     )}
 
@@ -202,9 +207,7 @@ export function RuleSlideout({ evento, onClose, onSalvar, isSalvando, somenteLei
                                 />
                             ))}
                         </div>
-                        <p className="mt-2 text-xs text-tertiary">
-                            Ex.: oficina sem estoquista — o pedido de peça cai na Recepção em vez de sumir.
-                        </p>
+                        <p className="mt-2 text-xs text-tertiary">Ex.: oficina sem estoquista — o pedido de peça cai na Recepção em vez de sumir.</p>
                     </DrawerSection>
 
                     <Select

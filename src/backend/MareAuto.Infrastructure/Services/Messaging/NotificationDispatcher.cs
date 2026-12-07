@@ -5,6 +5,7 @@ using MareAuto.Domain.Enums;
 using MareAuto.Domain.Events;
 using MareAuto.Infrastructure.Data;
 using MareAuto.Infrastructure.Services.Common;
+using MareAuto.Infrastructure.Services.Integrations;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
@@ -32,6 +33,7 @@ public sealed class NotificationDispatcher : INotificationDispatcher
     private readonly IActivityLogger _log;
     private readonly IPublicLinkTokens _tokens;
     private readonly IConfiguration _cfg;
+    private readonly IIntegrationSettingsReader? _integracoes;
     private readonly ILogger<NotificationDispatcher> _logger;
 
     /// <summary>
@@ -49,7 +51,8 @@ public sealed class NotificationDispatcher : INotificationDispatcher
         IActivityLogger log,
         IPublicLinkTokens tokens,
         IConfiguration cfg,
-        ILogger<NotificationDispatcher> logger)
+        ILogger<NotificationDispatcher> logger,
+        IIntegrationSettingsReader? integracoes = null)
     {
         _db = db;
         _destinatarios = destinatarios;
@@ -60,6 +63,7 @@ public sealed class NotificationDispatcher : INotificationDispatcher
         _tokens = tokens;
         _cfg = cfg;
         _logger = logger;
+        _integracoes = integracoes;
     }
 
     public async Task DispatchAsync(IDomainEvent evento, CancellationToken ct)
@@ -288,7 +292,12 @@ public sealed class NotificationDispatcher : INotificationDispatcher
         IReadOnlyList<MessageTemplate> templates, MessagingSeedDefaults.EventoPadrao? padrao,
         IReadOnlyDictionary<string, object?> vars, TenantSettings settings, string fusoId, CancellationToken ct)
     {
-        var jid = RecipientResolver.GrupoJid(regra, evento);
+        // O JID vem de três lugares, nesta ordem: o evento (caso raro, quando quem publica sabe o
+        // grupo), a REGRA (um grupo diferente para um evento específico) e, por último, o GRUPO DA
+        // OFICINA configurado em Integrações › WhatsApp. O terceiro é o que faz a configuração ser
+        // em UM lugar: sem ele, ligar o grupo exigiria colar o mesmo JID nas 6 regras que têm texto
+        // de grupo — e a sétima, quando alguém acrescentasse, nasceria muda.
+        var jid = RecipientResolver.GrupoJid(regra, evento) ?? await GrupoDaOficinaAsync(tenantId, ct);
         if (jid is null)
         {
             _logger.LogDebug("Evento {EventKey} tem canal de grupo, mas o tenant não escolheu um JID.", evento.EventKey);
@@ -311,6 +320,23 @@ public sealed class NotificationDispatcher : INotificationDispatcher
             regra.WindowKind, reactive: false, settings, fusoId);
         _db.OutboxMessages.Add(mensagem);
         return 1;
+    }
+
+    /// <summary>
+    /// Grupo da oficina de Integrações › WhatsApp (<c>UazapiConfig.GrupoJid</c>). <c>null</c> sem o
+    /// módulo de integrações, sem linha, com a linha desligada ou com o campo vazio — e aí nenhum
+    /// evento de grupo sai, que é o comportamento certo: mandar para um grupo que a oficina não
+    /// escolheu seria vazar movimento de OS em qualquer conversa.
+    /// </summary>
+    private async Task<string?> GrupoDaOficinaAsync(Guid tenantId, CancellationToken ct)
+    {
+        if (_integracoes is null) return null;
+
+        var snap = await _integracoes.GetAsync<UazapiConfig, UazapiSecrets>(tenantId, IntegrationProviders.Uazapi, ct);
+        if (snap is null || !snap.Enabled) return null;
+
+        var jid = snap.Config.GrupoJid?.Trim();
+        return string.IsNullOrWhiteSpace(jid) ? null : jid;
     }
 
     /// <summary>

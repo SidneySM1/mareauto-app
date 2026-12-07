@@ -26,9 +26,15 @@ public sealed class CheckInService
     private readonly AttachmentService _anexos;
     private readonly OsTermos _termos;
     private readonly MileageService? _km;
+    private readonly IServiceOrderService? _os;
 
+    /// <summary>
+    /// <paramref name="os"/> serve só para montar o <c>OsContexto</c> do evento das fotos (OS-04).
+    /// Opcional porque o resto do check-in não precisa dele — sem a porta, as fotos não são avisadas
+    /// e o check-in continua funcionando.
+    /// </summary>
     public CheckInService(AppDbContext db, IUnitOfWork uow, IActivityLogger log, AcceptanceService aceites,
-        AttachmentService anexos, OsTermos termos, MileageService? km = null)
+        AttachmentService anexos, OsTermos termos, MileageService? km = null, IServiceOrderService? os = null)
     {
         _db = db;
         _uow = uow;
@@ -37,6 +43,7 @@ public sealed class CheckInService
         _anexos = anexos;
         _termos = termos;
         _km = km;
+        _os = os;
     }
 
     /// <summary>Uma avaria marcada no mapa.</summary>
@@ -212,6 +219,11 @@ public sealed class CheckInService
 
             inspecao.CompletedAt = DateTime.UtcNow;
             os.CheckInIncomplete = false;
+
+            // OS-04: as fotos da entrada vão para o cliente. UMA foto, não todas — cada mídia é uma
+            // mensagem de WhatsApp, e seis mensagens seguidas no mesmo número é o caminho mais curto
+            // para a Meta bloquear o chip da oficina. O texto leva o link público, onde estão todas.
+            await AvisarFotosDaEntradaAsync(os, pedido.AtorId, ct);
         }
 
         _log.Log(os.TenantId, pedido.AtorId, pedido.AtorNome ?? "Usuário", OsEventKeys.EntidadeOs, os.Id,
@@ -258,6 +270,60 @@ public sealed class CheckInService
         await _uow.CommitAsync(ct);
         return (aceite, null);
     }
+
+    /// <summary>
+    /// Publica <c>service_order.checkin_photos</c> com a MELHOR foto da entrada (OS-04).
+    ///
+    /// Três decisões, e cada uma evita um problema concreto:
+    ///
+    /// 1. <b>Uma foto, não todas.</b> Cada mídia é uma mensagem; seis seguidas no mesmo número é o
+    ///    caminho mais curto para a Meta bloquear o chip da oficina. O texto leva o link público,
+    ///    onde o cliente vê o álbum inteiro.
+    /// 2. <b>A frente do carro primeiro.</b> É a foto que o cliente reconhece como "meu carro"; um
+    ///    close de risco na porta, fora de contexto, parece cobrança de avaria.
+    /// 3. <b>Sem URL absoluta, vai só o texto.</b> O provedor de WhatsApp BUSCA a URL do servidor
+    ///    dele: um caminho relativo (<c>/api/arquivos/…</c>, que é o que sai sem
+    ///    <c>Storage:PublicBaseUrl</c>) não resolve, e a mensagem inteira falharia. Então degrada
+    ///    para texto em vez de quebrar — e o aviso fica no log para quem configura.
+    /// </summary>
+    private async Task AvisarFotosDaEntradaAsync(ServiceOrder os, Guid? atorId, CancellationToken ct)
+    {
+        if (_os is null) return;
+
+        var fotos = await _db.Attachments.AsNoTracking()
+            .Where(a => a.TenantId == os.TenantId && a.ServiceOrderId == os.Id
+                        && a.Stage == AttachmentStage.CheckIn && a.Kind == AttachmentKind.Photo
+                        && a.DeletedAt == null && a.UploadStatus == UploadStatus.Uploaded
+                        && a.StorageKey != "")
+            .ToListAsync(ct);
+
+        if (fotos.Count == 0) return;
+
+        var escolhida = fotos.FirstOrDefault(f => f.Slot == PhotoSlot.Front)
+                        ?? fotos.FirstOrDefault(f => f.Slot != PhotoSlot.Damage)
+                        ?? fotos[0];
+
+        // TTL longo de propósito: a mensagem pode esperar a janela de envio (08h–20h) e ainda ter
+        // três tentativas de retry. Com a URL assinada de 1 hora, a foto venceria antes de sair.
+        var url = _anexos.Url(escolhida, ValidadeDaMidia);
+        if (url is null || !url.StartsWith("http", StringComparison.OrdinalIgnoreCase))
+        {
+            _log.Log(os.TenantId, atorId, "Sistema", OsEventKeys.EntidadeOs, os.Id, "checkin.fotos_sem_url_publica",
+                new { fotos = fotos.Count, dica = "Defina Storage:PublicBaseUrl para a foto sair no WhatsApp." });
+            url = null;
+        }
+
+        var ctx = await _os.ContextoAsync(os.TenantId, os.Id, ct);
+        if (ctx is null) return;
+
+        _db.AddEvent(new ServiceOrderCheckInPhotosEvent(ctx, atorId, url, escolhida.FileName));
+    }
+
+    /// <summary>
+    /// Validade da URL assinada da mídia: 7 dias, como manda INTEGRACOES §8. É o prazo que cobre a
+    /// janela de envio, os retries e o cliente abrindo a foto no dia seguinte.
+    /// </summary>
+    private static readonly TimeSpan ValidadeDaMidia = TimeSpan.FromDays(7);
 
     private async Task<TenantSettings> SettingsAsync(Guid tenantId, CancellationToken ct) =>
         await _db.TenantSettings.IgnoreQueryFilters().AsNoTracking().FirstOrDefaultAsync(s => s.TenantId == tenantId, ct)

@@ -106,7 +106,9 @@ public static class MessagingSeedDefaults
         new("service_order.checkin_photos", "Fotos da entrada", GrupoCliente,
             "Fotos do check-in enviadas ao cliente para registro.",
             [WC], [], null, JC, null, 0, false, Info,
-            [Cliente("{{cliente.primeiroNome}}, 📸 separamos as fotos do seu {{veiculo.modelo}} na entrada (OS {{os.numero}}) para você guardar. Tudo registrado!")]),
+            // A FOTO vai anexada (uma só, a frente do carro) e o LINK leva ao álbum inteiro: seis
+            // mídias seguidas no mesmo número é o caminho mais curto para a Meta bloquear o chip.
+            [Cliente("{{cliente.primeiroNome}}, 📸 registramos o seu {{veiculo.modelo}} na entrada (OS {{os.numero}}). Todas as fotos ficam guardadas aqui: {{os.link}}")]),
 
         new("service_order.assigned", "OS atribuída a um mecânico", GrupoEquipe,
             "Mecânico (ou auxiliar) recebeu ou trocou de OS.",

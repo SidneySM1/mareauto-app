@@ -3,6 +3,8 @@ using MareAuto.Domain.Enums;
 using MareAuto.Domain.Events;
 using MareAuto.Infrastructure.Data;
 using MareAuto.Infrastructure.Services.Common;
+using MareAuto.Domain.Abstractions;
+using MareAuto.Infrastructure.Services.Integrations;
 using MareAuto.Infrastructure.Services.Messaging;
 using MareAuto.Infrastructure.Services.Security;
 using Microsoft.EntityFrameworkCore;
@@ -271,5 +273,176 @@ public sealed class NotificationDispatcherTests : MensagensTestBase
 
         var mensagem = Assert.Single(await db.OutboxMessages.IgnoreQueryFilters().ToListAsync());
         Assert.Equal("Oi Sidney, seu carro está no alinhamento agora.", mensagem.Body);
+    }
+
+    // ───────────────────────── grupo da oficina e mídia ─────────────────────────
+
+    /// <summary>
+    /// Leitor de integração com o JID do grupo que o teste quiser — é a configuração de
+    /// Integrações › WhatsApp (<c>UazapiConfig.GrupoJid</c>).
+    /// </summary>
+    private sealed class IntegracoesFake(string? grupoJid, bool habilitado = true) : IIntegrationSettingsReader
+    {
+        public Task<IntegrationSnapshot<TConfig, TSecrets>?> GetAsync<TConfig, TSecrets>(
+            Guid tenantId, string provider, CancellationToken ct)
+            where TConfig : class, new()
+            where TSecrets : class, new()
+        {
+            var config = new TConfig();
+            if (config is UazapiConfig uazapi) uazapi.GrupoJid = grupoJid;
+
+            return Task.FromResult<IntegrationSnapshot<TConfig, TSecrets>?>(
+                new IntegrationSnapshot<TConfig, TSecrets>(habilitado, config, new TSecrets(), IntegrationStatus.Ok, null, null));
+        }
+
+        public bool IsConfigured(Guid tenantId, string provider) => habilitado;
+
+        public void Invalidate(Guid tenantId, string provider) { }
+    }
+
+    private NotificationDispatcher CriarComGrupo(AppDbContext db, IMessagingLookup lookup, string? grupoJid,
+        bool habilitado = true) =>
+        new(db,
+            new RecipientResolver(db, lookup),
+            new TemplateRenderer(),
+            new SendWindowCalculator(),
+            new DedupePolicy(db),
+            new ActivityLogger(db, Tenant),
+            new PublicLinkTokens(Config),
+            Config,
+            NullLogger<NotificationDispatcher>.Instance,
+            new IntegracoesFake(grupoJid, habilitado));
+
+    private static ClienteMensagens ClienteDemo(Guid id) => new(id, "Sidney Mota", "5585999990000", true, true, false);
+
+    [Fact]
+    public async Task Grupo_da_oficina_configurado_em_integracoes_vale_para_as_regras_sem_jid()
+    {
+        await using var db = NovoDb();
+        await SemearAsync(db);
+        var clienteId = Guid.CreateVersion7();
+        var lookup = new LookupFake { Cliente = ClienteDemo(clienteId) };
+
+        // Nenhuma regra tem GroupJid: antes disto, ligar o grupo exigia colar o mesmo JID em 6 regras
+        // — e a sétima, acrescentada depois, nasceria muda.
+        await CriarComGrupo(db, lookup, "12036304@g.us")
+            .DispatchAsync(EventoDeOs(TenantId, "service_order.checked_in", clienteId, Guid.CreateVersion7()), default);
+        await db.SaveChangesAsync();
+
+        var paraOGrupo = await db.OutboxMessages.IgnoreQueryFilters()
+            .Where(m => m.Destination == "12036304@g.us").ToListAsync();
+
+        Assert.Single(paraOGrupo);
+        // Texto de GRUPO: placa parcial, nunca a placa inteira (MSG-09).
+        Assert.Contains("ABC-1*23", paraOGrupo[0].Body);
+        Assert.DoesNotContain("ABC-1D23", paraOGrupo[0].Body);
+    }
+
+    [Fact]
+    public async Task Sem_grupo_configurado_nenhuma_mensagem_de_grupo_sai()
+    {
+        await using var db = NovoDb();
+        await SemearAsync(db);
+        var clienteId = Guid.CreateVersion7();
+        var lookup = new LookupFake { Cliente = ClienteDemo(clienteId) };
+
+        // Mandar para um grupo que a oficina não escolheu seria vazar movimento de OS numa conversa
+        // qualquer: sem JID, o canal de grupo simplesmente não produz mensagem.
+        await CriarComGrupo(db, lookup, grupoJid: null)
+            .DispatchAsync(EventoDeOs(TenantId, "service_order.checked_in", clienteId, Guid.CreateVersion7()), default);
+        await db.SaveChangesAsync();
+
+        Assert.Empty(await db.OutboxMessages.IgnoreQueryFilters()
+            .Where(m => m.Destination.EndsWith("@g.us")).ToListAsync());
+    }
+
+    [Fact]
+    public async Task Integracao_do_whatsapp_desligada_nao_manda_para_o_grupo()
+    {
+        await using var db = NovoDb();
+        await SemearAsync(db);
+        var clienteId = Guid.CreateVersion7();
+        var lookup = new LookupFake { Cliente = ClienteDemo(clienteId) };
+
+        await CriarComGrupo(db, lookup, "12036304@g.us", habilitado: false)
+            .DispatchAsync(EventoDeOs(TenantId, "service_order.checked_in", clienteId, Guid.CreateVersion7()), default);
+        await db.SaveChangesAsync();
+
+        Assert.Empty(await db.OutboxMessages.IgnoreQueryFilters()
+            .Where(m => m.Destination.EndsWith("@g.us")).ToListAsync());
+    }
+
+    [Fact]
+    public async Task Jid_da_regra_ganha_do_grupo_da_oficina()
+    {
+        await using var db = NovoDb();
+        await SemearAsync(db);
+        var clienteId = Guid.CreateVersion7();
+        var lookup = new LookupFake { Cliente = ClienteDemo(clienteId) };
+
+        // Um evento pode ir para um grupo DIFERENTE (ex.: só o dos mecânicos): a regra manda.
+        var regra = await db.NotificationRules.IgnoreQueryFilters()
+            .FirstAsync(r => r.EventKey == "service_order.checked_in");
+        regra.GroupJid = "99999@g.us";
+        await db.SaveChangesAsync();
+
+        await CriarComGrupo(db, lookup, "12036304@g.us")
+            .DispatchAsync(EventoDeOs(TenantId, "service_order.checked_in", clienteId, Guid.CreateVersion7()), default);
+        await db.SaveChangesAsync();
+
+        var destinos = await db.OutboxMessages.IgnoreQueryFilters()
+            .Where(m => m.Destination.EndsWith("@g.us")).Select(m => m.Destination).ToListAsync();
+
+        Assert.Equal(["99999@g.us"], destinos);
+    }
+
+    [Fact]
+    public async Task Fotos_da_entrada_viram_mensagem_de_midia_com_a_foto_anexada()
+    {
+        await using var db = NovoDb();
+        await SemearAsync(db);
+        var clienteId = Guid.CreateVersion7();
+        var lookup = new LookupFake { Cliente = ClienteDemo(clienteId) };
+
+        var url = "https://oficina.exemplo/api/arquivos/tenants/x/os/frente.jpg?t=1.abc";
+        await Criar(db, lookup).DispatchAsync(
+            EventoDeOs(TenantId, "service_order.checkin_photos", clienteId, Guid.CreateVersion7(),
+                (DomainEventKeys.MidiaUrl, url), (DomainEventKeys.MidiaTipo, "image"), (DomainEventKeys.MidiaNome, "frente.jpg")),
+            default);
+        await db.SaveChangesAsync();
+
+        var mensagem = Assert.Single(await db.OutboxMessages.IgnoreQueryFilters()
+            .Where(m => m.EventKey == "service_order.checkin_photos").ToListAsync());
+
+        Assert.Equal(OutboxChannel.WhatsAppMedia, mensagem.Channel);
+        Assert.Equal(url, mensagem.MediaUrl);
+        Assert.Equal("image", mensagem.MediaType);
+        Assert.Equal("frente.jpg", mensagem.MediaName);
+        // O corpo é a LEGENDA da foto e leva o link do álbum: só UMA mídia vai anexada, porque seis
+        // mensagens seguidas no mesmo número é o caminho curto para a Meta bloquear o chip.
+        Assert.Contains("registramos", mensagem.Body);
+        Assert.Contains("/p/os/abc", mensagem.Body);
+    }
+
+    [Fact]
+    public async Task Sem_url_publica_as_fotos_saem_como_texto_e_nao_quebram()
+    {
+        await using var db = NovoDb();
+        await SemearAsync(db);
+        var clienteId = Guid.CreateVersion7();
+        var lookup = new LookupFake { Cliente = ClienteDemo(clienteId) };
+
+        // É o que acontece sem `Storage:PublicBaseUrl`: o provedor não conseguiria buscar a imagem,
+        // então a mensagem vale como texto em vez de falhar inteira.
+        await Criar(db, lookup).DispatchAsync(
+            EventoDeOs(TenantId, "service_order.checkin_photos", clienteId, Guid.CreateVersion7()), default);
+        await db.SaveChangesAsync();
+
+        var mensagem = Assert.Single(await db.OutboxMessages.IgnoreQueryFilters()
+            .Where(m => m.EventKey == "service_order.checkin_photos").ToListAsync());
+
+        Assert.Equal(OutboxChannel.WhatsAppText, mensagem.Channel);
+        Assert.Null(mensagem.MediaUrl);
+        Assert.Contains("registramos", mensagem.Body);
     }
 }

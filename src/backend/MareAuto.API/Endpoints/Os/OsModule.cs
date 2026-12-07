@@ -73,7 +73,9 @@ public static class OsModule
             sp.GetRequiredService<AcceptanceService>(),
             sp.GetRequiredService<AttachmentService>(),
             sp.GetRequiredService<OsTermos>(),
-            sp.GetService<MileageService>()));
+            sp.GetService<MileageService>(),
+            // Só para montar o OsContexto do evento das fotos da entrada (OS-04).
+            sp.GetRequiredService<IServiceOrderService>()));
 
         services.AddScoped(sp => new DeliveryService(
             sp.GetRequiredService<AppDbContext>(),
