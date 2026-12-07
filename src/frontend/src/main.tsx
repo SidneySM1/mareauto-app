@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { I18nProvider } from "react-aria";
 import { createRoot } from "react-dom/client";
-import { BrowserRouter, Route, type RouteObject, Routes } from "react-router";
+import { BrowserRouter, Navigate, Route, type RouteObject, Routes } from "react-router";
 import { Toaster } from "@/components/application/notifications/toaster";
 import { type AccessRule, RoleGate } from "@/components/shared/role-gate";
 import AppLayout from "@/layouts/app-layout";
@@ -21,6 +21,7 @@ import { catalogoRoutes } from "@/pages/catalogo/routes";
 import { clientesPublicRoutes, clientesRoutes } from "@/pages/clientes/routes";
 import { configuracoesRoutes } from "@/pages/configuracoes/routes";
 import { equipeRoutes } from "@/pages/equipe/routes";
+import { estoqueRoutes } from "@/pages/estoque/routes";
 import { financeiroRoutes } from "@/pages/financeiro/routes";
 import { garantiaRoutes } from "@/pages/garantias/routes";
 import { integracoesRoutes } from "@/pages/integracoes/routes";
@@ -32,6 +33,7 @@ import { orcamentoPublicRoutes, orcamentoRoutes } from "@/pages/orcamento/routes
 import { osPublicRoutes, osRoutes } from "@/pages/os/routes";
 import { execucaoRoutes } from "@/pages/patio/routes";
 import { pesquisaPublicRoutes, pesquisaRoutes } from "@/pages/pesquisas/routes";
+import { relatoriosRoutes } from "@/pages/relatorios/routes";
 import PlaceholderPage from "@/pages/placeholder";
 import SemAcessoPage from "@/pages/sem-acesso";
 import { veiculosRoutes } from "@/pages/veiculos/routes";
@@ -86,6 +88,8 @@ const MODULE_ROUTES: RouteObject[] = [
     // inútil — `pages/busca/routes.test.tsx` trava exatamente isso.
     ...buscaRoutes,
     ...configuracoesRoutes,
+    ...relatoriosRoutes,
+    ...estoqueRoutes,
 ];
 
 // Públicas dos módulos: ficam FORA do AppLayout (sem sessão, sem menu).
@@ -118,15 +122,13 @@ createRoot(document.getElementById("root")!).render(
                                 {/* App (com sessão) */}
                                 <Route element={<AppLayout />}>
                                     {/* ── MÓDULOS: início dos placeholders (TELAS §3) ── */}
-                                    <Route path="/" element={ph("Início", "Painel da oficina por papel.")} />
                                     {/* os, orcamento e execucao (pátio): rotas reais em MODULE_ROUTES */}
                                     <Route path="/radar" element={gate(ph("Radar"), { permission: "radar.ver", module: "radar" })} />
-                                    {/* clientes, veiculos e catalogo: rotas reais em MODULE_ROUTES */}
-                                    <Route path="/estoque" element={gate(ph("Estoque"), { permission: "estoque.ver", module: "estoque" })} />
-                                    <Route path="/estoque/compras" element={gate(ph("Compras"), { permission: "estoque.comprar", module: "estoque" })} />
-                                    <Route path="/estoque/fornecedores" element={gate(ph("Fornecedores"), { permission: "estoque.ver", module: "estoque" })} />
+                                    {/* clientes, veiculos e catalogo: rotas reais em MODULE_ROUTES */}                                    {/* A aba Fornecedores do estoque é ATALHO (TELAS §3.19): a tela
+                                        completa é do catálogo (CAT-06). Redirecionar em vez de deixar
+                                        o placeholder evita uma terceira tela de fornecedor, vazia. */}
+                                    <Route path="/estoque/fornecedores" element={<Navigate to="/catalogo?aba=fornecedores" replace />} />
                                     {/* garantias, financeiro e lembretes: rotas reais em MODULE_ROUTES */}
-                                    <Route path="/relatorios" element={gate(ph("Relatórios"), { permission: "relatorios.gerencial" })} />
                                     {/* equipe, perfil, mensagens, notificacoes, integracoes e auditoria: rotas reais em MODULE_ROUTES */}
                                     {/* ── MÓDULOS: fim dos placeholders ── */}
                                     {renderRouteObjects(MODULE_ROUTES)}

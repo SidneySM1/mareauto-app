@@ -8,6 +8,7 @@ import { authApi } from "./auth";
 import { catalogoApi } from "./catalogo";
 import { clientesApi } from "./clientes";
 import { equipeApi } from "./equipe";
+import { estoqueApi } from "./estoque";
 import { execucaoApi } from "./execucao";
 import { financeiroApi } from "./financeiro";
 import { garantiaApi } from "./garantia";
@@ -20,6 +21,7 @@ import { mensagensApi } from "./mensagens";
 import { orcamentoApi } from "./orcamento";
 import { osApi } from "./os";
 import { pesquisasApi } from "./pesquisas";
+import { relatoriosApi } from "./relatorios";
 import { veiculosApi } from "./veiculos";
 
 export { ApiError, API_BASE, UNAUTHORIZED_EVENT, buildQuery, errorMessage, request, requestBlob, streamRequest } from "./client";
@@ -47,6 +49,8 @@ export const api = {
     lembretes: lembretesApi,
     busca: buscaApi,
     configuracoes: configuracoesApi,
+    relatorios: relatoriosApi,
+    estoque: estoqueApi,
 };
 
 export type Api = typeof api;

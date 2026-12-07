@@ -92,6 +92,11 @@ try
     // itens do catálogo, a execução pendura apontamento e pedido de peça nessas OS, e a garantia
     // nasce das OS entregues. Trocar a ordem aqui não quebra rota nenhuma, só esvazia o demo.
     builder.Services.AddOrcamento();
+    // Estoque ANTES da execução, e só por causa do seed: o demo da execução cria um pedido de peça
+    // e procura a peça no catálogo para ligar nele. O catálogo não semeia peça nenhuma (quem semeia
+    // é o estoque), então, com a ordem invertida, o pedido caía em texto livre e a fila do
+    // estoquista nascia vazia no demo — justamente a tela que o módulo existe para mostrar.
+    builder.Services.AddEstoque();
     builder.Services.AddExecucao();
     builder.Services.AddGarantia();
     builder.Services.AddFinanceiro();  // pagamentos demo saem das OS já entregues
@@ -101,7 +106,6 @@ try
     // Onda 2d. `configuracoes` e `estoque` consomem serviços da `execucao`; `radar` consome a OS,
     // os veículos e o KyLLM; `relatorios` lê de todo mundo, então vem por último.
     builder.Services.AddConfiguracoes();
-    builder.Services.AddEstoque();
     builder.Services.AddRadar();
     builder.Services.AddRelatorios();
     builder.Services.AddBusca();       // depois de AddClientes: reusa o ICustomerSearchService de lá

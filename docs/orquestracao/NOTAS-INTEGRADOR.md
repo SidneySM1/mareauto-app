@@ -486,3 +486,59 @@ O módulo apontou e eu apliquei: `IFileStorage.EhChavePublica` não tratava `ten
 ### Pendência que sobrou
 
 `BaiasEHorariosService` nasceu em `Services/Settings/` porque o módulo `agenda` só publicou serviço de LEITURA de disponibilidade. É candidato natural a virar `IAgendaSetupService` dentro do `agenda` numa onda futura: mover o arquivo e trocar o namespace.
+
+## Onda 2d — módulo `relatorios`
+
+53 testes de backend e 59 de front, todos executados. É o dono da tela inicial, que até agora dizia "Em construção".
+
+- **DI**: `AddRelatorios()` por último. Dois `IScheduledJob`: resumo diário (janela de 60 min a partir de `DailySummaryHour`) e semanal (desligado por padrão).
+- **Front**: **duas** rotas — `/` (Início, sem guarda) e `/relatorios`. `relatoriosNavItems` traz as keys `inicio` e `relatorios`, as duas iguais às da base.
+- **Migration**: `scheduled_report_runs`, com único `(tenant_id, report_key, run_date)` e `SummaryJson` como `jsonb`.
+- **Seed**: em `DemoAposPlano`, com números CONTADOS das OS entregues reais em vez de inventados.
+
+### Resolveu sozinho o problema do pacote grande
+
+`/relatorios` entra por `React.lazy` com o Suspense dentro do próprio elemento de rota, então o recharts (~100 KB comprimido) sai do pacote inicial. O Início fica em import direto porque é a rota `/` e NF-01 pede primeira interação abaixo de 1 s no 4G. É exatamente o desenho que eu tinha anotado como pendência quando medi 433 KB: o registro de abas da OS continua eager, só o componente pesado é tardio.
+
+### Três decisões técnicas que valem registrar
+
+1. **Soma por dia acontece em C#, não no banco.** O balde é o dia LOCAL da oficina e a coluna é UTC. Agrupar no banco exigiria `date_trunc` no PostgreSQL e `strftime` no SQLite: duas sintaxes, dois resultados, e o teste ficaria verde no SQLite enquanto a produção somaria o dia errado. Tem teto explícito (732 dias, 20.000 OS, 100.000 linhas de histórico).
+2. **Radar e estoque são lidos por tabela opcional**, resolvida pelo nome CLR da entidade no modelo do EF, com o identificador delimitado pelo gerador do provedor — por isso funciona no PostgreSQL e no SQLite. Sem a tabela, o cartão diz "ligue o Radar para ver" e **nunca mostra zero**, que seria mentira. Agora que as duas entidades entraram, dá para trocar por LINQ tipado.
+3. **Com o financeiro desligado, os indicadores de dinheiro vêm nulos, não zero.** Zero é um fato; nulo é "não sei". O resumo escreve travessão.
+
+### Paleta dos gráficos
+
+Usa o passo 400 das cores utilitárias porque o tema inverte 400 e 600 no escuro, e esse é o único par dentro da faixa de luminosidade nos dois modos. Validada para visão normal e para daltonismo. O único aviso é contraste abaixo de 3:1, compensado com legenda sempre presente, totais rotulados e a mesma informação em tabela e CSV. Sem pizza e sem dois eixos verticais.
+
+### Teste instável que eu consertei
+
+`pages/configuracoes/index.test.tsx` renderiza as oito abas e leva ~8 s quando a suíte roda inteira (um worker por arquivo, 47 arquivos disputando a máquina), contra ~1 s sozinho. O limite padrão de 5 s derrubava dois casos. Subi para 20 s **naquele arquivo**. Flaky por TEMPO é o pior tipo: o nome do teste manda procurar defeito no código da aba, que está certo.
+
+## Onda 2d — módulo `estoque`
+
+72 testes de backend e 71 de front, todos executados. **O teste de render pegou dois defeitos reais antes da entrega** — é a prova de que aquele pedido valeu:
+
+1. `dataHora` importado de `labels/base`, onde ele **não existe** (vive em `labels/os`). O `tsc` não pega, porque o barril é `export *`: o nome vira `undefined` em tempo de execução e a aba Movimentos quebraria com "dataHora is not a function". É o mesmo mecanismo do ciclo que quebrou `roleLabel` na Onda 1.
+2. No seed, a baixa e a devolução do óleo tinham o mesmo instante, e o extrato saía fora de ordem: a coluna "saldo depois" lia 24 → 21 → 20. Exatamente o sintoma de livro-caixa torto que aquela coluna existe para denunciar.
+
+- **DI**: `AddEstoque()` já chamado, depois de catálogo, OS e execução. Um `IScheduledJob` de 1 h (e não de 24 h: o agendador guarda a última execução em memória, então com 24 h um processo que reinicia todo dia nunca fecharia a janela; o dedupe diário por peça é do despachante).
+- **Migration**: `stock_movements`, `purchase_orders`, `purchase_order_items`, 8 índices, nenhum parcial.
+- **Front**: `/estoque` e `/estoque/compras`. `/estoque/fornecedores` virou **redirecionamento** para `/catalogo?aba=fornecedores` — a aba é atalho (TELAS §3.19) e a tela completa é do catálogo (CAT-06). Deixar o placeholder daria uma terceira tela de fornecedor, vazia.
+
+### A regra de ouro do `execucao` foi respeitada
+
+Zero escrita em `PartRequest.Status`. Separar, entregar e cancelar passam por `IPartRequestService.AtualizarAsync` (que é quem dispara T25 e publica `service_order.parts_received`), e os ids do estoque vão por `VincularEstoqueAsync`. Sem o `execucao` na árvore, as ações devolvem `503 execucao_nao_disponivel` em vez de estourar.
+
+### Quatro rotas a mais que API §17 não tinha
+
+A fila do estoquista (EST-04) não tinha rota. A fila em si é de §9, mas o EFEITO material — reserva, baixa e liberação — é do estoque e precisa acontecer na mesma transação da mudança de status. Entraram como rota de AÇÃO (`/separar`, `/entregar`, `/cancelar`), não como PATCH de status, justamente para a regra de ouro ser estrutural e não combinada.
+
+### Dinheiro: o que move o custo médio e o que não move
+
+Só ENTRADA com custo informado. Baixa, devolução, ajuste e reserva não mexem. A devolução volta pelo mesmo custo com que saiu — ponderar de novo contaria a compra duas vezes. A função é pura e testada caso de borda por caso de borda, inclusive saldo zero, saldo negativo, quantidade fracionada e três entradas seguidas sem acúmulo de erro.
+
+**Ordem fixa no recebimento de compra**: entrada com o custo da nota primeiro, depois a baixa das linhas ligadas a pedido de peça, e o status do pedido por último. Inverter os dois primeiros faria a baixa esbarrar em "saldo insuficiente" da peça que acabou de chegar. Recebimento PARCIAL de uma linha ligada a pedido **não** destrava a OS: meia peça não executa serviço.
+
+### Pendência de demo
+
+A fila do estoquista nasce vazia no demo: o seed do `execucao` cria o pedido de peça ANTES de o `estoque` criar as peças, então ele cai em texto livre sem `PartId`. Resolver é inverter a ordem dos dois hooks em `Program.cs` (o seed do estoque não depende de nada do execucao) ou dar peças ao `CatalogSeedDefaults`, que hoje não semeia nenhuma.
