@@ -1,0 +1,33 @@
+# Contexto de build das imagens (o compose usa a raiz do repositório para a API).
+#
+# POR QUE ISSO É OBRIGATÓRIO, E NÃO SÓ UMA OTIMIZAÇÃO: sem esta lista, o
+# `COPY src/backend/<Projeto>/ <Projeto>/` do Dockerfile.api traz também o `obj/`
+# da compilação do WINDOWS, sobrescrevendo o `project.assets.json` que o
+# `dotnet restore` acabou de gerar dentro do contêiner. O arquivo do Windows
+# aponta para `C:\Users\...\.nuget\packages`, que não existe no Linux, e o
+# `dotnet publish --no-restore` falha com NETSDK1064 "Package X was not found.
+# It might have been deleted since NuGet restore" — uma mensagem que manda
+# procurar no lugar errado, porque o restore funcionou e foi atropelado depois.
+**/bin/
+**/obj/
+**/node_modules/
+**/dist/
+**/.vite/
+
+.git/
+.gitignore
+.vs/
+.vscode/
+.idea/
+**/*.user
+**/*.suo
+
+# Volumes e saída de execução local: não entram na imagem.
+storage/
+logs/
+src/backend/**/logs/
+src/backend/**/storage/
+
+# Documentação e orquestração não afetam o binário.
+docs/
+README.md

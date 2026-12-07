@@ -64,8 +64,10 @@ services:
 
   front:
     build:
-      context: ../src/frontend
-      dockerfile: ../../docker/Dockerfile.front
+      # Raiz do repositório, como a API: o estágio do nginx precisa de
+      # docker/nginx.conf.template, e COPY não sai do contexto de build.
+      context: ..
+      dockerfile: docker/Dockerfile.front
     container_name: mare-auto-front
     depends_on:
       - api

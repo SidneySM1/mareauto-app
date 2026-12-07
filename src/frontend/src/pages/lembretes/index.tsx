@@ -384,6 +384,15 @@ export default function LembretesPage() {
                                     do Table.Head é texto. `textValue` dá o nome acessível à coluna. */}
                                 <Table.Head id="selecao" textValue="Seleção">
                                     <Checkbox
+                                        // `slot={null}` É OBRIGATÓRIO aqui: Column e Cell do
+                                        // react-aria publicam um CheckboxContext com o slot
+                                        // "selection" (a seleção nativa da tabela), e um Checkbox
+                                        // dentro deles sem slot declarado LANÇA "A slot prop is
+                                        // required. Valid slot names are 'selection'" — a tela
+                                        // inteira ficava em branco. A seleção daqui é do estado
+                                        // desta página (envio em lote), não a da tabela, então o
+                                        // certo é sair do contexto em vez de entrar no slot.
+                                        slot={null}
                                         aria-label="Selecionar todos os lembretes enviáveis desta página"
                                         isSelected={todosMarcados}
                                         isIndeterminate={!todosMarcados && selecionados.length > 0}
@@ -405,6 +414,7 @@ export default function LembretesPage() {
                                         <Table.Cell>
                                             {lembrete.podeEnviar && (
                                                 <Checkbox
+                                                    slot={null} // ver o comentário no cabeçalho
                                                     aria-label={`Selecionar lembrete de ${lembrete.cliente?.nome ?? "cliente"}`}
                                                     isSelected={selecionados.includes(lembrete.id)}
                                                     isDisabled={enviarLote.isPending}

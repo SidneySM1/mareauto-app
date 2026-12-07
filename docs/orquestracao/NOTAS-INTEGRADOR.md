@@ -390,3 +390,35 @@ Seguem abertas as de número 3 a 6 (variáveis do template `team.invited`, campo
 O terceiro caso era defeito de teste: o dublê criava `ServiceCatalogItem` (entidade do `catalogo`) sem `Code`, que é obrigatório e único por tenant, então dois serviços colidiam em string vazia. Corrigido criando a linha como o módulo dono a cria, inclusive o `SearchText` pelo helper do catálogo.
 
 **Nenhum dos três era regressão das tabelas vizinhas.** Simplesmente nunca tinham rodado. É o argumento mais forte para o agente rodar a suíte em contêiner ANTES de entregar, e não só compilar — o comando vai no prompt das próximas ondas.
+
+## Conferência no navegador (fim da Onda 2b)
+
+Ambiente: Docker completo (`docker compose -f docker/docker-compose.local.yml up -d --build`), banco migrado com 4 migrations, demo semeado, API em 5187, front do Docker em 8087 e Vite em 5173.
+
+### Dois Dockerfiles nunca tinham sido exercitados, e os dois estavam quebrados
+
+Até aqui o compose só era usado para subir o Postgres. Com o Controle Inteligente de Aplicativos passando a bloquear também a EXECUÇÃO do `MareAuto.Host.exe` recém-compilado (e não só o carregamento da DLL pelo `dotnet ef`), rodar a API fora do contêiner deixou de ser possível nesta máquina, e aí as duas falhas apareceram:
+
+1. **Não existia `.dockerignore`.** O `COPY src/backend/<Projeto>/` levava junto o `obj/` da compilação do Windows e sobrescrevia o `project.assets.json` que o `dotnet restore` tinha acabado de gerar dentro do contêiner. O arquivo do Windows aponta para `C:\Users\...\.nuget\packages`, e o `dotnet publish --no-restore` falhava com `NETSDK1064: Package Microsoft.AspNetCore.OpenApi, version 10.0.15 was not found. It might have been deleted since NuGet restore` — uma mensagem que manda procurar no lugar errado, porque o restore funcionou e foi atropelado depois. Criados `.dockerignore` na raiz e em `src/frontend`.
+2. **O Dockerfile do front copiava de fora do contexto de build.** `COPY ../../docker/nginx.conf.template` com contexto em `src/frontend` é impossível: COPY não sai do contexto. O contexto passou para a raiz do repositório, igual ao da API, e os caminhos foram ajustados.
+
+Também mudei o padrão do proxy do Vite de `localhost:5135` (API local, agora bloqueada) para `localhost:5187` (API do Docker), com `VITE_API_URL` ainda mandando para quem tiver o `dotnet run` funcionando.
+
+### Tela de Lembretes abria em branco
+
+`Error: A slot prop is required. Valid slot names are "selection"`, lançado pelo `Checkbox` do react-aria. `Column` e `Cell` da tabela publicam um `CheckboxContext` com o slot `selection` (a seleção nativa da tabela), e um `Checkbox` dentro deles sem slot declarado **lança** — derrubando a página inteira, não só o componente. A seleção daquela tela é do estado da própria página (envio em lote), então o certo é `slot={null}`, que sai do contexto em vez de entrar no slot. Conferido que nenhuma outra tela repete o padrão: só a `table.tsx` da base usa `slot="selection"`, e corretamente.
+
+**Vitest não pegaria isso**: os testes do módulo cobriam rótulos e cliente de API, não a renderização da página. Vale um teste de render por página nas próximas ondas.
+
+### Verificado de ponta a ponta
+
+- Login, Pátio (cartões com placa, bandeira, cronômetro e ação primária), detalhe da OS com as sete abas registradas na ordem certa, Orçamento, Execução, Garantias e Lembretes.
+- **A aprovação de orçamento pelo link público, que era o defeito do portão `Publico`**: `POST /api/public/os/{token}/orcamento/decidir` devolveu `{"resultado":"Approved","totalAprovado":180.00}`, a OS #92 foi de `QuoteSent` para `Approved`, o histórico gravou o ator como **"Cliente"** (e não um papel emprestado) e o `AcceptanceRecord` ficou com método `PublicLink`, nome, IP, user-agent e hash de 64 caracteres.
+- Módulo desligado responde certo: `/api/financeiro/resumo` → `403 modulo_desligado` com o texto que manda ativar em Configurações.
+- Seed das 12 tabelas novas, inclusive os 4 lembretes de preventiva que só existem porque o gancho passou a rodar depois do recálculo do plano.
+- Índice parcial no banco: `CREATE UNIQUE INDEX ux_work_logs_aberto_por_usuario ON auto.work_logs USING btree (tenant_id, user_id) WHERE (ended_at IS NULL)`.
+
+### Pendências abertas desta conferência
+
+1. **Aviso de `key` duplicada no `Timeline`** do detalhe da OS (React). Não quebra nada hoje, mas lista sem chave estável reordena errado quando o conteúdo muda.
+2. **390 px não foi conferido**: nesta configuração o navegador mantém o viewport em 1536 por mais que a janela seja redimensionada, então a verificação de celular precisa de outro caminho (emulação de dispositivo ou medir no CSS). Fica para a revisão adversarial, junto com a divisão do pacote do front.

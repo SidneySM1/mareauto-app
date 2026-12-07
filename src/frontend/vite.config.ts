@@ -9,7 +9,12 @@ import { defineConfig, loadEnv } from "vite";
 // http do MareAuto.Host (Properties/launchSettings.json).
 export default defineConfig(({ mode }) => {
     const env = loadEnv(mode, process.cwd(), "");
-    const apiTarget = env.VITE_API_URL || "http://localhost:5135";
+    // Padrão passou a ser a API DO DOCKER (porta 5187) e não mais o `dotnet run` local (5135): o
+    // Controle Inteligente de Aplicativos do Windows 11 recusa executar o MareAuto.Host.exe
+    // recém-compilado ("Uma política de Controle de Aplicativo bloqueou este arquivo"), então nesta
+    // máquina não existe API local para o proxy alcançar. Quem tiver `dotnet run` funcionando põe
+    // VITE_API_URL=http://localhost:5135 no .env e volta ao comportamento antigo.
+    const apiTarget = env.VITE_API_URL || "http://localhost:5187";
 
     return {
         plugins: [react(), tailwindcss()],
