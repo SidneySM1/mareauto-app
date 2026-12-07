@@ -256,6 +256,8 @@ export interface ApoioDoLinkPublico {
     baiasAtivas: number;
     /** false = Integrações › WhatsApp sem grupo escolhido: "avisar no grupo" não chega a ninguém. */
     grupoConfigurado: boolean;
+    /** Unidades ATIVAS quando `filiais` está ligado; > 1 significa que o link serve só a principal. */
+    unidadesAtivas: number;
     maximoPorFaixa: number;
 }
 

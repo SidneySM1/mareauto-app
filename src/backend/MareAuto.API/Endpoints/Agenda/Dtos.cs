@@ -192,6 +192,13 @@ public sealed record ApoioDoLinkPublico(
     List<OpcaoRotulada> Papeis,
     int BaiasAtivas,
     bool GrupoConfigurado,
+    /// <summary>
+    /// Quantas unidades ATIVAS a oficina tem, quando o módulo `filiais` está ligado. Maior que 1
+    /// significa que o link serve só a unidade PRINCIPAL — a configuração é uma por oficina e a
+    /// disponibilidade sai da filial padrão. A tela avisa; sem isso a oficina divulgaria um link
+    /// que manda todo mundo para a unidade errada sem nenhuma pista do motivo.
+    /// </summary>
+    int UnidadesAtivas,
     int MaximoPorFaixa);
 
 /// <summary><c>GET/PUT /api/agenda/link-publico</c>.</summary>

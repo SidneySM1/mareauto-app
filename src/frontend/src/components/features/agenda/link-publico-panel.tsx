@@ -203,6 +203,18 @@ export function LinkPublicoPanel({ podeEditar = true }: LinkPublicoPanelProps) {
                         </Button>
                     </div>
                     <p className="text-xs text-quaternary">Gerar outro link derruba o atual na hora — use se ele foi para o lugar errado.</p>
+
+                    {/* Multi-unidade: a configuração é UMA por oficina e a disponibilidade sai da
+                        filial padrão, então o link serve só a unidade principal. Com duas unidades
+                        ativas isso tem de ser dito ANTES de divulgar — senão a oficina descobre pelo
+                        cliente que apareceu na unidade errada. */}
+                    {apoio!.unidadesAtivas > 1 && (
+                        <p className="flex items-start gap-2 rounded-lg bg-warning-primary px-3 py-2 text-xs text-warning-primary">
+                            <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+                            Sua oficina tem {apoio!.unidadesAtivas} unidades ativas, e este link atende só a principal: o horário oferecido e o agendamento
+                            criado são dela. Link por unidade entra junto com o módulo de filiais.
+                        </p>
+                    )}
                 </div>
 
                 {naoPodeLigar && (

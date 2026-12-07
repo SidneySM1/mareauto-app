@@ -215,8 +215,12 @@ export default function AgendarPublicoPage() {
                                 }))}
                             />
                         )}
+                        {/* "Escreva no final" mandava procurar um campo que não está nesta tela: o
+                            espaço para o detalhe fica no ÚLTIMO passo, junto do nome e do telefone, e
+                            quem lê isso aqui olha em volta e não acha nada. Dizer QUANDO resolve. */}
                         <p className="text-xs text-quaternary">
-                            Pode escolher até {dados.maximoDeServicos}. Precisa de outra coisa? Escreva no final ou fale com a oficina.
+                            Pode escolher até {dados.maximoDeServicos}. Falta algo na lista? Você conta o detalhe no último passo, junto com o seu nome — ou
+                            fala direto com a oficina.
                         </p>
                         {servicoIds.length > 0 && (
                             <p className="flex items-center gap-2 text-sm text-tertiary">

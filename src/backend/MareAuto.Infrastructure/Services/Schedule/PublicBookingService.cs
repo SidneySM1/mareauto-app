@@ -345,9 +345,25 @@ public sealed class PublicBookingService : IPublicBookingService
         var nomesDeServico = await NomesDeServicoAsync(config.TenantId, servicoIds, ct);
         var motivo = Motivo(nomesDeServico);
 
+        // FILIAL: o link público é de UMA unidade — a principal. `PublicBookingSettings` tem uma
+        // linha por oficina e nenhuma coluna de filial, e a disponibilidade é lida com `filialId:
+        // null`, que cai na filial padrão. Numa oficina com `MultiBranchEnabled` e duas unidades,
+        // todo pedido do link cai na principal, com o horário dela.
+        //
+        // Estampar a filial padrão aqui é o mínimo honesto: sem isso o agendamento nasce SEM filial
+        // e a agenda de cada unidade teria de adivinhar de quem ele é. A tela de configuração avisa
+        // a limitação quando há mais de uma unidade ativa (ver `PublicBookingSettingsService`).
+        // Link por filial é feature de verdade (uma config por unidade, ou um seletor na página
+        // pública) e entra com o módulo `filiais`, que é P2.
+        var filialPadrao = await _db.Branches.IgnoreQueryFilters().AsNoTracking()
+            .Where(b => b.TenantId == config.TenantId && b.IsDefault)
+            .Select(b => (Guid?)b.Id)
+            .FirstOrDefaultAsync(ct);
+
         var agendamento = new Appointment
         {
             TenantId = config.TenantId,
+            BranchId = filialPadrao,
             CustomerId = cliente?.Id,
             // Nome e telefone digitados ficam SEMPRE: é o que a recepção lê no card, mesmo quando o
             // telefone casou com um cadastro (pode ser a esposa marcando no número do marido).

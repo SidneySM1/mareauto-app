@@ -112,6 +112,14 @@ public sealed class AgendaLinkPublicoEndpoints : IEndpointModule
             .ToListAsync(ct);
 
         var baiasAtivas = await db.Bays.AsNoTracking().CountAsync(b => b.IsActive, ct);
+
+        // Unidades ativas, só com o módulo `filiais` ligado: com uma unidade (o caso de todo mundo
+        // hoje) o número não interessa e a tela não avisa nada. Com duas, o link serve só a
+        // principal, e a oficina precisa saber ANTES de divulgar.
+        var settings = await db.TenantSettings.AsNoTracking().FirstOrDefaultAsync(s => s.TenantId == tenantId, ct);
+        var unidadesAtivas = settings?.MultiBranchEnabled == true
+            ? await db.Branches.AsNoTracking().CountAsync(b => b.IsActive, ct)
+            : 1;
         var grupo = await servico.GrupoDaOficinaAsync(tenantId, ct);
 
         return new LinkPublicoResponse(
@@ -144,6 +152,7 @@ public sealed class AgendaLinkPublicoEndpoints : IEndpointModule
                     .ToList(),
                 baiasAtivas,
                 grupo is not null,
+                unidadesAtivas,
                 PublicBookingSettings.MaximoPorFaixa));
     }
 }

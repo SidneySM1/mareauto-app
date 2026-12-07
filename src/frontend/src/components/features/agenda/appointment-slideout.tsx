@@ -10,7 +10,7 @@
 // `os_aberta_para_veiculo` e oferece "Agendar nesta OS", que reenvia com `osId`.
 import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, Calendar, CheckCircle } from "@untitledui/icons";
+import { AlertTriangle, ArrowRight, Calendar, CheckCircle } from "@untitledui/icons";
 import { Button } from "@/components/base/buttons/button";
 import { Input } from "@/components/base/input/input";
 import { Select } from "@/components/base/select/select";
@@ -26,6 +26,7 @@ import type { VeiculoResumo } from "@/lib/api/types";
 import { veiculosApi, veiculosKeys } from "@/lib/api/veiculos";
 import { useAuth } from "@/lib/auth";
 import { APPOINTMENT_SOURCE_LABELS, durationLabel } from "@/lib/labels/agenda";
+import { SERVICE_ORDER_STATUS_LABELS } from "@/lib/labels/base";
 import { notify } from "@/lib/notify";
 
 export interface AppointmentSlideoutProps {
@@ -288,6 +289,26 @@ export function AppointmentSlideout({ open, onClose, opcoes, agendamento, inicia
             }
         >
             <form id="form-agendamento" onSubmit={enviar} className="flex flex-col gap-5">
+                {/* ── A OS vinculada ───────────────────────────────────────
+                    Dava para ver e remarcar o agendamento e NÃO dava para abrir o atendimento: o
+                    `osId` existia na resposta, o número aparecia no card como texto, e nenhuma tela
+                    levava até lá. O único caminho para a OS era o "Chegou", que cria/recebe — inútil
+                    para quem só quer olhar o atendimento que já existe. */}
+                {agendamento?.osId && (
+                    <section className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-secondary px-3 py-2">
+                        <div className="flex min-w-0 flex-col">
+                            <p className="truncate text-sm font-medium text-primary">
+                                OS #{agendamento.osNumero ?? "—"}
+                                {agendamento.osStatus ? ` · ${SERVICE_ORDER_STATUS_LABELS[agendamento.osStatus]}` : ""}
+                            </p>
+                            <p className="text-xs text-tertiary">Este agendamento já tem atendimento aberto.</p>
+                        </div>
+                        <Button size="sm" color="secondary" iconLeading={ArrowRight} href={`/os/${agendamento.osId}`} className="min-h-11 shrink-0">
+                            Abrir OS
+                        </Button>
+                    </section>
+                )}
+
                 {/* ── Quem ─────────────────────────────────────────────── */}
                 {!editando && (
                     <section className="flex flex-col gap-3">

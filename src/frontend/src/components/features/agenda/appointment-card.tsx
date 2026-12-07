@@ -5,6 +5,7 @@
 import type { CSSProperties } from "react";
 import { Clock, User01 } from "@untitledui/icons";
 import { Badge } from "@/components/base/badges/badges";
+import { HoverCard } from "@/components/shared/hover-card";
 import { PlateBadge } from "@/components/shared/plate-badge";
 import type { Agendamento } from "@/lib/api/agenda";
 import { appointmentStatusColor, durationLabel } from "@/lib/labels/agenda";
@@ -29,7 +30,7 @@ export function AppointmentCard({ agendamento: a, onClick, compact, heightPx, cl
         ...(cor ? { borderLeftColor: cor, borderLeftWidth: 3 } : {}),
     };
 
-    return (
+    const card = (
         <button
             type="button"
             onClick={onClick ? () => onClick(a) : undefined}
@@ -105,5 +106,64 @@ export function AppointmentCard({ agendamento: a, onClick, compact, heightPx, cl
                 {a.osNumero !== null && <span className="ml-auto shrink-0 font-medium">OS #{a.osNumero}</span>}
             </span>
         </button>
+    );
+
+    // O card corta quase tudo: na coluna da semana sobram poucos caracteres por linha, e nome,
+    // veículo, serviços, mecânico e observação saem todos com `truncate`. O popover mostra o que foi
+    // cortado — sem substituir o detalhe completo, que continua a um clique.
+    return <HoverCard conteudo={<FichaDoAgendamento agendamento={a} />}>{card}</HoverCard>;
+}
+
+/**
+ * O conteúdo do popover. Mostra o que o card TRUNCA, na ordem em que a recepção precisa ao atender
+ * o telefone: quem é, que carro, o que vai fazer, com quem e onde.
+ *
+ * Não repete o que o card já mostra inteiro (hora e status), porque popover que repete o card não
+ * ensina nada — só tapa a tela.
+ */
+function FichaDoAgendamento({ agendamento: a }: { agendamento: Agendamento }) {
+    const telefone = a.cliente.telefone ?? a.cliente.telefoneMascarado;
+
+    return (
+        <div className="flex flex-col gap-2">
+            <div className="flex flex-col gap-0.5">
+                <p className="text-sm font-semibold text-primary">{a.cliente.nome}</p>
+                {telefone && <p className="text-xs text-tertiary tabular-nums">{telefone}</p>}
+                {/* Agendamento só com nome e telefone: a recepção precisa saber que ainda não há
+                    cliente cadastrado ANTES de procurar a ficha dele e não achar. */}
+                {!a.cliente.cadastrado && <p className="text-xs text-warning-primary">Ainda não cadastrado</p>}
+            </div>
+
+            <div className="flex flex-col gap-0.5">
+                {a.veiculo ? (
+                    <p className="text-sm text-secondary">
+                        {[a.veiculo.marca, a.veiculo.familia, a.veiculo.anoModelo].filter(Boolean).join(" ")}
+                        {a.veiculo.placaFormatada ? ` · ${a.veiculo.placaFormatada}` : ""}
+                    </p>
+                ) : (
+                    <p className="text-sm text-secondary">{a.veiculoInformado ?? "Sem veículo cadastrado"}</p>
+                )}
+                <p className="text-xs text-tertiary">
+                    {a.inicio}–{a.fim} · {durationLabel(a.minutos)} · {a.origemRotulo}
+                </p>
+            </div>
+
+            <p className="text-sm text-secondary">{a.motivo}</p>
+
+            {a.servicos.length > 0 && (
+                <div className="flex flex-col gap-0.5">
+                    <p className="text-xs font-semibold text-tertiary uppercase">{a.servicos.length === 1 ? "Serviço" : "Serviços"}</p>
+                    <p className="text-sm text-secondary">{a.servicos.map((s) => s.nome).join(" · ")}</p>
+                </div>
+            )}
+
+            {(a.mecanico || a.baia) && <p className="text-xs text-tertiary">{[a.mecanico?.nome, a.baia?.nome].filter(Boolean).join(" · ")}</p>}
+
+            {/* Observação é o campo que mais some no card compacto — e é onde mora o "cliente vai
+                esperar" ou "trocar só se estiver gasto". */}
+            {a.observacao && <p className="border-t border-secondary pt-2 text-xs text-secondary">{a.observacao}</p>}
+
+            {a.motivoCancelamento && <p className="text-xs text-error-primary">Cancelado: {a.motivoCancelamento}</p>}
+        </div>
     );
 }
