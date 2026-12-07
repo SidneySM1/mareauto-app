@@ -68,6 +68,14 @@ public static class Erros
         // "não dá agora" de "você mandou errado".
         public const string EstoqueComReservas = "estoque_com_reservas";
         public const string ExecucaoNaoDisponivel = "execucao_nao_disponivel";
+
+        // Do `radar`. Os quatro já estavam em API §24 e não existiam aqui — é a QUARTA vez que isto
+        // acontece na mesma onda. A tabela do documento é o contrato e esta lista é a implementação:
+        // conferir uma contra a outra tem de entrar no fecho de toda onda, não na boa vontade.
+        public const string SugestaoInvalida = "sugestao_invalida";
+        public const string LimiteGeracaoDiaria = "limite_geracao_diaria";
+        public const string MensagemLonga = "mensagem_longa";
+        public const string IaIndisponivel = "ia_indisponivel";
     }
 
     public static IResult BadRequest(string mensagem, string code = Codigos.Validacao, IDictionary<string, string>? fields = null) =>

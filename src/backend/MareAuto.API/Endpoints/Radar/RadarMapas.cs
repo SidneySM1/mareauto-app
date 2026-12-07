@@ -1,0 +1,113 @@
+using MareAuto.API.Common;
+using MareAuto.Domain.Common;
+using MareAuto.Domain.Entities;
+using MareAuto.Domain.Enums;
+using MareAuto.Infrastructure.Services.Radar;
+
+namespace MareAuto.API.Endpoints.Radar;
+
+/// <summary>
+/// Entidade → DTO num lugar só. O cartão da fila, o do detalhe e o da resposta do Match são o MESMO
+/// objeto: o front tipa uma vez e o deck não precisa recarregar nada depois de uma ação.
+///
+/// As URLs de imagem e de logo apontam para o PRÓPRIO backend (CONTEXTO §4.6). No Radar isso importa
+/// mais do que em qualquer outra tela: o cartão é meia tela de foto do modelo, e um CDN de terceiro
+/// bloqueado no Wi-Fi da oficina deixaria o deck inteiro cinza.
+/// </summary>
+internal static class RadarMapas
+{
+    /// <summary>Cartão completo (API §14).</summary>
+    internal static CartaoDoRadar Cartao(RadarSuggestion s, Vehicle? veiculo, Customer? cliente,
+        IReadOnlyDictionary<Guid, ServicoDoRadar> servicos, Guid? usuarioId, int totalOs, DateOnly? ultimaVisita)
+    {
+        var sinais = s.Sinais().Select(Sinal).ToList();
+
+        return new CartaoDoRadar(
+            s.Id,
+            s.Priority,
+            Rotulos.RadarPrioridade(s.Priority),
+            s.Score,
+            Veiculo(veiculo),
+            Cliente(cliente, totalOs, ultimaVisita),
+            s.Headline,
+            s.Body,
+            s.MessagePreview,
+            sinais,
+            s.SuggestedServiceIds
+                .Select(id => servicos.TryGetValue(id, out var servico) ? servico : null)
+                .Where(servico => servico is not null)
+                .Select(servico => servico!)
+                .ToList(),
+            s.EstimatedKm,
+            s.KmEstimated,
+            s.Sendable,
+            s.AiFallback,
+            s.ExpiresAt,
+            s.PuladaPor(usuarioId),
+            s.ShownCount);
+    }
+
+    internal static SinalDoRadar Sinal(RadarSignal sinal) =>
+        new(sinal.Code,
+            sinal.Priority,
+            Rotulos.RadarPrioridade(sinal.Priority),
+            sinal.Label,
+            sinal.Detail,
+            sinal.SourceEntityType,
+            sinal.SourceEntityId,
+            sinal.SourceDate,
+            sinal.SourceLabel,
+            Rotulos.RadarOrigem(sinal.SourceEntityType),
+            sinal.MaintenanceTypeId,
+            Rotulos.RadarSinal(sinal.Code));
+
+    internal static VeiculoDoRadar? Veiculo(Vehicle? v) => v is null
+        ? null
+        : new VeiculoDoRadar(v.Id, v.Plate, v.PlacaFormatada, v.PlateFormat, v.Brand, v.Model, v.ModelFamily,
+            v.ModelYear, v.Color, v.CurrentMileage,
+            v.PreviewImageUrl ?? ImagemDoModelo(v), v.BrandLogoUrl ?? LogoDaMarca(v.Brand), v.Category);
+
+    internal static ClienteDoRadar? Cliente(Customer? c, int totalOs, DateOnly? ultimaVisita) => c is null
+        ? null
+        : new ClienteDoRadar(c.Id, RadarFormato.PrimeiroNome(c.Name), c.NomeExibicao, c.PhoneIsWhatsApp,
+            c.WhatsAppMarketingAllowed,
+            ultimaVisita ?? (c.LastVisitAt is { } v ? DateOnly.FromDateTime(v) : null),
+            totalOs);
+
+    internal static DestinatarioDaPrevia? Destinatario(Customer? c, bool telefoneCompleto) => c is null
+        ? null
+        : new DestinatarioDaPrevia(c.Id, c.NomeExibicao, RadarFormato.PrimeiroNome(c.Name),
+            telefoneCompleto ? c.Phone : null, Telefone.Mascarar(c.Phone),
+            c.PhoneIsWhatsApp, c.WhatsAppMarketingAllowed);
+
+    /// <summary>Prévia servida pelo próprio backend; anônima e cacheada, funciona dentro e fora do login.</summary>
+    internal static string? ImagemDoModelo(Vehicle v) =>
+        string.IsNullOrWhiteSpace(v.Brand) || string.IsNullOrWhiteSpace(v.ModelFamily)
+            ? null
+            : $"/api/vehicles/preview/imagem?brand={Uri.EscapeDataString(v.Brand)}" +
+              $"&model={Uri.EscapeDataString(v.ModelFamily)}" +
+              (v.ModelYear is null ? string.Empty : $"&year={v.ModelYear}");
+
+    internal static string? LogoDaMarca(string? marca) =>
+        string.IsNullOrWhiteSpace(marca) ? null : $"/api/vehicles/brands/{Uri.EscapeDataString(marca)}/logo";
+
+    internal static OsDoHistorico Historico(ServiceOrder os) =>
+        new(os.Id, os.Number, os.Status, Rotulos.Status(os.Status), os.DeliveredAt,
+            os.MileageOut ?? os.MileageIn, os.Total, os.CustomerComplaint);
+
+    internal static PlanoDoHistorico Plano(MaintenancePlan p, string tipo) =>
+        new(p.Id, tipo, p.Status, Rotulos.StatusDoPlano(p.Status), p.LastDoneAt, p.LastDoneKm, p.NextDueAt, p.NextDueKm);
+
+    internal static MensagemDoHistorico Mensagem(OutboxMessage m) =>
+        new(m.Id, m.EventKey, m.Body, m.Status, m.SentAt);
+
+    internal static SugestaoAnterior Anterior(RadarSuggestion s) =>
+        new(s.Id, s.Priority, s.Status, Rotulos.RadarSituacao(s.Status), s.Headline, s.GeneratedAt,
+            s.DecidedAt, s.NotApplicableReason);
+
+    internal static DecisaoResponse Decisao(RadarDecisao decisao) =>
+        new(decisao.Sugestao!.Id, decisao.Sugestao.Status, Rotulos.RadarSituacao(decisao.Sugestao.Status),
+            decisao.DesfazerAte, decisao.SinaisParaRevisar);
+
+    internal static ServicoDoRadar Servico(ServiceCatalogItem s) => new(s.Id, s.Name, s.Price);
+}

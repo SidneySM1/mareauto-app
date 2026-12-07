@@ -542,3 +542,27 @@ Só ENTRADA com custo informado. Baixa, devolução, ajuste e reserva não mexem
 ### Pendência de demo
 
 A fila do estoquista nasce vazia no demo: o seed do `execucao` cria o pedido de peça ANTES de o `estoque` criar as peças, então ele cai em texto livre sem `PartId`. Resolver é inverter a ordem dos dois hooks em `Program.cs` (o seed do estoque não depende de nada do execucao) ou dar peças ao `CatalogSeedDefaults`, que hoje não semeia nenhuma.
+
+## Onda 2d — módulo `radar` (a feature destaque)
+
+164 testes de backend e 44 de front, todos executados. **Dois defeitos reais que os testes pegaram antes da entrega:**
+
+1. `Dictionary<Guid, DateOnly>.GetValueOrDefault` devolve `01/01/0001`, porque `DateOnly` é tipo de VALOR e não tem nulo. Resultado: todo cliente sem histórico de mensagem virava "sem contato há 2025 anos", e o sinal de relacionamento disparava para a base inteira. É o tipo de erro que passa em revisão porque a linha parece certa.
+2. `radar.rule_review` não saía na terceira marcação de "não se aplica": a contagem lia só o banco, e a decisão em curso ainda não estava salva. O evento tem de sair na mesma transação que a causa.
+
+- **DI**: `AddRadar()`. Um `BackgroundService` (tick de 10 min: lote diário no fuso do tenant, refil quando a fila cai abaixo de 10, e troca do texto de reserva por texto de IA) e três `IScheduledJob`.
+- **Migration**: `radar_suggestions`, com o índice parcial escrito à mão (abaixo). `SuggestedServiceIds`/`SkippedByUserIds` como coleção primitiva, `SignalsJson` como `jsonb`.
+- **Seed**: em `DemoAposPlano`, porque todo sinal de plano depende do status derivado pelo recálculo. Usa o avaliador, o pontuador e os textos de reserva REAIS, então o demo acompanha as regras em vez de inventar texto.
+- **Não publica `service_order.contact_opened`**: quem publica é o `os`, ao criar a OS em Contato. Publicar dos dois lados daria aviso dobrado da mesma transição.
+
+### Índice parcial escrito à mão na migration
+
+`ux_radar_viva_por_veiculo`: único em `(tenant_id, vehicle_id)` **onde** o status é `Queued` ou `Snoozed` (DOMINIO §2.13). `HasFilter` não existe no SQLite dos testes. Sem ele a garantia seria só de código, e duas gerações concorrentes poriam o mesmo carro duas vezes na fila — **o cliente receberia duas mensagens sobre o mesmo carro**, que é o pior defeito possível nesta feature.
+
+### Índices de busca, também à mão
+
+`LIKE '%termo%'` não usa B-tree, e é B-tree o que as Configurations declaram em `search_text`. Entraram três índices GIN com `gin_trgm_ops` em `customers`, `vehicles` e `service_orders`, fechando a pendência que o módulo `busca` levantou e que a Onda 1 já tinha anotado. GIN e não GiST porque a busca é de leitura intensa e escrita rara.
+
+### Um detalhe visual que só aparece com dado real
+
+A Wikipédia devolve, para alguns modelos, **o logo da marca** como imagem do artigo. Recortado com `object-cover` numa faixa alta, um logo vira uma parede de marca que engole o cartão — foi o que aconteceu com o C3 Picasso. O cartão agora mede a proporção no `onLoad`: abaixo de 1,2:1 é logo, não foto, e passa a caber inteiro sobre o degradê discreto do Radar. Continua informando a marca sem fingir que é a foto do carro.

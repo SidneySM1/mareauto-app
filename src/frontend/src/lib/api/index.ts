@@ -21,6 +21,7 @@ import { mensagensApi } from "./mensagens";
 import { orcamentoApi } from "./orcamento";
 import { osApi } from "./os";
 import { pesquisasApi } from "./pesquisas";
+import { radarApi } from "./radar";
 import { relatoriosApi } from "./relatorios";
 import { veiculosApi } from "./veiculos";
 
@@ -51,6 +52,7 @@ export const api = {
     configuracoes: configuracoesApi,
     relatorios: relatoriosApi,
     estoque: estoqueApi,
+    radar: radarApi,
 };
 
 export type Api = typeof api;

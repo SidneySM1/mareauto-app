@@ -6,7 +6,6 @@ import { I18nProvider } from "react-aria";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Navigate, Route, type RouteObject, Routes } from "react-router";
 import { Toaster } from "@/components/application/notifications/toaster";
-import { type AccessRule, RoleGate } from "@/components/shared/role-gate";
 import AppLayout from "@/layouts/app-layout";
 import { AuthProvider } from "@/lib/auth";
 import { queryClient } from "@/lib/query";
@@ -33,17 +32,19 @@ import { orcamentoPublicRoutes, orcamentoRoutes } from "@/pages/orcamento/routes
 import { osPublicRoutes, osRoutes } from "@/pages/os/routes";
 import { execucaoRoutes } from "@/pages/patio/routes";
 import { pesquisaPublicRoutes, pesquisaRoutes } from "@/pages/pesquisas/routes";
+import { radarRoutes } from "@/pages/radar/routes";
 import { relatoriosRoutes } from "@/pages/relatorios/routes";
-import PlaceholderPage from "@/pages/placeholder";
 import SemAcessoPage from "@/pages/sem-acesso";
 import { veiculosRoutes } from "@/pages/veiculos/routes";
 import { RouteProvider } from "@/providers/router-provider";
 import { ThemeProvider } from "@/providers/theme-provider";
 import "@/styles/globals.css";
 
-/** Elemento protegido por permissão/flag/papel (RoleGate → /sem-acesso). */
-const gate = (element: ReactNode, rule: AccessRule) => <RoleGate {...rule}>{element}</RoleGate>;
-const ph = (title: string, description?: string) => <PlaceholderPage title={title} description={description} />;
+// NÃO EXISTE MAIS `gate` NEM `ph` AQUI, e isso é proposital: com os 21 módulos entregues, toda
+// rota é real. Cada módulo já traz o próprio RoleGate dentro do seu routes.tsx, que é onde a regra
+// de acesso fica perto da tela que ela protege. As telas "Em construção" moravam aqui e venciam a
+// rota real por virem antes na lista — foi assim que /, /patio, /garantias, /configuracoes e as três
+// de estoque continuaram em branco depois de prontas, sem erro nenhum.
 
 /** Converte `RouteObject[]` (exportados pelos módulos em `pages/<modulo>/routes.tsx`) em `<Route>`s. */
 function renderRouteObjects(routes: RouteObject[]): ReactNode {
@@ -90,6 +91,7 @@ const MODULE_ROUTES: RouteObject[] = [
     ...configuracoesRoutes,
     ...relatoriosRoutes,
     ...estoqueRoutes,
+    ...radarRoutes,
 ];
 
 // Públicas dos módulos: ficam FORA do AppLayout (sem sessão, sem menu).
@@ -122,9 +124,7 @@ createRoot(document.getElementById("root")!).render(
                                 {/* App (com sessão) */}
                                 <Route element={<AppLayout />}>
                                     {/* ── MÓDULOS: início dos placeholders (TELAS §3) ── */}
-                                    {/* os, orcamento e execucao (pátio): rotas reais em MODULE_ROUTES */}
-                                    <Route path="/radar" element={gate(ph("Radar"), { permission: "radar.ver", module: "radar" })} />
-                                    {/* clientes, veiculos e catalogo: rotas reais em MODULE_ROUTES */}                                    {/* A aba Fornecedores do estoque é ATALHO (TELAS §3.19): a tela
+                                    {/* os, orcamento e execucao (pátio): rotas reais em MODULE_ROUTES */}                                    {/* clientes, veiculos e catalogo: rotas reais em MODULE_ROUTES */}                                    {/* A aba Fornecedores do estoque é ATALHO (TELAS §3.19): a tela
                                         completa é do catálogo (CAT-06). Redirecionar em vez de deixar
                                         o placeholder evita uma terceira tela de fornecedor, vazia. */}
                                     <Route path="/estoque/fornecedores" element={<Navigate to="/catalogo?aba=fornecedores" replace />} />

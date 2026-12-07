@@ -34,3 +34,4 @@ export * from "./labels/busca";
 export * from "./labels/configuracoes";
 export * from "./labels/relatorios";
 export * from "./labels/estoque";
+export * from "./labels/radar";

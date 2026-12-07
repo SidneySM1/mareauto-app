@@ -1,0 +1,272 @@
+// TESTE DE RENDER da tela do Radar.
+//
+// POR QUE ELE EXISTE: na onda passada a tela de Lembretes subiu EM BRANCO e nenhum teste pegou,
+// porque os testes cobriam só rótulo e cliente de API. A causa foi um componente que LANÇA ao
+// montar (um `Checkbox` do react-aria sem `slot` dentro de `Table`). Um teste de render é o único
+// que denuncia isso antes de alguém abrir o navegador.
+//
+// Como se renderiza sem jsdom: `renderToStaticMarkup` do `react-dom/server`. Não há navegador aqui,
+// então os efeitos não rodam — e é bom que seja assim: o que este arquivo garante é que a ÁRVORE
+// MONTA e que o conteúdo que importa aparece no HTML. Qualquer `throw` em tempo de render (slot
+// faltando, `undefined.algo`, hook fora de provider) vira teste vermelho.
+import { StrictMode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { MemoryRouter } from "react-router";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { describe, expect, it } from "vitest";
+import { RadarCard } from "@/components/features/radar/radar-card";
+import { RadarListMode } from "@/components/features/radar/radar-list-mode";
+import { RadarSidePanel } from "@/components/features/radar/radar-side-panel";
+import { ReelsDeck } from "@/components/features/radar/reels-deck";
+import type { CartaoDoRadar, DetalheDoRadar } from "@/lib/api/radar";
+import { AuthProvider } from "@/lib/auth";
+import RadarPage from "@/pages/radar/index";
+
+function render(elemento: React.ReactElement) {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    return renderToStaticMarkup(
+        <StrictMode>
+            <QueryClientProvider client={client}>
+                <MemoryRouter initialEntries={["/radar"]}>{elemento}</MemoryRouter>
+            </QueryClientProvider>
+        </StrictMode>,
+    );
+}
+
+const cartao: CartaoDoRadar = {
+    id: "s-1",
+    prioridade: "Critical",
+    prioridadeRotulo: "Crítica",
+    score: 436,
+    veiculo: {
+        id: "v-1",
+        placa: "ABC1D23",
+        placaFormatada: "ABC-1D23",
+        formatoPlaca: "Mercosul",
+        marca: "Honda",
+        modelo: "Civic Sed. LXL 1.8 Flex",
+        familia: "Civic",
+        anoModelo: 2008,
+        cor: "Prata",
+        kmAtual: 146900,
+        imagemUrl: "/api/vehicles/preview/imagem?brand=Honda&model=Civic&year=2008",
+        logoUrl: "/api/vehicles/brands/Honda/logo",
+        categoria: "Car",
+    },
+    cliente: {
+        id: "c-1",
+        primeiroNome: "Sidney",
+        nome: "Sidney Mota",
+        temWhatsApp: true,
+        consentimentoMarketing: true,
+        ultimaVisitaEm: "2026-03-14",
+        totalOs: 4,
+    },
+    headline: "Civic 2008 de Sidney: pastilhas vencidas e hora do óleo",
+    body: "Pastilhas de freio vencidas pelo plano preventivo (20/11/2025). Medir espessura e conferir disco.",
+    messagePreview: "Oi Sidney, aqui é da Maré Auto. As pastilhas do seu Civic 2008 passaram do ponto. Quer agendar?",
+    sinais: [
+        {
+            code: "brake_pads_overdue",
+            priority: "Critical",
+            priorityRotulo: "Crítica",
+            label: "Pastilhas de freio vencidas",
+            detail: "137.800 km em 20/11/2025 · vencido por 400 km",
+            sourceEntityType: "MaintenancePlan",
+            sourceEntityId: "p-1",
+            sourceDate: "2025-11-20",
+            sourceLabel: "Pastilhas de freio",
+            origemRotulo: "Plano preventivo",
+            maintenanceTypeId: "t-1",
+            sinalRotulo: "Pastilhas de freio vencidas",
+        },
+        {
+            code: "oil_overdue",
+            priority: "High",
+            priorityRotulo: "Alta",
+            label: "Último óleo há 13 meses",
+            detail: "136.500 km em 07/11/2025",
+            sourceEntityType: "MaintenancePlan",
+            sourceEntityId: "p-2",
+            sourceDate: "2025-11-07",
+            sourceLabel: "Troca de óleo e filtro",
+            origemRotulo: "Plano preventivo",
+            maintenanceTypeId: "t-2",
+            sinalRotulo: "Óleo vencido",
+        },
+    ],
+    servicosSugeridos: [{ id: "srv-1", nome: "Troca de pastilhas", preco: 420 }],
+    kmEstimado: 148200,
+    kmEhEstimado: true,
+    enviavel: true,
+    iaFallback: true,
+    expiraEm: "2026-12-14T03:00:00Z",
+    puladaPorMim: false,
+    exibicoes: 0,
+};
+
+const detalhe: DetalheDoRadar = {
+    cartao,
+    ultimasOs: [
+        { id: "o-1", numero: 1180, status: "Delivered", statusRotulo: "Entregue", entregueEm: "2026-03-14", km: 137800, total: 489.9, resumo: "Revisão" },
+    ],
+    plano: [
+        { id: "p-1", tipo: "Pastilhas de freio", status: "Overdue", statusRotulo: "Vencida", ultimaEm: "2025-11-20", ultimoKm: 137800, proximaEm: null, proximoKm: 147800 },
+    ],
+    mensagens: [
+        { id: "m-1", evento: "radar.matched", corpo: "Oi Sidney…", status: "Sent", enviadaEm: "2026-10-02T12:00:00Z" },
+    ],
+    sugestoesAnteriores: [
+        { id: "s-0", prioridade: "Medium", status: "Expired", statusRotulo: "Expirada", headline: "Civic 2008 de Sidney: alinhamento", geradaEm: "2026-09-01T03:00:00Z", decididaEm: null, motivo: null },
+    ],
+};
+
+describe("tela do Radar", () => {
+    it("monta sem lançar e mostra o esqueleto enquanto não há dados", () => {
+        // Sem sessão a consulta fica desligada e `data` é undefined: a tela TEM de mostrar o
+        // esqueleto em vez de estourar ao ler `dados.totalHoje`.
+        const html = render(
+            <AuthProvider>
+                <RadarPage />
+            </AuthProvider>,
+        );
+
+        expect(html).toContain("Carregando");
+        expect(html.length).toBeGreaterThan(200);
+    });
+});
+
+describe("RadarCard", () => {
+    it("mostra headline, veículo, cliente, placa e os dois botões de decisão", () => {
+        const html = render(<RadarCard cartao={cartao} />);
+
+        expect(html).toContain("Civic 2008 de Sidney");
+        expect(html).toContain("ABC-1D23");
+        expect(html).toContain("Sidney Mota");
+        expect(html).toContain("Crítica");
+        // Km projetado aparece com "cerca de" (é projeção, não leitura).
+        expect(html).toContain("cerca de");
+        expect(html).toContain("Pular");
+        expect(html).toContain("Match");
+        expect(html).toContain("Adiar");
+        expect(html).toContain("Não se aplica");
+    });
+
+    it("usa o degradê do Radar na headline e no botão de Match", () => {
+        const html = render(<RadarCard cartao={cartao} ativo />);
+
+        expect(html).toContain("text-radar");
+        expect(html).toContain("bg-radar");
+        expect(html).toContain("glow-radar");
+    });
+
+    it("mostra os chips de evidência com o fato de cada sinal", () => {
+        const html = render(<RadarCard cartao={cartao} />);
+
+        expect(html).toContain("Pastilhas de freio vencidas");
+        expect(html).toContain("Último óleo há 13 meses");
+    });
+
+    it("mostra o chip de sugestão automática quando o texto veio do fallback", () => {
+        const html = render(<RadarCard cartao={cartao} />);
+        expect(html).toContain("Sugestão automática");
+    });
+
+    it("cliente sem WhatsApp vira 'Registrar contato', com o selo de autorização", () => {
+        const html = render(<RadarCard cartao={{ ...cartao, enviavel: false }} />);
+
+        expect(html).toContain("Registrar contato");
+        expect(html).toContain("Sem autorização para WhatsApp");
+        expect(html).not.toContain(">Match<");
+    });
+
+    it("mostra o texto de sucesso no lugar dos botões depois do Match", () => {
+        const html = render(<RadarCard cartao={cartao} sucesso="Enviado para Sidney · OS #1234 em Contato" />);
+
+        expect(html).toContain("OS #1234 em Contato");
+        expect(html).not.toContain("Pular");
+    });
+
+    it("sem veículo e sem cliente ainda monta (dado incompleto não derruba o deck)", () => {
+        const html = render(<RadarCard cartao={{ ...cartao, veiculo: null, cliente: null, sinais: [], servicosSugeridos: [] }} />);
+
+        expect(html).toContain(cartao.headline);
+        expect(html).toContain("Sem placa");
+    });
+
+    it("na variante lista o card cresce até o fim e a ação fica no rodapé (CONTEXTO §5.4)", () => {
+        const html = render(<RadarCard cartao={cartao} variante="lista" />);
+
+        expect(html).toContain("h-full");
+        expect(html).toContain("mt-auto");
+    });
+});
+
+describe("modo lista", () => {
+    it("renderiza um card por sugestão", () => {
+        const html = render(
+            <RadarListMode
+                cartoes={[cartao, { ...cartao, id: "s-2", headline: "Gol 2015 de Marina: revisão vencida" }]}
+                onMatch={() => {}}
+                onPular={() => {}}
+                onAdiar={() => {}}
+                onNaoSeAplica={() => {}}
+                onVerVeiculo={() => {}}
+            />,
+        );
+
+        expect(html).toContain("Civic 2008 de Sidney");
+        expect(html).toContain("Gol 2015 de Marina");
+    });
+
+    it("lista vazia não quebra", () => {
+        const html = render(
+            <RadarListMode
+                cartoes={[]}
+                onMatch={() => {}}
+                onPular={() => {}}
+                onAdiar={() => {}}
+                onNaoSeAplica={() => {}}
+                onVerVeiculo={() => {}}
+            />,
+        );
+
+        expect(html).toContain("<ul");
+    });
+});
+
+describe("deck", () => {
+    it("empilha os cartões com encaixe e pré-carrega as próximas imagens", () => {
+        const cartoes = [cartao, { ...cartao, id: "s-2" }, { ...cartao, id: "s-3" }, { ...cartao, id: "s-4" }];
+
+        const html = render(
+            <ReelsDeck cartoes={cartoes} ativo={0} onAtivoChange={() => {}}>
+                {(c) => <RadarCard cartao={c} />}
+            </ReelsDeck>,
+        );
+
+        expect(html).toContain("snap-y");
+        expect(html).toContain("snap-mandatory");
+        expect(html).toContain('data-indice="0"');
+        expect(html).toContain('data-indice="3"');
+        expect(html).toContain('rel="preload"');
+    });
+});
+
+describe("painel lateral", () => {
+    it("mostra as abas e o histórico do veículo", () => {
+        const html = render(<RadarSidePanel cartao={cartao} detalhe={detalhe} carregando={false} />);
+
+        expect(html).toContain("Veículo");
+        expect(html).toContain("Histórico");
+        expect(html).toContain("Evidências");
+        expect(html).toContain("Civic Sed. LXL 1.8 Flex");
+        expect(html).toContain("Pastilhas de freio");
+    });
+
+    it("sem detalhe carregado ainda monta (carregando ou API fora)", () => {
+        const html = render(<RadarSidePanel cartao={cartao} detalhe={null} carregando={false} />);
+
+        expect(html).toContain("Sem plano calculado");
+    });
+});

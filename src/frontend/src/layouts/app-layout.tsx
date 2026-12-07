@@ -29,6 +29,7 @@ import { mensagensNavItems } from "@/pages/mensagens/routes";
 import { osNavItems } from "@/pages/os/routes";
 import { execucaoNavItems } from "@/pages/patio/routes";
 import { pesquisaNavItems } from "@/pages/pesquisas/routes";
+import { radarNavItems } from "@/pages/radar/routes";
 import { relatoriosNavItems } from "@/pages/relatorios/routes";
 import { veiculosNavItems } from "@/pages/veiculos/routes";
 import { cx } from "@/utils/cx";
@@ -56,6 +57,7 @@ const NAV_ITEMS: NavItem[] = mergeNavItems(
     configuracoesNavItems,
     relatoriosNavItems,
     estoqueNavItems,
+    radarNavItems,
 );
 
 /** Teclas de atalho não valem dentro de campos de texto nem com modificadores. */
