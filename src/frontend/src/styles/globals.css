@@ -229,3 +229,104 @@ select:-webkit-autofill {
 @utility pb-safe {
     padding-bottom: env(safe-area-inset-bottom, 0px);
 }
+
+/* ── Radar: identidade própria, dentro da marca ─────────────────────────────
+   O Radar é a feature de destaque do sistema e precisa se distinguir do resto
+   sem sair da paleta. O degradê parte do petróleo da marca, passa pelo ciano e
+   termina num índigo: continua frio e adjacente ao Brand, mas tem um movimento
+   que nenhuma outra tela tem.
+
+   REGRA DE USO, e ela importa: o degradê é ACENTO, não papel de parede. Vale no
+   botão de Match, na borda do cartão em foco, na headline e no cabeçalho do
+   deck. O CORPO do conteúdo fica em tokens semânticos normais, porque o deck é
+   lido no sol do pátio e texto sobre degradê perde contraste. Nunca texto
+   colorido sobre o degradê.
+
+   As variáveis moram em `.theme-mare` (e não em `@theme`) de propósito: assim
+   não viram utilitário de cor do Tailwind e não colidem com os nomes abaixo. */
+.theme-mare {
+    --color-radar-from: #0e7490;
+    --color-radar-via: #06b6d4;
+    --color-radar-to: #6366f1;
+    --gradient-radar: linear-gradient(135deg, var(--color-radar-from) 0%, var(--color-radar-via) 50%, var(--color-radar-to) 100%);
+}
+
+/* Fundo cheio: botão de Match, cabeçalho do deck, superfície de destaque. */
+@utility bg-radar {
+    background-image: var(--gradient-radar);
+}
+
+/* A versão discreta, para áreas grandes que não podem gritar. */
+@utility bg-radar-soft {
+    background-image: linear-gradient(
+        135deg,
+        color-mix(in srgb, var(--color-radar-from) 12%, transparent) 0%,
+        color-mix(in srgb, var(--color-radar-via) 12%, transparent) 50%,
+        color-mix(in srgb, var(--color-radar-to) 12%, transparent) 100%
+    );
+}
+
+/* Texto no degradê: headline do cartão e a palavra "Radar" em títulos. */
+@utility text-radar {
+    background-image: var(--gradient-radar);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+}
+
+/* Borda no degradê sem gambiarra de pseudo-elemento: duas camadas de fundo, uma
+   recortada no padding e outra na borda. Acompanha o tema porque a camada de
+   dentro usa a cor de fundo primária. */
+@utility ring-radar {
+    border: 1px solid transparent;
+    background-image: linear-gradient(var(--color-bg-primary), var(--color-bg-primary)), var(--gradient-radar);
+    background-origin: border-box;
+    background-clip: padding-box, border-box;
+}
+
+/* Brilho colorido suave: botão de Match e cartão em foco. */
+@utility glow-radar {
+    box-shadow:
+        0 8px 24px -8px color-mix(in srgb, var(--color-radar-via) 55%, transparent),
+        0 2px 8px -2px color-mix(in srgb, var(--color-radar-to) 40%, transparent);
+}
+
+/* ── Item de menu em destaque ───────────────────────────────────────────────
+   Hoje só o Radar. O ícone sai do cinza padrão e ganha a cor do degradê, com um
+   fundo translúcido de 7%, para a feature principal ser achada sem procurar. A
+   especificidade precisa passar da regra de `a[aria-current="page"]` que já
+   existe mais acima, por isso `.app-sidebar .nav-destaque`. */
+.nav-destaque {
+    position: relative;
+}
+
+/* A barra no degradê é o que de fato distingue o Radar. O fundo translúcido
+   sozinho ficava parecido demais com o item ATIVO do menu, e aí o destaque
+   passava a dizer "você está aqui" em vez de "isto aqui é especial" — dois
+   significados diferentes competindo pelo mesmo sinal visual. A barra não
+   existe em nenhum outro item, então não há o que confundir. */
+.nav-destaque::before {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 0;
+    height: 60%;
+    width: 3px;
+    transform: translateY(-50%);
+    border-radius: 999px;
+    background-image: var(--gradient-radar);
+}
+
+.nav-destaque a svg {
+    color: var(--color-radar-via);
+}
+.nav-destaque a:not([aria-current="page"]) {
+    background: color-mix(in srgb, var(--color-radar-via) 5%, transparent);
+}
+.app-sidebar .nav-destaque a[aria-current="page"] {
+    background: color-mix(in srgb, var(--color-radar-via) 16%, transparent) !important;
+}
+.app-sidebar .nav-destaque a[aria-current="page"] svg,
+.app-sidebar .nav-destaque a[aria-current="page"] span {
+    color: var(--color-radar-to) !important;
+}

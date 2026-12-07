@@ -131,8 +131,15 @@ export function BottomTabBar({ onOpenMore, moreBadge = 0, hidden, className }: B
                         aria-label={central.label}
                         aria-current={centralActive ? "page" : undefined}
                         className={cx(
-                            "absolute -top-3 flex size-14 flex-col items-center justify-center rounded-full bg-brand-solid text-white shadow-lg ring-4 ring-primary outline-focus-ring transition hover:bg-brand-solid_hover focus-visible:outline-2 focus-visible:outline-offset-2",
-                            centralActive && "ring-brand-200 dark:ring-brand-600/40",
+                            "absolute -top-3 flex size-14 flex-col items-center justify-center rounded-full text-white shadow-lg ring-4 ring-primary outline-focus-ring transition focus-visible:outline-2 focus-visible:outline-offset-2",
+                            // O botão central é o lugar mais valioso da tela no celular. Quando ele é
+                            // o Radar, ganha o degradê e o brilho da feature; nos outros papéis
+                            // (Financeiro, Estoque, Nova entrada) segue sólido na cor da marca, para
+                            // o degradê continuar querendo dizer "Radar" e não "botão central".
+                            central.key === "radar"
+                                ? "bg-radar glow-radar"
+                                : "bg-brand-solid hover:bg-brand-solid_hover",
+                            centralActive && central.key !== "radar" && "ring-brand-200 dark:ring-brand-600/40",
                         )}
                     >
                         <central.icon className="size-7" />

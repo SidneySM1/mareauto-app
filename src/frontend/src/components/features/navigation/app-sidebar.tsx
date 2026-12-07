@@ -1,7 +1,7 @@
 // Sidebar fixa de 280 px (≥ lg) e a mesma lista na gaveta do celular (TELAS §1.1/§1.2): logo → busca (abre a
 // CommandPalette, mostra Ctrl K) → botão Nova entrada → grupos de itens → AccountCard. O destaque do item ativo vem
 // do CSS `.app-sidebar` em globals.css. Itens já chegam filtrados por permissão/flag (filterNavItems).
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import { Plus, SearchLg, XClose } from "@untitledui/icons";
 import { Dialog as AriaDialog, Modal as AriaModal, ModalOverlay as AriaModalOverlay } from "react-aria-components";
 import { NavItemBase } from "@/components/application/app-navigation/base-components/nav-item";
@@ -82,9 +82,8 @@ export function SidebarContent({
                         <p className="px-2 pb-1 text-xs font-semibold tracking-wide text-quaternary uppercase">{group.label}</p>
                         {group.items.map((item) => {
                             const badge = item.badge ? badges?.[item.badge] : undefined;
-                            return (
+                            const link = (
                                 <NavItemBase
-                                    key={item.key}
                                     type="link"
                                     href={item.href}
                                     icon={item.icon}
@@ -93,6 +92,17 @@ export function SidebarContent({
                                 >
                                     {item.label}
                                 </NavItemBase>
+                            );
+                            // O destaque é por CSS num invólucro (`.nav-destaque` em globals.css) em
+                            // vez de prop nova no NavItemBase: aquele componente é base do Untitled
+                            // UI, usado por todo o menu, e mexer nele para atender uma tela só é
+                            // trocar um problema local por um global.
+                            return item.destaque ? (
+                                <div key={item.key} className="nav-destaque rounded-md">
+                                    {link}
+                                </div>
+                            ) : (
+                                <Fragment key={item.key}>{link}</Fragment>
                             );
                         })}
                     </div>
