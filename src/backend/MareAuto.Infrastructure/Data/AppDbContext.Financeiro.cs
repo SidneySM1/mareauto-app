@@ -7,6 +7,7 @@ namespace MareAuto.Infrastructure.Data;
 public partial class AppDbContext
 {
     public DbSet<Payment> Payments => Set<Payment>();
+    public DbSet<PaymentCharge> PaymentCharges => Set<PaymentCharge>();
     public DbSet<Receivable> Receivables => Set<Receivable>();
     public DbSet<Commission> Commissions => Set<Commission>();
 }

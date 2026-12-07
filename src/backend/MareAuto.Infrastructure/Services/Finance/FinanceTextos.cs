@@ -26,6 +26,26 @@ public static class FinanceTextos
         _ => metodo.ToString(),
     };
 
+    /// <summary>"Sem intermediário", "Asaas", "Stripe" — quem gera o PIX da oficina.</summary>
+    public static string ProvedorDePix(PixProvider provedor) => provedor switch
+    {
+        PixProvider.Static => "Sem intermediário",
+        PixProvider.Asaas => "Asaas",
+        PixProvider.Stripe => "Stripe",
+        _ => provedor.ToString(),
+    };
+
+    /// <summary>Situação da COBRANÇA emitida (não confundir com a do recebimento).</summary>
+    public static string SituacaoDaCobranca(PaymentChargeStatus status) => status switch
+    {
+        PaymentChargeStatus.Pending => "Esperando pagamento",
+        PaymentChargeStatus.Paid => "Pago",
+        PaymentChargeStatus.Expired => "QR vencido",
+        PaymentChargeStatus.Cancelled => "Cancelada",
+        PaymentChargeStatus.Failed => "Recusada",
+        _ => status.ToString(),
+    };
+
     /// <summary>"Sinal", "Pagamento", "Estorno" — como a linha aparece na lista e no recibo.</summary>
     public static string Natureza(PaymentKind tipo) => tipo switch
     {

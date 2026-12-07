@@ -42,8 +42,9 @@ public static class ProvedoresDeIntegracao
             [], true, []),
 
         new(IntegrationProviders.Pix, "PIX",
-            "Gera o QR Code e o copia-e-cola na entrega e na cobrança. Sem intermediário: a conciliação é manual.",
-            [], true, []),
+            "QR Code e copia-e-cola na entrega e na cobrança. Sem intermediário a conciliação é manual; "
+            + "com Asaas ou Stripe a baixa é automática quando o PIX cai.",
+            ["asaasApiKey", "asaasWebhookToken", "stripeSecretKey", "stripeWebhookSecret"], true, []),
 
         new(IntegrationProviders.Storage, "Armazenamento de arquivos",
             "Onde ficam as fotos e os documentos: no disco do servidor ou num bucket compatível com S3.",
@@ -168,13 +169,50 @@ public sealed class ImagesConfig
     public string UserAgent { get; set; } = "MareAuto/1.0 (contato@mareauto.local)";
 }
 
-/// <summary>PIX estático (INTEGRACOES §7). A chave PIX é pública por natureza: não é segredo.</summary>
+/// <summary>
+/// PIX (INTEGRACOES §7). A chave PIX é pública por natureza: não é segredo, e por isso aparece à
+/// vista no card. As chaves de API do Asaas e do Stripe são segredo e vivem em <see cref="PixSecrets"/>.
+/// </summary>
 public sealed class PixConfig
 {
+    /// <summary><c>estatico</c> (padrão), <c>asaas</c> ou <c>stripe</c> — ver <c>PixProvider</c>.</summary>
+    public string Provedor { get; set; } = "estatico";
+
     public string? Chave { get; set; }
     public string? NomeRecebedor { get; set; }
     public string? Cidade { get; set; }
     public bool GerarComValor { get; set; } = true;
+
+    /// <summary>Ambiente de testes do provedor (sandbox do Asaas, chave <c>sk_test_</c> do Stripe).</summary>
+    public bool Sandbox { get; set; }
+
+    /// <summary>
+    /// Validade do QR dinâmico. Uma hora: tempo de o cliente abrir o app do banco sem que o código
+    /// fique válido no dia seguinte, quando o saldo já pode ter sido pago de outra forma.
+    /// </summary>
+    public int ExpiraMinutos { get; set; } = 60;
+}
+
+/// <summary>
+/// Segredos do PIX com intermediário. Nunca saem da máquina da oficina: o <c>GET /api/integracoes</c>
+/// devolve só o resumo mascarado, como todo segredo (INTEGRACOES §1).
+/// </summary>
+public sealed class PixSecrets
+{
+    /// <summary>Chave de API do Asaas (header <c>access_token</c>).</summary>
+    public string? AsaasApiKey { get; set; }
+
+    /// <summary>
+    /// Token que o Asaas devolve no header <c>asaas-access-token</c> de cada webhook — é o que
+    /// separa um aviso de pagamento do provedor de um POST de qualquer um na internet.
+    /// </summary>
+    public string? AsaasWebhookToken { get; set; }
+
+    /// <summary>Chave secreta do Stripe (<c>sk_live_…</c> / <c>sk_test_…</c>).</summary>
+    public string? StripeSecretKey { get; set; }
+
+    /// <summary>Segredo do endpoint de webhook do Stripe (<c>whsec_…</c>), para conferir a assinatura.</summary>
+    public string? StripeWebhookSecret { get; set; }
 }
 
 public sealed class StorageConfig

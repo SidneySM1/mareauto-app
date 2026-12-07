@@ -76,6 +76,10 @@ public static class Erros
         public const string LimiteGeracaoDiaria = "limite_geracao_diaria";
         public const string MensagemLonga = "mensagem_longa";
         public const string IaIndisponivel = "ia_indisponivel";
+
+        // Cobrança PIX com intermediário (FIN-09). Nasce aqui, e não como literal no módulo: já
+        // sabemos como acaba. Vai junto para API §24 no mesmo commit.
+        public const string CobrancaNaoEmitida = "cobranca_nao_emitida";
     }
 
     public static IResult BadRequest(string mensagem, string code = Codigos.Validacao, IDictionary<string, string>? fields = null) =>

@@ -152,7 +152,15 @@ public sealed class IntegrationSettingsReader : IIntegrationSettingsReader
                                           && (Tem(sec, "token") || Tem(sec, "bearerToken")),
             IntegrationProviders.Fipe => true,
             IntegrationProviders.Images => true,
-            IntegrationProviders.Pix => Tem(cfg, "chave") && Tem(cfg, "nomeRecebedor") && Tem(cfg, "cidade"),
+            // O PIX tem três configurações possíveis, e cada uma exige o seu (INTEGRACOES §7): o BR
+            // Code estático precisa de chave/nome/cidade; Asaas e Stripe precisam da chave de API,
+            // e não da chave PIX — quem recebe é a conta do provedor.
+            IntegrationProviders.Pix => (Texto(cfg, "provedor") ?? "estatico").ToLowerInvariant() switch
+            {
+                "asaas" => Tem(sec, "asaasApiKey"),
+                "stripe" => Tem(sec, "stripeSecretKey"),
+                _ => Tem(cfg, "chave") && Tem(cfg, "nomeRecebedor") && Tem(cfg, "cidade"),
+            },
             IntegrationProviders.Storage => !"S3".Equals(Texto(cfg, "provider"), StringComparison.OrdinalIgnoreCase)
                                             || (Tem(cfg, "bucket") && Tem(sec, "accessKey") && Tem(sec, "secretKey")),
             IntegrationProviders.Email => Tem(cfg, "host") && Tem(cfg, "remetente"),

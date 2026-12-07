@@ -407,6 +407,27 @@ public sealed class IntegracoesEndpoints : IEndpointModule
                 extras["selo"] = SeloDaChave(v.Segredos.GetValueOrDefault("apiKey"));
                 break;
 
+            case IntegrationProviders.Pix:
+            {
+                // As duas URLs, sempre: a oficina cola no painel do provedor ANTES de o PIX
+                // funcionar, e esconder a URL até a chave estar salva faz a configuração precisar de
+                // duas idas e voltas. Cada provedor tem a sua rota, e a chave é a mesma dos dois.
+                var oficina = await db.Tenants.AsNoTracking()
+                    .Where(t => t.Id == tenantId)
+                    .Select(t => new { t.Slug, t.PublicTokenVersion })
+                    .FirstOrDefaultAsync(ct);
+
+                if (oficina is not null)
+                {
+                    extras["webhookAsaas"] = ChaveDeWebhookDoTenant.UrlDePix(cfg, "asaas", oficina.Slug, tenantId, oficina.PublicTokenVersion);
+                    extras["webhookStripe"] = ChaveDeWebhookDoTenant.UrlDePix(cfg, "stripe", oficina.Slug, tenantId, oficina.PublicTokenVersion);
+                }
+
+                extras["aviso"] = "Sem intermediário o sistema não sabe quando o cliente pagou: "
+                                  + "a baixa é feita à mão. Com Asaas ou Stripe a baixa é automática e há tarifa por cobrança.";
+                break;
+            }
+
             case IntegrationProviders.Storage:
                 extras["provedorAtivo"] = cfg["Storage:Provider"] ?? "Local";
                 extras["maxUploadMb"] = cfg.GetValue("Storage:MaxUploadMb", 10);

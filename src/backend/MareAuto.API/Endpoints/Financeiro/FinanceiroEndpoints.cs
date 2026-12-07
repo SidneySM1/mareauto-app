@@ -39,6 +39,9 @@ public sealed class FinanceiroEndpoints : IEndpointModule
         g.MapGet("/resumo", Resumo);
         g.MapGet("/os/{osId:guid}", DaOs);
         g.MapPost("/os/{osId:guid}/pagamentos", RegistrarPagamento);
+        g.MapPost("/os/{osId:guid}/cobranca", CriarCobranca);
+        g.MapGet("/cobrancas/{id:guid}", VerCobranca);
+        g.MapPost("/cobrancas/{id:guid}/cancelar", CancelarCobranca);
         g.MapPost("/pagamentos/{id:guid}/estornar", Estornar);
         g.MapPost("/os/{osId:guid}/pagar-depois", PagarDepois);
         g.MapGet("/receber", Receber);
@@ -80,7 +83,7 @@ public sealed class FinanceiroEndpoints : IEndpointModule
     /// passo Pagamento da entrega consomem, e a Recepção precisa mostrar o QR sem ter o painel.
     /// </summary>
     private static async Task<IResult> DaOs(Guid osId, HttpContext ctx, AppDbContext db,
-        IPaymentService pagamentos, FinancePix pix, CancellationToken ct)
+        IPaymentService pagamentos, FinancePix pix, PixChargeService cobrancas, CancellationToken ct)
     {
         if (await FinanceiroAcesso.ExigirVerOuEntregarAsync(ctx, db, ct) is { } erro) return erro;
 
@@ -132,7 +135,64 @@ public sealed class FinanceiroEndpoints : IEndpointModule
             PodePagarDepois: Permissoes.Pode(ctx, Permissoes.Financeiro.PagarDepois) && FinanceiroAcesso.PodeAutorizar(ctx),
             PodeReceber: Permissoes.Pode(ctx, Permissoes.Financeiro.Receber),
             FinanceiroMapas.MaxParcelasCartao,
-            comissoes));
+            comissoes,
+            await cobrancas.ProvedorAsync(tenantId, ct),
+            await cobrancas.TemCobrancaAutomaticaAsync(tenantId, ct),
+            FinanceiroMapas.Cobranca(await cobrancas.VivaDaOsAsync(tenantId, osId, ct))));
+    }
+
+    // ───────────────────────── cobrança PIX (Asaas / Stripe) ─────────────────────────
+
+    /// <summary>
+    /// <c>POST /api/financeiro/os/{osId}/cobranca</c> — emite a cobrança PIX no intermediário
+    /// configurado e devolve o QR. Mesma permissão de receber: é o ato de cobrar no balcão.
+    ///
+    /// Reaproveita a cobrança aberta do mesmo valor em vez de emitir outra (FIN-09) — dois QR do
+    /// mesmo saldo é um cliente pagando duas vezes.
+    /// </summary>
+    private static async Task<IResult> CriarCobranca(Guid osId, CobrancaRequest req, HttpContext ctx,
+        AppDbContext db, PixChargeService cobrancas, CancellationToken ct)
+    {
+        if (await FinanceiroAcesso.ExigirAsync(ctx, db, Permissoes.Financeiro.Receber, ct) is { } erro) return erro;
+
+        var (cobranca, falha) = await cobrancas.CriarAsync(
+            Usuario.Tenant(ctx), osId, req.Valor, Usuario.UserId(ctx), ct);
+
+        if (falha is not null)
+            return Erros.BadRequest(falha, Erros.Codigos.CobrancaNaoEmitida);
+
+        return Results.Created($"/api/financeiro/cobrancas/{cobranca!.Id}", FinanceiroMapas.Cobranca(cobranca));
+    }
+
+    /// <summary>
+    /// <c>GET /api/financeiro/cobrancas/{id}</c> — situação agora, consultando o provedor quando ainda
+    /// está pendente. É o que a tela chama de poucos em poucos segundos com o cliente no balcão, para
+    /// não depender de o webhook chegar primeiro.
+    /// </summary>
+    private static async Task<IResult> VerCobranca(Guid id, HttpContext ctx, AppDbContext db,
+        PixChargeService cobrancas, CancellationToken ct)
+    {
+        if (await FinanceiroAcesso.ExigirVerOuEntregarAsync(ctx, db, ct) is { } erro) return erro;
+
+        var cobranca = await cobrancas.AtualizarAsync(Usuario.Tenant(ctx), id, ct);
+        return cobranca is null
+            ? Erros.NotFound("Cobrança não encontrada.")
+            : Results.Ok(FinanceiroMapas.Cobranca(cobranca));
+    }
+
+    /// <summary>
+    /// <c>POST /api/financeiro/cobrancas/{id}/cancelar</c> — o cliente pagou de outra forma. Fecha a
+    /// cobrança aqui; se o PIX cair depois, o webhook ainda a encontra e o crédito não se perde.
+    /// </summary>
+    private static async Task<IResult> CancelarCobranca(Guid id, HttpContext ctx, AppDbContext db,
+        PixChargeService cobrancas, CancellationToken ct)
+    {
+        if (await FinanceiroAcesso.ExigirAsync(ctx, db, Permissoes.Financeiro.Receber, ct) is { } erro) return erro;
+
+        var ok = await cobrancas.CancelarAsync(Usuario.Tenant(ctx), id, ct);
+        return ok
+            ? Results.NoContent()
+            : Erros.Conflict("Esta cobrança não está mais aberta.", Erros.Codigos.CobrancaNaoEmitida);
     }
 
     // ───────────────────────── pagamentos ─────────────────────────
@@ -158,7 +218,8 @@ public sealed class FinanceiroEndpoints : IEndpointModule
             Troco: req.Troco,
             Observacao: req.Observacao,
             AtorId: Usuario.UserId(ctx),
-            AtorNome: Usuario.Nome(ctx)), ct);
+            AtorNome: Usuario.Nome(ctx),
+            ComprovanteChave: req.ComprovanteChave), ct);
 
         if (falha is not null) return FinanceiroAcesso.ErroHttp(falha);
 

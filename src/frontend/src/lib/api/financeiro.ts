@@ -13,7 +13,17 @@
 // o que o passo Pagamento manda em vez de montar as parcelas no cliente.
 import { request } from "./client";
 import type { PageParams } from "./client";
-import type { CommissionStatus, PaymentKind, PaymentMethod, PaymentRecordStatus, PaymentStatus, ReceivableStatus, ServiceOrderStatus } from "./types";
+import type {
+    CommissionStatus,
+    PaymentChargeStatus,
+    PaymentKind,
+    PaymentMethod,
+    PaymentRecordStatus,
+    PaymentStatus,
+    PixProvider,
+    ReceivableStatus,
+    ServiceOrderStatus,
+} from "./types";
 
 // ── Tipos de resposta ──────────────────────────────────────────────────────
 
@@ -42,6 +52,10 @@ export interface PagamentoItem {
     /** Ainda soma no total pago (não estornada nem cancelada). */
     conta: boolean;
     podeEstornar: boolean;
+    /** Comprovante anexado, quando houve (pagamento externo). */
+    comprovanteUrl: string | null;
+    /** Cobrança PIX que gerou a baixa automática; null no balcão. */
+    cobrancaId: string | null;
 }
 
 export interface ParcelaItem {
@@ -111,6 +125,34 @@ export interface FinanceiroDaOs {
     podeReceber: boolean;
     maxParcelasCartao: number;
     comissoes: number;
+    /** O que a oficina configurou em Integrações › PIX. */
+    pixProvedor: PixProvider;
+    /**
+     * Há intermediário (Asaas/Stripe) configurado: é o que faz a opção "Cobrar por PIX" aparecer,
+     * com baixa automática. `false` deixa só o QR estático (baixa manual) e o pagamento externo.
+     */
+    pixAutomatico: boolean;
+    /** Cobrança aberta desta OS — a tela reabre o QR em vez de emitir outro. */
+    cobranca: CobrancaPix | null;
+}
+
+/** Uma cobrança PIX emitida num intermediário (FIN-09). */
+export interface CobrancaPix {
+    id: string;
+    provedor: PixProvider;
+    provedorRotulo: string;
+    situacao: PaymentChargeStatus;
+    situacaoRotulo: string;
+    valor: number;
+    /** BR Code para colar no app do banco. */
+    copiaECola: string | null;
+    /** PNG do QR em base64, quando o provedor manda imagem (Asaas). */
+    qrImagemBase64: string | null;
+    txId: string | null;
+    expiraEm: string | null;
+    pagoEm: string | null;
+    /** Recebimento gerado pela baixa automática. */
+    pagamentoId: string | null;
 }
 
 export interface RecebidoPorForma {
@@ -221,6 +263,11 @@ export interface PagamentoPayload {
     /** Dinheiro: fica registrado e não abate o saldo. */
     troco?: number | null;
     observacao?: string | null;
+    /**
+     * Comprovante do pagamento externo, já enviado por `POST /api/arquivos`. Opcional: o dinheiro
+     * entrou por fora do sistema e fica registrado com ou sem o papel.
+     */
+    comprovanteChave?: string | null;
 }
 
 export interface PagarDepoisPayload {
@@ -254,6 +301,18 @@ export const financeiroApi = {
     daOs: (osId: string) => request<FinanceiroDaOs>(`/financeiro/os/${osId}`),
 
     registrarPagamento: (osId: string, dados: PagamentoPayload) => request<PagamentoItem>(`/financeiro/os/${osId}/pagamentos`, { method: "POST", body: dados }),
+
+    /**
+     * Emite a cobrança PIX no intermediário configurado (FIN-09). Reaproveita a cobrança aberta do
+     * mesmo valor em vez de emitir outra — dois QR do mesmo saldo é o cliente pagando duas vezes.
+     */
+    criarCobranca: (osId: string, valor: number) => request<CobrancaPix>(`/financeiro/os/${osId}/cobranca`, { method: "POST", body: { valor } }),
+
+    /** Situação agora, consultando o provedor quando ainda está pendente (a tela chama em laço). */
+    verCobranca: (cobrancaId: string) => request<CobrancaPix>(`/financeiro/cobrancas/${cobrancaId}`),
+
+    /** O cliente pagou de outra forma: fecha a cobrança aqui. */
+    cancelarCobranca: (cobrancaId: string) => request<void>(`/financeiro/cobrancas/${cobrancaId}/cancelar`, { method: "POST" }),
 
     /** Estorno com motivo obrigatório (Gerente, Dono ou Financeiro). */
     estornar: (pagamentoId: string, motivo: string) =>
@@ -303,6 +362,7 @@ export const financeiroKeys = {
     resumo: (tenantId: string | null | undefined, data: string | null) => ["financeiro", tenantId ?? null, "resumo", data] as const,
     os: (tenantId: string | null | undefined, osId: string) => ["financeiro", tenantId ?? null, "os", osId] as const,
     receber: (tenantId: string | null | undefined, filtro: ReceberFiltro) => ["financeiro", tenantId ?? null, "receber", filtro] as const,
+    cobranca: (tenantId: string | null | undefined, cobrancaId: string) => ["financeiro", tenantId ?? null, "cobranca", cobrancaId] as const,
     comissoes: (tenantId: string | null | undefined, periodo: string | null, usuarioId: string | null) =>
         ["financeiro", tenantId ?? null, "comissoes", periodo, usuarioId] as const,
 };

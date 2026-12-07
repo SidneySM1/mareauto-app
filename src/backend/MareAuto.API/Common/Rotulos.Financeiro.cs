@@ -20,6 +20,12 @@ public static partial class Rotulos
     /// <summary>"PIX", "Dinheiro", "Cartão de crédito"…</summary>
     public static string FormaDePagamento(PaymentMethod metodo) => FinanceTextos.Forma(metodo);
 
+    /// <summary>"Sem intermediário", "Asaas", "Stripe".</summary>
+    public static string ProvedorDePix(PixProvider provedor) => FinanceTextos.ProvedorDePix(provedor);
+
+    /// <summary>"Esperando pagamento", "Pago", "QR vencido", "Cancelada", "Recusada".</summary>
+    public static string SituacaoDaCobranca(PaymentChargeStatus status) => FinanceTextos.SituacaoDaCobranca(status);
+
     /// <summary>"Sinal", "Pagamento", "Estorno" — a natureza da linha no extrato da OS.</summary>
     public static string NaturezaDoPagamento(PaymentKind tipo) => FinanceTextos.Natureza(tipo);
 

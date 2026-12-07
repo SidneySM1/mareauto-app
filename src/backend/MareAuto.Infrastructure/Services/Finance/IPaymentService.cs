@@ -53,6 +53,8 @@ public interface IPaymentService
 /// <param name="AtorId">Quem recebeu.</param>
 /// <param name="AtorNome">Nome de quem recebeu (ActivityLog e sino).</param>
 /// <param name="PagoEm">Data/hora do recebimento; nulo = agora.</param>
+/// <param name="PaymentChargeId">Cobrança PIX que este recebimento quita (baixa automática).</param>
+/// <param name="ComprovanteChave">Chave do comprovante anexado (<c>IFileStorage</c>); opcional.</param>
 public sealed record PedidoDePagamento(
     Guid TenantId,
     Guid OsId,
@@ -67,7 +69,9 @@ public sealed record PedidoDePagamento(
     Guid? ReceivableId = null,
     Guid? AtorId = null,
     string? AtorNome = null,
-    DateTime? PagoEm = null);
+    DateTime? PagoEm = null,
+    Guid? PaymentChargeId = null,
+    string? ComprovanteChave = null);
 
 /// <summary>Situação financeira de uma OS (sem o PIX, que o endpoint acrescenta).</summary>
 /// <param name="Os">A OS, para o endpoint ler número, status e cliente sem recarregar.</param>

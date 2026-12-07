@@ -541,6 +541,9 @@ A listagem devolve também `contadores` (`vigentes`, `expirando`, `acionadas`, `
 | GET | `/api/financeiro/resumo?data=` | `financeiro.ver` | Recebido no dia por forma, a receber, vencidos, OS prontas sem pagamento |
 | GET | `/api/financeiro/os/{osId}` | `financeiro.ver` / `os.entregar` | Total, pago, saldo, pagamentos, parcelas, `pixCopiaECola` e `pixQrSvg` (BR Code com o valor do saldo, gerados por `IPixPayloadBuilder`; `null` sem PIX configurado) — é daqui que Recepção/Financeiro exibem o QR no passo Pagamento (TELAS §3.9), sem precisar de `integracoes.ver` |
 | POST | `/api/financeiro/os/{osId}/pagamentos` | `financeiro.receber` | `{tipo:"Advance|Settlement", metodo, valor, parcelas?, taxaPercent?, referencia?, troco?}` → `payment.received` |
+| POST | `/api/financeiro/os/{osId}/cobranca` | `financeiro.receber` | **Onda 2e.** `{valor}` → cobrança PIX no intermediário configurado (Asaas/Stripe) com `copiaECola` e `qrImagemBase64`. Reaproveita a cobrança aberta de mesmo valor; `400 cobranca_nao_emitida` quando não há intermediário, a credencial foi recusada ou o Asaas exige o CPF do cliente |
+| GET | `/api/financeiro/cobrancas/{id}` | `financeiro.ver` / `os.entregar` | **Onda 2e.** Situação agora — consulta o provedor quando ainda está `Pending` e registra o pagamento se ele disser que caiu. É o que a tela chama de 4 em 4 s com o cliente no balcão |
+| POST | `/api/financeiro/cobrancas/{id}/cancelar` | `financeiro.receber` | **Onda 2e.** O cliente pagou de outra forma. Fecha aqui e NÃO no provedor: se o PIX cair depois, o webhook ainda acha a cobrança |
 | POST | `/api/financeiro/pagamentos/{id}/estornar` | `financeiro.receber` (G,O,F) | `{motivo}` → `Refund` |
 | POST | `/api/financeiro/os/{osId}/pagar-depois` | `financeiro.pagar_depois` (G,O,F) | `{parcelas:[{vencimento, valor}]}` **ou** `{quantidade, primeiroVencimento, observacao?}` → `Receivable[]`, `PaymentStatus=Later`. A segunda forma foi acrescentada na Onda 2b porque é o que o passo Pagamento manda: a divisão em parcelas é feita no servidor, e a prévia na tela espelha a mesma conta. Idempotente |
 | GET | `/api/financeiro/receber?status=&vencidasAte=` | `financeiro.ver` | Paginado |
@@ -554,6 +557,17 @@ A listagem devolve também `contadores` (`vigentes`, `expirando`, `acionadas`, `
 **Restrições de papel são no endpoint, não só na permissão.** `financeiro.receber` inclui a Recepção, mas estorno, pagar-depois, cancelar parcela e fechar comissões são só Gerente, Dono e Financeiro. A permissão sozinha abriria essas quatro ações para o balcão.
 
 **Comissões** nascem na mesma transação de T26, dentro do `DeliveryService` (dependência opcional). A resposta de `POST /api/os/{id}/entrega` devolve a contagem real em `comissoes` — até a Onda 2b era `0` fixo, e o valor só aparecia quando o job rodava. O `finance.commission_generation` segue como rede de segurança. Comissão de item `ThirdParty` não é gerada, e item sem percentual no catálogo nem no mecânico também não (não há percentual padrão em `TenantSettings`).
+
+
+### 18.1 Webhook de PIX (anônimo)
+
+`POST /api/webhooks/pix/{asaas|stripe}/{tenantKey}` — o aviso do intermediário de que o PIX caiu. **Responde `200 {ok:true}` SEMPRE** (chave errada, corpo ilegível, falha no meio): erro faz o provedor reenfileirar e repetir por horas.
+
+Duas camadas de autenticação, e sem as duas nada é aplicado:
+1. a `tenantKey` da URL — formato `slug-hmac12`, derivada com `info="pix"`, **diferente da do webhook da uazapi** (aquela circula em prints e painéis de terceiros, e não pode disparar baixa de pagamento);
+2. a assinatura do provedor — token `asaas-access-token` no Asaas, `Stripe-Signature` (HMAC-SHA256 do corpo cru, janela de 5 min) no Stripe.
+
+O corpo é lido CRU e uma vez: a assinatura do Stripe é sobre os bytes exatos. Detalhes de cada provedor em INTEGRACOES §7.
 
 ## 19. Pesquisa (`/api/pesquisas`) — módulo `pesquisa` (flag `SurveyEnabled`)
 
@@ -611,11 +625,12 @@ Opt-out público (`/api/public/optout/{token}`) é do módulo `clientes` — ver
 | 400 | `orcamento_vazio` · `fotos_minimas` · `checkin_incompleto` | Pré-condições de envio |
 | 400 | `pagamento_pendente` · `aceite_incompleto` · `km_saida_invalido` | Entrega |
 | 400 | `mensagem_longa` · `variavel_desconhecida` | Templates/mensagens |
+| 400 | `cobranca_nao_emitida` | Cobrança PIX: sem intermediário configurado, credencial recusada, provedor fora do ar ou cliente sem CPF/CNPJ (o Asaas exige). A mensagem é o texto que a recepção lê; `409` com o mesmo code quando a cobrança já não está aberta |
 | 400 | `url_invalida` · `url_bloqueada` · `papel_nao_permitido` · `ultimo_owner` · `admin_key_invalida`(401) | Config/equipe |
 | 401 | `nao_autenticado` · `credenciais_invalidas` · `token_expirado` | Auth |
 | 403 | `sem_permissao` · `modulo_desligado` · `usuario_inativo` | |
 | 404 | `nao_encontrado` · `placa_nao_encontrada` · `cep_nao_encontrado` · `convite_invalido` · `link_invalido` | |
-| 409 | `conflito_edicao` · `transicao_invalida` · `os_aberta_para_veiculo` · `placa_duplicada` · `documento_duplicado` · `email_ja_cadastrado` · `conflito_agenda` · `estoque_com_reservas` · `sugestao_invalida` · `orcamento_ja_respondido` · `pesquisa_respondida` · `entrega_nao_disponivel` · `entrega_ja_assinada` · `fipe_sem_codigos` | |
+| 409 | `cobranca_nao_emitida` (cobrança já fechada) · `conflito_edicao` · `transicao_invalida` · `os_aberta_para_veiculo` · `placa_duplicada` · `documento_duplicado` · `email_ja_cadastrado` · `conflito_agenda` · `estoque_com_reservas` · `sugestao_invalida` · `orcamento_ja_respondido` · `pesquisa_respondida` · `entrega_nao_disponivel` · `entrega_ja_assinada` · `fipe_sem_codigos` | |
 | 410 | `convite_expirado` · `link_expirado` · `orcamento_expirado` | |
 | 413 | `arquivo_grande` | |
 | 429 | `muitas_requisicoes` · `limite_geracao_diaria` | |

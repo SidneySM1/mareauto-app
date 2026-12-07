@@ -250,6 +250,7 @@
 | FIN-03 | Contas a receber | P1 | Parcelas com vencimento e status; cobrança amigável em 3 e 10 dias (máx. 2); painel de inadimplência. | `receivable.overdue` |
 | FIN-04 | Comissão | P1 | % sobre mão de obra (padrão do usuário, sobrescrito pelo catálogo; `ThirdParty` excluído) calculada ao entregar; fechamento mensal Pendente/Aprovado/Pago. | — |
 | FIN-05 | Caixa e despesas | P2 | Abertura/fechamento de caixa, despesas avulsas, DRE simples. | — |
+| FIN-09 | PIX com intermediário e pagamento externo | P1 | **Pedido do dono em 07/12/2026.** Em Integrações › PIX a oficina escolhe `estatico` (BR Code nosso, baixa manual), **Asaas** ou **Stripe**; com um dos dois configurado aparece "Cobrar por PIX" no passo Pagamento, que emite a cobrança, mostra o QR e dá **baixa automática** por webhook (`PaymentCharge`). Uma cobrança viva por OS, baixa idempotente, e o valor registrado é o CREDITADO. Sem intermediário (ou com ele fora do ar) o caminho é **pagamento externo**: registro manual de qualquer forma, com **comprovante opcional** (`Payment.ReceiptFileKey`). Nada bloqueia o balcão. | `payment.received` |
 
 ### 2.18 SAT · Pesquisa de satisfação (opcional, ligada)
 

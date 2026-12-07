@@ -42,8 +42,31 @@ internal static class FinanceiroMapas
             p.Notes,
             p.ReceivableId,
             Conta: p.ContaNoPago,
-            PodeEstornar: p.Kind != PaymentKind.Refund && p.Status == PaymentRecordStatus.Paid);
+            PodeEstornar: p.Kind != PaymentKind.Refund && p.Status == PaymentRecordStatus.Paid,
+            ComprovanteUrl: string.IsNullOrWhiteSpace(p.ReceiptFileKey) ? null : $"/api/arquivos/{p.ReceiptFileKey}",
+            CobrancaId: p.PaymentChargeId);
     }
+
+    /// <summary>
+    /// Cobrança PIX para a tela. <c>null</c> entra e <c>null</c> sai — é o que deixa o chamador
+    /// escrever <c>Cobranca(await ...VivaDaOsAsync(...))</c> sem um <c>if</c> em cada rota.
+    /// </summary>
+    internal static CobrancaDto? Cobranca(PaymentCharge? c) =>
+        c is null
+            ? null
+            : new CobrancaDto(
+                c.Id,
+                c.Provider,
+                Rotulos.ProvedorDePix(c.Provider),
+                c.Status,
+                Rotulos.SituacaoDaCobranca(c.Status),
+                c.Amount,
+                c.CopyPaste,
+                c.QrImageBase64,
+                c.TxId,
+                c.ExpiresAt,
+                c.PaidAt,
+                c.PaymentId);
 
     /// <param name="telefoneCompleto">
     /// Só para quem tem <c>clientes.telefone_completo</c> (REQUISITOS §3): sem a permissão vai

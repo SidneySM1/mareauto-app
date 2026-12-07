@@ -27,6 +27,9 @@ public static class CodigosDoFinanceiro
     public const string SemPermissao = "sem_permissao";
     public const string ModuloDesligado = "modulo_desligado";
 
+    /// <summary>Cobrança PIX que o intermediário não emitiu (chave errada, provedor fora, CPF ausente).</summary>
+    public const string CobrancaNaoEmitida = "cobranca_nao_emitida";
+
     /// <summary>Nome do módulo como a mensagem de erro e o menu mostram.</summary>
     public const string NomeDoModulo = "Financeiro";
 }

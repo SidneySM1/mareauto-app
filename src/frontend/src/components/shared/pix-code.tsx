@@ -23,6 +23,11 @@ export interface PixCodeProps {
     copiaECola: string | null;
     /** SVG do QR desenhado pelo backend; `null` sem PIX configurado. */
     qrSvg: string | null;
+    /**
+     * PNG do QR em base64, quando o PROVEDOR manda imagem em vez de só o BR Code (Asaas). Usado só
+     * se não houver SVG — o nosso desenho é vetorial e lê melhor impresso.
+     */
+    qrPngBase64?: string | null;
     /** Valor do PIX, mostrado acima do QR. Omitido, nada é mostrado (QR sem valor). */
     valor?: number | null;
     /** Título da seção; padrão "Pagar com PIX". */
@@ -31,13 +36,20 @@ export interface PixCodeProps {
     hint?: string;
     /** Compacto: QR menor, para dentro de cards e abas. */
     compact?: boolean;
+    /**
+     * Linha de rodapé. O padrão fala da conciliação MANUAL, que é a verdade do PIX estático; com
+     * Asaas/Stripe a baixa é automática e quem chama passa outro texto. `null` esconde a linha.
+     */
+    rodape?: string | null;
     className?: string;
 }
 
 /** Quanto tempo o botão fica dizendo "Copiado!" antes de voltar. */
 const CONFIRMACAO_MS = 2_500;
 
-export function PixCode({ copiaECola, qrSvg, valor, titulo = "Pagar com PIX", hint, compact, className }: PixCodeProps) {
+const RODAPE_PADRAO = "A oficina confere o recebimento no extrato: o pagamento só entra na OS quando alguém registra.";
+
+export function PixCode({ copiaECola, qrSvg, qrPngBase64, valor, titulo = "Pagar com PIX", hint, compact, rodape = RODAPE_PADRAO, className }: PixCodeProps) {
     const [copiado, setCopiado] = useState(false);
     const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -45,7 +57,7 @@ export function PixCode({ copiaECola, qrSvg, valor, titulo = "Pagar com PIX", hi
 
     // Sem PIX configurado o componente não finge: quem chama esconde a forma PIX inteira, e este
     // texto é a rede de segurança para o caso de a tela mostrar a seção de qualquer jeito.
-    if (!copiaECola && !qrSvg) {
+    if (!copiaECola && !qrSvg && !qrPngBase64) {
         return (
             <div className={cx("flex flex-col items-center gap-2 rounded-xl bg-secondary p-4 text-center", className)}>
                 <QrCode01 className="size-5 text-quaternary" aria-hidden="true" />
@@ -83,13 +95,13 @@ export function PixCode({ copiaECola, qrSvg, valor, titulo = "Pagar com PIX", hi
                 </p>
             )}
 
-            {qrSvg && (
+            {(qrSvg || qrPngBase64) && (
                 <div className="flex justify-center">
                     {/* Fundo branco fixo e não token: o leitor de QR precisa do contraste do papel,
                         e no tema escuro um QR claro sobre fundo escuro não lê. */}
                     <div className={cx("rounded-xl bg-white p-3", compact ? "w-40" : "w-full max-w-[260px]")}>
                         <img
-                            src={`data:image/svg+xml;utf8,${encodeURIComponent(qrSvg)}`}
+                            src={qrSvg ? `data:image/svg+xml;utf8,${encodeURIComponent(qrSvg)}` : `data:image/png;base64,${qrPngBase64}`}
                             alt="QR Code do PIX desta cobrança"
                             className="block aspect-square w-full max-w-full"
                         />
@@ -119,7 +131,7 @@ export function PixCode({ copiaECola, qrSvg, valor, titulo = "Pagar com PIX", hi
                         {copiaECola}
                     </p>
 
-                    <p className="text-xs text-quaternary">A oficina confere o recebimento no extrato: o pagamento só entra na OS quando alguém registra.</p>
+                    {rodape && <p className="text-xs text-quaternary">{rodape}</p>}
                 </div>
             )}
         </section>

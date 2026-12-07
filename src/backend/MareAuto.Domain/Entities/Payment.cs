@@ -67,6 +67,18 @@ public class Payment : TenantEntity
     /// <summary>Observação do balcão e, no estorno, o motivo obrigatório.</summary>
     public string? Notes { get; set; }
 
+    /// <summary>
+    /// Cobrança PIX que gerou este recebimento (<c>payment_charges.id</c>); nulo no balcão.
+    /// </summary>
+    public Guid? PaymentChargeId { get; set; }
+
+    /// <summary>
+    /// Comprovante anexado pela recepção (chave em <c>IFileStorage</c>), OPCIONAL — é o "pagamento
+    /// externo" do pedido do dono: o dinheiro entrou por fora do sistema (PIX na mão, maquininha,
+    /// depósito) e fica registrado, com ou sem o papel.
+    /// </summary>
+    public string? ReceiptFileKey { get; set; }
+
     /// <summary>Linha que soma no total pago da OS: recebida e não estornada nem anulada.</summary>
     public bool ContaNoPago => Status == PaymentRecordStatus.Paid && Kind != PaymentKind.Refund;
 

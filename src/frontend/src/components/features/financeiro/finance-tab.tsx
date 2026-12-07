@@ -86,7 +86,11 @@ export function FinanceTab() {
                 </p>
             )}
 
-            {temSaldo && (dados.pixCopiaECola || dados.pixQrSvg) && (
+            {/* O QR ESTÁTICO só aparece quando NÃO há intermediário: com Asaas/Stripe quem manda é o
+                painel de cobrança dentro do formulário abaixo, que dá baixa sozinho. Mostrar os dois
+                faria a recepção escolher entre um QR que se resolve e outro que exige conferir o
+                extrato — e o cliente pagaria o errado. */}
+            {temSaldo && !dados.pixAutomatico && (dados.pixCopiaECola || dados.pixQrSvg) && (
                 <PixCode
                     copiaECola={dados.pixCopiaECola}
                     qrSvg={dados.pixQrSvg}

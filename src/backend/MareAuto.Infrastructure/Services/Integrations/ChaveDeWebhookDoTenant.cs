@@ -39,4 +39,16 @@ public static class ChaveDeWebhookDoTenant
         var baseApi = (cfg["App:PublicApiBaseUrl"] ?? cfg["App:BaseUrl"] ?? string.Empty).TrimEnd('/');
         return $"{baseApi}/api/webhooks/uazapi/{Montar(cfg, slug, tenantId, versao)}";
     }
+
+    /// <summary>
+    /// URL do webhook de PIX para colar no painel do Asaas ou do Stripe. Chave DERIVADA SEPARADA
+    /// (<c>PixWebhookTenantKey</c>): a do WhatsApp fica em painel de terceiro e em prints, e não pode
+    /// servir para disparar baixa de pagamento.
+    /// </summary>
+    public static string UrlDePix(IConfiguration cfg, string provedor, string slug, Guid tenantId, int versao)
+    {
+        var baseApi = (cfg["App:PublicApiBaseUrl"] ?? cfg["App:BaseUrl"] ?? string.Empty).TrimEnd('/');
+        var chave = new Finance.PixWebhookTenantKey(cfg).Gerar(slug, tenantId, versao);
+        return $"{baseApi}/api/webhooks/pix/{provedor}/{chave}";
+    }
 }

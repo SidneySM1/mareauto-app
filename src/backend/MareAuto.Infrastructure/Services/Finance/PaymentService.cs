@@ -112,6 +112,10 @@ public sealed class PaymentService : IPaymentService
             Status = PaymentRecordStatus.Paid,
             ReceivedById = pedido.AtorId,
             Notes = Corta(pedido.Observacao, 500),
+            PaymentChargeId = pedido.PaymentChargeId,
+            // Comprovante do "pagamento externo": o dinheiro entrou por fora do sistema e o papel
+            // fica anexado quando existe. Opcional de propósito — exigir foto no balcão trava a fila.
+            ReceiptFileKey = Corta(pedido.ComprovanteChave, 400),
         };
         pagamento.RecalcularLiquido();
         _db.Payments.Add(pagamento);

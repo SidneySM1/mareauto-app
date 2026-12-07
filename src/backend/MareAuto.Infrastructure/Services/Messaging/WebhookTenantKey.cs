@@ -14,7 +14,7 @@ namespace MareAuto.Infrastructure.Services.Messaging;
 /// <c>POST /api/integracoes/uazapi/webhook/rotacionar</c> faz, no módulo <c>integracoes</c> — que
 /// monta a URL exibida no card do WhatsApp com <see cref="Gerar"/>).
 /// </summary>
-public sealed class WebhookTenantKey
+public class WebhookTenantKey
 {
     private const int CharsDoHmac = 12;
     private static readonly char[] Base32 = "abcdefghijkmnopqrstuvwxyz23456789".ToCharArray();
@@ -26,14 +26,21 @@ public sealed class WebhookTenantKey
     public WebhookTenantKey(IConfiguration cfg)
         : this(cfg["PublicLinks:Secret"] is { Length: > 0 } proprio ? proprio : cfg["Encryption:Key"]) { }
 
-    public WebhookTenantKey(string? segredo)
+    public WebhookTenantKey(string? segredo) : this(segredo, "uazapi") { }
+
+    /// <summary>
+    /// <paramref name="info"/> é o rótulo do HKDF: chaves derivadas com <c>info</c> diferente são
+    /// INDEPENDENTES. É o que faz a URL do webhook de WhatsApp vazada não servir para dar baixa num
+    /// pagamento — cada finalidade tem a sua (ver <c>PixWebhookTenantKey</c>).
+    /// </summary>
+    protected WebhookTenantKey(string? segredo, string info)
     {
         if (string.IsNullOrWhiteSpace(segredo) || segredo.Length < 32)
             throw new InvalidOperationException(
                 "PublicLinks:Secret (ou Encryption:Key) precisa ter pelo menos 32 caracteres para assinar a URL do webhook.");
 
         _chave = HKDF.DeriveKey(HashAlgorithmName.SHA256, Encoding.UTF8.GetBytes(segredo), 32,
-            salt: "mare-auto-webhook"u8.ToArray(), info: "uazapi"u8.ToArray());
+            salt: "mare-auto-webhook"u8.ToArray(), info: Encoding.UTF8.GetBytes(info));
     }
 
     public string Gerar(string slug, Guid tenantId, int publicTokenVersion) =>

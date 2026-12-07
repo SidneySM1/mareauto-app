@@ -96,14 +96,8 @@ export function VehicleComboBox({
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [veiculo.data, value.brandCode, value.modelCode, value.yearCode]);
 
-    const marcaEscolhida = useMemo(
-        () => marcas.data?.find((m) => m.id === value.brandCode) ?? null,
-        [marcas.data, value.brandCode],
-    );
-    const modeloEscolhido = useMemo(
-        () => modelos.data?.find((m) => m.id === value.modelCode) ?? null,
-        [modelos.data, value.modelCode],
-    );
+    const marcaEscolhida = useMemo(() => marcas.data?.find((m) => m.id === value.brandCode) ?? null, [marcas.data, value.brandCode]);
+    const modeloEscolhido = useMemo(() => modelos.data?.find((m) => m.id === value.modelCode) ?? null, [modelos.data, value.modelCode]);
     const anoEscolhido = useMemo(() => anos.data?.find((a) => a.id === value.yearCode) ?? null, [anos.data, value.yearCode]);
 
     // A FIPE devolve ~90 marcas por categoria. Rolar uma grade de 90 no celular é mais lento que
@@ -196,11 +190,7 @@ export function VehicleComboBox({
                                 />
                             </div>
                         )}
-                        <div
-                            role="radiogroup"
-                            aria-label="Marca"
-                            className="grid max-h-56 grid-cols-2 gap-2 overflow-y-auto sm:grid-cols-3 lg:grid-cols-4"
-                        >
+                        <div role="radiogroup" aria-label="Marca" className="grid max-h-56 grid-cols-2 gap-2 overflow-y-auto sm:grid-cols-3 lg:grid-cols-4">
                             {marcasFiltradas.map((marca) => (
                                 <button
                                     key={marca.id}
@@ -209,7 +199,7 @@ export function VehicleComboBox({
                                     aria-checked={value.brandCode === marca.id}
                                     onClick={() => escolherMarca(marca.id)}
                                     className={cx(
-                                        "flex min-h-11 cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm font-medium outline-focus-ring ring-1 ring-inset transition focus-visible:outline-2",
+                                        "flex min-h-11 cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm font-medium ring-1 outline-focus-ring transition ring-inset focus-visible:outline-2",
                                         value.brandCode === marca.id
                                             ? "bg-brand-primary text-brand-secondary ring-brand"
                                             : "bg-primary text-secondary ring-secondary hover:bg-primary_hover",
@@ -252,11 +242,7 @@ export function VehicleComboBox({
                         options={(modelos.data ?? []).map((m) => ({ id: m.id, label: m.label, supportingText: m.familia ?? undefined }))}
                         value={value.modelCode}
                         onChange={(modelCode) => onValueChange({ ...value, modelCode, yearCode: null })}
-                        hint={
-                            modelos.isSuccess && modelos.data.length === 0
-                                ? "Nenhum modelo com esse texto. Limpe a busca para ver todos."
-                                : undefined
-                        }
+                        hint={modelos.isSuccess && modelos.data.length === 0 ? "Nenhum modelo com esse texto. Limpe a busca para ver todos." : undefined}
                     />
                 </div>
             )}
@@ -326,9 +312,5 @@ export function filtrarMarcas(marcas: ItemFipe[], busca: string): ItemFipe[] {
 
 /** Sem acento e sem caixa: quem digita "citroen" tem de achar "Citroën". */
 function semAcento(texto: string) {
-    return texto
-        .normalize("NFD")
-        .replace(/[̀-ͯ]/g, "")
-        .toLowerCase()
-        .trim();
+    return texto.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
 }

@@ -2831,6 +2831,14 @@ namespace MareAuto.Infrastructure.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("paid_at");
 
+                    b.Property<Guid?>("PaymentChargeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("payment_charge_id");
+
+                    b.Property<string>("ReceiptFileKey")
+                        .HasColumnType("text")
+                        .HasColumnName("receipt_file_key");
+
                     b.Property<Guid?>("ReceivableId")
                         .HasColumnType("uuid")
                         .HasColumnName("receivable_id");
@@ -2882,6 +2890,104 @@ namespace MareAuto.Infrastructure.Data.Migrations
                         .IsDescending(false, false, true);
 
                     b.ToTable("payments", "auto");
+                });
+
+            modelBuilder.Entity("MareAuto.Domain.Entities.PaymentCharge", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)")
+                        .HasColumnName("amount");
+
+                    b.Property<string>("CopyPaste")
+                        .HasColumnType("text")
+                        .HasColumnName("copy_paste");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedById")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_id");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_id");
+
+                    b.Property<DateTime?>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<DateTime?>("PaidAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("paid_at");
+
+                    b.Property<Guid?>("PaymentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("payment_id");
+
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)")
+                        .HasColumnName("provider");
+
+                    b.Property<string>("ProviderChargeId")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("provider_charge_id");
+
+                    b.Property<string>("ProviderStatus")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("provider_status");
+
+                    b.Property<string>("QrImageBase64")
+                        .HasColumnType("text")
+                        .HasColumnName("qr_image_base64");
+
+                    b.Property<Guid?>("ReceivableId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("receivable_id");
+
+                    b.Property<Guid>("ServiceOrderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("service_order_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("TxId")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("tx_id");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "ProviderChargeId");
+
+                    b.HasIndex("TenantId", "TxId");
+
+                    b.HasIndex("TenantId", "ServiceOrderId", "Status");
+
+                    b.ToTable("payment_charges", "auto");
                 });
 
             modelBuilder.Entity("MareAuto.Domain.Entities.PurchaseOrder", b =>

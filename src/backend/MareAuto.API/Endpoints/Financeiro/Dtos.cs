@@ -17,7 +17,12 @@ public sealed record PagamentoRequest(
     decimal? TaxaPercent = null,
     string? Referencia = null,
     decimal? Troco = null,
-    string? Observacao = null);
+    string? Observacao = null,
+    /// <summary>
+    /// Chave do comprovante já enviado por <c>POST /api/arquivos</c> — o "pagamento externo com
+    /// comprovante opcional". Opcional de propósito: exigir o papel travaria a fila do balcão.
+    /// </summary>
+    string? ComprovanteChave = null);
 
 public sealed record EstornoRequest(string Motivo);
 
@@ -48,7 +53,11 @@ public sealed record PagamentoDto(
     string? Observacao,
     Guid? ParcelaId,
     bool Conta,
-    bool PodeEstornar);
+    bool PodeEstornar,
+    /// <summary>Comprovante anexado (URL do arquivo), quando houve.</summary>
+    string? ComprovanteUrl = null,
+    /// <summary>Cobrança PIX que gerou a baixa automática; nulo no balcão.</summary>
+    Guid? CobrancaId = null);
 
 // ─────────────────────────────── parcelas ───────────────────────────────
 
@@ -140,7 +149,39 @@ public sealed record FinanceiroDaOsResposta(
     bool PodePagarDepois,
     bool PodeReceber,
     int MaxParcelasCartao,
-    decimal Comissoes);
+    decimal Comissoes,
+    /// <summary><c>Static</c>, <c>Asaas</c> ou <c>Stripe</c> — o que a oficina configurou.</summary>
+    PixProvider PixProvedor = PixProvider.Static,
+    /// <summary>
+    /// Há intermediário configurado: é o que faz a tela mostrar "Gerar cobrança PIX" com baixa
+    /// automática em vez de só o QR estático com baixa manual.
+    /// </summary>
+    bool PixAutomatico = false,
+    /// <summary>Cobrança aberta desta OS, quando existe — a tela reabre o QR em vez de emitir outro.</summary>
+    CobrancaDto? Cobranca = null);
+
+// ─────────────────────────────── cobrança PIX ───────────────────────────────
+
+/// <summary>Corpo de <c>POST /api/financeiro/os/{osId}/cobranca</c>.</summary>
+public sealed record CobrancaRequest(decimal Valor);
+
+/// <summary>
+/// Uma cobrança PIX como a tela mostra. Sem <c>providerChargeId</c>: id de provedor é dado de
+/// conciliação da oficina, não da tela do cliente.
+/// </summary>
+public sealed record CobrancaDto(
+    Guid Id,
+    PixProvider Provedor,
+    string ProvedorRotulo,
+    PaymentChargeStatus Situacao,
+    string SituacaoRotulo,
+    decimal Valor,
+    string? CopiaECola,
+    string? QrImagemBase64,
+    string? TxId,
+    DateTime? ExpiraEm,
+    DateTime? PagoEm,
+    Guid? PagamentoId);
 
 // ─────────────────────────────── resumo ───────────────────────────────
 
