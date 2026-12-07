@@ -18,6 +18,7 @@ import type { ConfiguracoesCompletas } from "@/lib/api/configuracoes";
 import { DEFAULT_MODULOS, DEFAULT_PARAMETROS } from "@/lib/api/types";
 import { MODULE_LABELS } from "@/lib/labels/base";
 import { CFG_ABAS, CFG_MODULOS, CFG_MODULO_DESCRICOES } from "@/lib/labels/configuracoes";
+import ConfiguracoesPage from "@/pages/configuracoes/index";
 
 const TENANT_ID = "11111111-1111-1111-1111-111111111111";
 
@@ -132,8 +133,12 @@ function clienteComDados() {
     return qc;
 }
 
-async function renderizar(aba: string, config: ConfiguracoesCompletas = CONFIG) {
-    const { default: ConfiguracoesPage } = await import("@/pages/configuracoes/index");
+// Import ESTÁTICO de propósito. Já foi `await import()` dentro de `renderizar`, e isso deixava o
+// arquivo INTERMITENTE: o teste falhou duas vezes nesta base, nas duas o `vitest` rodou logo depois
+// de um `prettier --write` reescrever os arquivos, e o import frio de um módulo recém-gravado, sob
+// carga, estoura o timeout de 5 s. Dinâmico não era necessário — o `vi.mock` acima é hoisted pelo
+// vitest e vale para import estático também.
+function renderizar(aba: string, config: ConfiguracoesCompletas = CONFIG) {
     const qc = clienteComDados();
     qc.setQueryData(["configuracoes", TENANT_ID], config);
 
@@ -149,16 +154,7 @@ async function renderizar(aba: string, config: ConfiguracoesCompletas = CONFIG) 
 describe("/configuracoes · render das oito abas", () => {
     it("tem oito abas declaradas, e as de TELAS §3.29 estão todas lá", () => {
         expect(CFG_ABAS).toHaveLength(8);
-        expect(CFG_ABAS.map((a) => a.id)).toEqual([
-            "oficina",
-            "modulos",
-            "parametros",
-            "termos",
-            "chips",
-            "agenda",
-            "checklists",
-            "manutencao",
-        ]);
+        expect(CFG_ABAS.map((a) => a.id)).toEqual(["oficina", "modulos", "parametros", "termos", "chips", "agenda", "checklists", "manutencao"]);
     });
 
     // 20 s, e não os 5 s padrão: renderizar a aba inteira custa ~8 s quando a suíte roda completa
@@ -168,7 +164,7 @@ describe("/configuracoes · render das oito abas", () => {
     it.each(CFG_ABAS.map((a) => [a.id, a.label] as const))(
         "a aba %s renderiza sem lançar",
         async (aba, label) => {
-            const html = await renderizar(aba);
+            const html = renderizar(aba);
 
             // O cabeçalho e a trilha de abas aparecem em todas.
             expect(html).toContain("Configurações");
@@ -180,7 +176,7 @@ describe("/configuracoes · render das oito abas", () => {
     );
 
     it("a aba Oficina mostra os dados da oficina", async () => {
-        const html = await renderizar("oficina");
+        const html = renderizar("oficina");
         expect(html).toContain("Maré Auto Centro Automotivo");
         expect(html).toContain("Fortaleza");
         expect(html).toContain("Identificação");
@@ -188,7 +184,7 @@ describe("/configuracoes · render das oito abas", () => {
     });
 
     it("a aba Módulos mostra os seis módulos, a descrição de cada um e o aviso de que nada é apagado", async () => {
-        const html = await renderizar("modulos");
+        const html = renderizar("modulos");
 
         // Os nomes vêm de MODULE_LABELS (labels/base), não de uma segunda lista escrita aqui: é o
         // mesmo rótulo que o menu usa, e se ele mudar lá este teste acompanha.
@@ -202,7 +198,7 @@ describe("/configuracoes · render das oito abas", () => {
     });
 
     it("a aba Atendimento mostra os sete grupos de parâmetro com valor", async () => {
-        const html = await renderizar("parametros");
+        const html = renderizar("parametros");
         for (const grupo of [
             "Orçamento e garantia",
             "Check-in e pronto",
@@ -219,7 +215,7 @@ describe("/configuracoes · render das oito abas", () => {
     });
 
     it("a aba Termos mostra os dois termos e as variáveis aceitas", async () => {
-        const html = await renderizar("termos");
+        const html = renderizar("termos");
         expect(html).toContain("Autorização de check-in");
         expect(html).toContain("Termo de entrega");
         expect(html).toContain("{{oficina.nome}}");
@@ -227,23 +223,23 @@ describe("/configuracoes · render das oito abas", () => {
     });
 
     it("a aba Chips mostra os chips gravados e o limite", async () => {
-        const html = await renderizar("chips");
+        const html = renderizar("chips");
         expect(html).toContain("Barulho");
         expect(html).toContain("Freio");
         expect(html).toContain("2 de 20 chips");
     });
 
     it("a aba Baias e horários mostra as baias e os dias da semana", async () => {
-        const html = await renderizar("agenda");
+        const html = renderizar("agenda");
         expect(html).toContain("Rampa 1");
         expect(html).toContain("Alinhamento");
-        expect(html).toContain("Fora da agenda");      // a baia inativa
+        expect(html).toContain("Fora da agenda"); // a baia inativa
         expect(html).toContain("Horário de funcionamento");
         expect(html).toContain("Segunda");
     });
 
     it("a aba Checklists mostra os modelos com a contagem de itens", async () => {
-        const html = await renderizar("checklists");
+        const html = renderizar("checklists");
         expect(html).toContain("Modelos de checklist");
         expect(html).toContain("Entrada");
         expect(html).toContain("2 itens");
@@ -251,7 +247,7 @@ describe("/configuracoes · render das oito abas", () => {
     });
 
     it("a aba Manutenção renderiza o painel do módulo manutenção", async () => {
-        const html = await renderizar("manutencao");
+        const html = renderizar("manutencao");
         expect(html).toContain("Intervalos de manutenção");
         expect(html).toContain("Troca de óleo do motor");
     });
@@ -264,11 +260,11 @@ describe("/configuracoes · render das oito abas", () => {
             disponibilidade: { baias: true, checklists: false, manutencao: false },
         };
 
-        const checklists = await renderizar("checklists", semVizinhos);
+        const checklists = renderizar("checklists", semVizinhos);
         expect(checklists).toContain("não está disponível");
         expect(checklists).toContain("módulo Pátio");
 
-        const manutencao = await renderizar("manutencao", semVizinhos);
+        const manutencao = renderizar("manutencao", semVizinhos);
         expect(manutencao).toContain("não está disponível");
         expect(manutencao).toContain("Manutenção preventiva");
     });
@@ -291,7 +287,19 @@ describe("/configuracoes · render das oito abas", () => {
             }),
         }));
 
-        const html = await renderizar("modulos");
+        // Este teste é o ÚNICO que precisa de import dinâmico, e é por isso que ele existia em
+        // `renderizar` — mas lá fora ele deixava os outros 18 intermitentes (ver o comentário de
+        // `renderizar`). Aqui é necessário: o `doMock` acima só vale para um módulo carregado DEPOIS
+        // dele, então a página tem de ser importada agora.
+        const { default: PaginaComOutroPapel } = await import("@/pages/configuracoes/index");
+
+        const html = renderToStaticMarkup(
+            <QueryClientProvider client={clienteComDados()}>
+                <MemoryRouter initialEntries={["/configuracoes?aba=modulos"]}>
+                    <PaginaComOutroPapel />
+                </MemoryRouter>
+            </QueryClientProvider>,
+        );
         expect(html).toContain("Só o dono mexe nos módulos");
 
         vi.doUnmock("@/lib/auth");

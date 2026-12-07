@@ -2,6 +2,7 @@
 // rótulo, as 18 zonas de avaria são exatamente as do domínio, o combustível vai e volta de 0–8 e os
 // formatadores pt-BR não quebram com nulo.
 import { describe, expect, it } from "vitest";
+import { SERVICE_ORDER_STATUSES } from "@/lib/api/types";
 import {
     ACCEPTANCE_KIND_LABELS,
     ACCEPTANCE_METHOD_LABELS,
@@ -33,14 +34,13 @@ import {
     osStatusPublicoLabel,
     prazoRelativo,
 } from "./os";
-import { SERVICE_ORDER_STATUSES } from "@/lib/api/types";
 
 // Listas fechadas de DOMINIO §7 / §2.6, repetidas aqui de propósito: se o domínio mudar, o teste cai.
 const DAMAGE_TYPES = ["Scratch", "Dent", "Crack", "Paint", "Missing", "Wear"];
 const DAMAGE_SEVERITIES = ["Light", "Medium", "Severe"];
 const ATTACHMENT_KINDS = ["Photo", "Video", "Document", "Signature", "ApprovalEvidence", "Invoice", "Other"];
 const ATTACHMENT_STAGES = ["CheckIn", "Diagnosis", "Execution", "Delivery", "Other"];
-const PHOTO_SLOTS = ["Front", "Rear", "Left", "Right", "Dashboard", "Damage", "Other"];
+const PHOTO_SLOTS = ["FrontLeft", "FrontRight", "RearRight", "RearLeft", "Dashboard", "Front", "Rear", "Left", "Right", "Damage", "Other"];
 const UPLOAD_STATUSES = ["Pending", "Uploaded", "Failed"];
 const ACCEPTANCE_KINDS = ["CheckIn", "QuoteApproval", "Delivery"];
 const ACCEPTANCE_METHODS = ["ScreenSignature", "PublicLink", "ManualEvidence", "ThirdParty", "Refused"];
@@ -193,5 +193,27 @@ describe("slots de foto do check-in", () => {
     it("são 5 guias, todas com rótulo", () => {
         expect(CHECKIN_PHOTO_SLOTS).toHaveLength(5);
         for (const slot of CHECKIN_PHOTO_SLOTS) expect(PHOTO_SLOT_LABELS[slot]).toBeTruthy();
+    });
+
+    it("são os quatro CANTOS mais o painel, e não as quatro fotos retas", () => {
+        // Geometria, não estética: quatro cantos cobrem os quatro lados E as duas pontas; quatro
+        // retas deixam os cantos de fora, que é onde mora o amassado de estacionamento.
+        expect(CHECKIN_PHOTO_SLOTS).toEqual(["FrontLeft", "FrontRight", "RearRight", "RearLeft", "Dashboard"]);
+        expect(CHECKIN_PHOTO_SLOTS).not.toContain("Front");
+        expect(CHECKIN_PHOTO_SLOTS).not.toContain("Damage");
+    });
+
+    it("a ordem é a volta ao redor do carro, em sentido único", () => {
+        // Quem está com o celular na mão anda em volta UMA vez, sem voltar atrás; o painel fica no
+        // fim, que é quando a pessoa entra no carro para ver o km.
+        const voltaCompleta = ["FrontLeft", "FrontRight", "RearRight", "RearLeft"];
+        expect(CHECKIN_PHOTO_SLOTS.slice(0, 4)).toEqual(voltaCompleta);
+        expect(CHECKIN_PHOTO_SLOTS[CHECKIN_PHOTO_SLOTS.length - 1]).toBe("Dashboard");
+    });
+
+    it("as retas continuam existindo, para as fotos já gravadas", () => {
+        // Tirar `Front`/`Rear`/`Left`/`Right` do tipo quebraria a leitura das fotos antigas: o slot
+        // é gravado como TEXTO no banco.
+        for (const reta of ["Front", "Rear", "Left", "Right"] as const) expect(PHOTO_SLOT_LABELS[reta]).toBeTruthy();
     });
 });

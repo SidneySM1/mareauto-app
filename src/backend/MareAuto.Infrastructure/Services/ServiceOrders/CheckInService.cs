@@ -299,7 +299,17 @@ public sealed class CheckInService
 
         if (fotos.Count == 0) return;
 
-        var escolhida = fotos.FirstOrDefault(f => f.Slot == PhotoSlot.Front)
+        // Qual foto vai no WhatsApp do cliente: a dianteira em três quartos é a que mais parece "o
+        // meu carro" para quem recebe — mostra frente e lateral de uma vez. Depois os outros cantos,
+        // depois a frente reta (fotos antigas usam esse slot), e por último qualquer uma que não seja
+        // de AVARIA: abrir a conversa com a foto de um amassado é péssima notícia sem contexto.
+        var preferencia = new[]
+        {
+            PhotoSlot.FrontLeft, PhotoSlot.FrontRight, PhotoSlot.RearRight, PhotoSlot.RearLeft,
+            PhotoSlot.Front, PhotoSlot.Rear, PhotoSlot.Left, PhotoSlot.Right,
+        };
+
+        var escolhida = preferencia.Select(slot => fotos.FirstOrDefault(f => f.Slot == slot)).FirstOrDefault(f => f is not null)
                         ?? fotos.FirstOrDefault(f => f.Slot != PhotoSlot.Damage)
                         ?? fotos[0];
 

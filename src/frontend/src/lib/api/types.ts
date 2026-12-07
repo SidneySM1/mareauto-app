@@ -77,7 +77,17 @@ export type DamageSeverity = "Light" | "Medium" | "Severe";
 
 export type AttachmentKind = "Photo" | "Video" | "Document" | "Signature" | "ApprovalEvidence" | "Invoice" | "Other";
 export type AttachmentStage = "CheckIn" | "Diagnosis" | "Execution" | "Delivery" | "Other";
-export type PhotoSlot = "Front" | "Rear" | "Left" | "Right" | "Dashboard" | "Damage" | "Other";
+
+/**
+ * Posição da foto de entrada. Os quatro primeiros são os CANTOS, em três quartos, e são os que o
+ * wizard sugere: quatro fotos de canto cobrem os quatro lados E as duas pontas do carro, enquanto
+ * quatro fotos retas deixam justamente os cantos de fora — onde mora a maior parte dos amassados de
+ * estacionamento e das discussões de "isso já estava assim".
+ *
+ * As retas (`Front`…`Right`) seguem válidas: há fotos gravadas com elas, e às vezes alguém quer o
+ * detalhe reto de um lado.
+ */
+export type PhotoSlot = "FrontLeft" | "FrontRight" | "RearRight" | "RearLeft" | "Dashboard" | "Front" | "Rear" | "Left" | "Right" | "Damage" | "Other";
 export type UploadStatus = "Pending" | "Uploaded" | "Failed";
 
 export type WorkLogType = "Diagnosis" | "Work" | "Rework";

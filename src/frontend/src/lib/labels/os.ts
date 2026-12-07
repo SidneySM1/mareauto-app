@@ -22,15 +22,7 @@ import { SERVICE_ORDER_STATUS_LABELS } from "@/lib/labels/base";
 // ── Fluxo: ordem dos status no stepper ─────────────────────────────────────
 
 /** Caminho feliz que o `StatusStepper` desenha. `WaitingParts` entra como nota do passo atual (TELAS §3.32). */
-export const STATUS_STEPPER_FLOW: ServiceOrderStatus[] = [
-    "CheckedIn",
-    "Diagnosing",
-    "QuoteSent",
-    "Approved",
-    "InProgress",
-    "Ready",
-    "Delivered",
-];
+export const STATUS_STEPPER_FLOW: ServiceOrderStatus[] = ["CheckedIn", "Diagnosing", "QuoteSent", "Approved", "InProgress", "Ready", "Delivered"];
 
 /** Status que não fazem parte do caminho (desenham o stepper em modo "fora do fluxo"). */
 export const STATUS_FORA_DO_FLUXO: ServiceOrderStatus[] = ["Contact", "Scheduled", "WaitingParts", "Cancelled"];
@@ -115,17 +107,39 @@ export const ATTACHMENT_STAGE_LABELS: Record<AttachmentStage, string> = {
 export const ATTACHMENT_STAGE_ORDER: AttachmentStage[] = ["CheckIn", "Diagnosis", "Execution", "Delivery", "Other"];
 
 export const PHOTO_SLOT_LABELS: Record<PhotoSlot, string> = {
+    // Os quatro cantos, no jeito que a recepção fala ("tira a dianteira direita").
+    FrontLeft: "Dianteira esq.",
+    FrontRight: "Dianteira dir.",
+    RearRight: "Traseira dir.",
+    RearLeft: "Traseira esq.",
+    Dashboard: "Painel com km",
+    // Retas: ainda válidas, e usadas por fotos já gravadas.
     Front: "Frente",
     Rear: "Traseira",
     Left: "Lateral esq.",
     Right: "Lateral dir.",
-    Dashboard: "Painel com km",
     Damage: "Avaria",
     Other: "Outra",
 };
 
-/** Slots-guia do passo 4 da Nova entrada e do check-in (TELAS §3.5): 5 guias + "mais fotos". */
-export const CHECKIN_PHOTO_SLOTS: PhotoSlot[] = ["Front", "Rear", "Left", "Right", "Dashboard"];
+/**
+ * Slots-guia do passo 4 da Nova entrada e do check-in (TELAS §3.5): 5 guias + "mais fotos".
+ *
+ * São os quatro CANTOS em três quartos, mais o painel. Eram as quatro fotos retas (frente, traseira,
+ * lateral esquerda, lateral direita) e a mudança é geométrica, não estética: quatro cantos cobrem os
+ * quatro lados E as duas pontas, enquanto quatro retas deixam os cantos de fora — onde mora a maior
+ * parte dos amassados de estacionamento e das discussões de "isso já estava assim". É o padrão de
+ * vistoria de seguradora e de locadora, pelo mesmo motivo.
+ *
+ * A ORDEM é a volta ao redor do carro, em sentido único: dianteira esquerda → dianteira direita →
+ * traseira direita → traseira esquerda. Quem está com o celular na mão anda em volta do carro uma
+ * vez, sem voltar atrás — e o painel fica para o fim, que é quando a pessoa entra para ver o km.
+ *
+ * Nada disso é obrigatório: as fotos de entrada são opcionais por padrão
+ * (`RequireCheckInPhotos = false`) e estes slots são SUGESTÃO, para as fotos saírem no mesmo padrão
+ * em toda entrada.
+ */
+export const CHECKIN_PHOTO_SLOTS: PhotoSlot[] = ["FrontLeft", "FrontRight", "RearRight", "RearLeft", "Dashboard"];
 
 export const UPLOAD_STATUS_LABELS: Record<UploadStatus, string> = {
     Pending: "Enviando",

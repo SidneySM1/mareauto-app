@@ -4,9 +4,9 @@
 // "Pular" é permitido; só avisa quando a oficina exige fotos no check-in.
 import { AlertTriangle, Check } from "@untitledui/icons";
 import { PhotoGrid, type PhotoGridItem } from "@/components/shared/photo-grid";
+import type { PhotoSlot } from "@/lib/api/types";
 import { CHECKIN_PHOTO_SLOTS } from "@/lib/labels/os";
 import { useSettings } from "@/lib/settings";
-import type { PhotoSlot } from "@/lib/api/types";
 import type { FotoDaEntrada } from "./estado";
 
 export interface PassoFotosProps {
@@ -34,6 +34,18 @@ export function PassoFotos({ fotos, onAdicionar, onRemover, onTentarDeNovo }: Pa
 
     return (
         <div className="flex flex-col gap-4">
+            {/* A instrução vem ANTES da grade porque é o que faz as fotos saírem no mesmo padrão em
+                toda entrada — e diz, na primeira linha, que é sugestão. Foto de entrada é o que
+                resolve "esse risco já estava aqui?" semanas depois; obrigar agora atrasaria o carro
+                na porta, então a oficina decide em Configurações (`RequireCheckInPhotos`). */}
+            <div className="flex flex-col gap-1 rounded-xl bg-secondary p-3">
+                <p className="text-sm font-medium text-primary">Sugestão: dê uma volta no carro, 4 fotos</p>
+                <p className="text-sm text-tertiary">
+                    Os quatro cantos em diagonal — dianteira esquerda, dianteira direita, traseira direita, traseira esquerda — pegam os quatro lados e as duas
+                    pontas. Depois o painel, para registrar o km. Nenhuma é obrigatória: dá para pular e completar no check-in.
+                </p>
+            </div>
+
             <PhotoGrid
                 attachments={itens}
                 slots={CHECKIN_PHOTO_SLOTS}

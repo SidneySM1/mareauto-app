@@ -197,6 +197,11 @@ export function PassoVeiculo({ estado, aplicar, onVeiculoExistente }: PassoVeicu
                     />
 
                     <div className="flex flex-col gap-2">
+                        {/* Cor QUEBRA em linhas em vez de rolar na horizontal (o `scroll` do ChipGroup
+                            saiu daqui): são 11 chips e, numa fila rolável de 390 px, as últimas cores
+                            ficavam escondidas atrás da borda — e ninguém rola um campo que parece
+                            terminado. Duas ou três linhas mostram tudo de uma vez.
+                            "Tipo de veículo" segue rolando porque são 6 e cabem na primeira tela. */}
                         <span className="text-sm font-medium text-secondary">Cor</span>
                         <ChipGroup
                             aria-label="Cor do veículo"
@@ -212,9 +217,18 @@ export function PassoVeiculo({ estado, aplicar, onVeiculoExistente }: PassoVeicu
                                 }
                             }}
                             allowEmpty
-                            scroll
                         />
-                        {outraCor && <Input label="Qual cor?" size="md" value={estado.cor} maxLength={30} onChange={(v: string) => aplicar({ cor: v })} />}
+                        {outraCor && (
+                            <Input
+                                label="Qual cor?"
+                                placeholder="Ex.: Grafite, Vinho, Champagne"
+                                size="md"
+                                value={estado.cor}
+                                maxLength={30}
+                                autoFocus
+                                onChange={(v: string) => aplicar({ cor: v })}
+                            />
+                        )}
                     </div>
 
                     {/* Caminho manual sempre visível: ninguém fica preso quando a FIPE não tem o carro. */}

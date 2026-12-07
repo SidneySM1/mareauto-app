@@ -121,11 +121,16 @@ public static partial class Rotulos
 
     public static string PosicaoDaFoto(PhotoSlot slot) => slot switch
     {
+        // Os quatro cantos, no jeito que a recepção fala ("tira a dianteira direita").
+        PhotoSlot.FrontLeft => "Dianteira esquerda",
+        PhotoSlot.FrontRight => "Dianteira direita",
+        PhotoSlot.RearRight => "Traseira direita",
+        PhotoSlot.RearLeft => "Traseira esquerda",
+        PhotoSlot.Dashboard => "Painel",
         PhotoSlot.Front => "Frente",
         PhotoSlot.Rear => "Traseira",
         PhotoSlot.Left => "Lateral esquerda",
         PhotoSlot.Right => "Lateral direita",
-        PhotoSlot.Dashboard => "Painel",
         PhotoSlot.Damage => "Avaria",
         PhotoSlot.Other => "Outra",
         _ => slot.ToString(),

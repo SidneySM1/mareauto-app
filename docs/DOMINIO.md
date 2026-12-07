@@ -922,7 +922,7 @@ Regras do seed: `IsSystemDefault=true`, editável por oficina (intervalos e ativ
 `AcceptanceKind`: CheckIn, QuoteApproval, Delivery · `AcceptanceMethod`: ScreenSignature, PublicLink, ManualEvidence, ThirdParty, Refused ·
 `ContactChannel`: Phone, WhatsApp, InPerson · `ContactResult`: NoAnswer, WillThink, WantsSchedule, NotInterested, Other ·
 `DamageType`: Scratch, Dent, Crack, Paint, Missing, Wear · `DamageSeverity`: Light, Medium, Severe ·
-`AttachmentKind`: Photo, Video, Document, Signature, ApprovalEvidence, Invoice, Other · `AttachmentStage`: CheckIn, Diagnosis, Execution, Delivery, Other · `PhotoSlot`: Front, Rear, Left, Right, Dashboard, Damage, Other · `UploadStatus`: Pending, Uploaded, Failed ·
+`AttachmentKind`: Photo, Video, Document, Signature, ApprovalEvidence, Invoice, Other · `AttachmentStage`: CheckIn, Diagnosis, Execution, Delivery, Other · `PhotoSlot`: **FrontLeft, FrontRight, RearRight, RearLeft** (os quatro cantos em três quartos — são os slots-guia do wizard, nesta ordem, que é a volta ao redor do carro), Dashboard, Front, Rear, Left, Right (retas; seguem válidas e usadas por fotos já gravadas), Damage, Other · `UploadStatus`: Pending, Uploaded, Failed ·
 `WorkLogType`: Diagnosis, Work, Rework · `WorkLogSource`: Timer, Manual · `PauseReason`: WaitingPart, WaitingApproval, Break, OtherJob, Other ·
 `PartRequestUrgency`: Normal, Blocking · `PartRequestStatus`: Requested, Picked, Delivered, Cancelled ·
 `ChecklistKind`: CheckIn, Inspection · `ChecklistState`: Ok, Attention, Replace, Missing, NotChecked ·
