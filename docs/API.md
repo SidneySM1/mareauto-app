@@ -278,7 +278,7 @@ O frontend consome uma forma aninhada por conveniência das telas; a conversão 
 | 3 | "Chegou" de uma OS agendada (T07) | `POST /api/os/entrada` aceita `agendamentoId`. O backend acha a OS `Scheduled` daquele agendamento e aplica T07 nela, em vez de criar uma segunda OS. A proteção é no servidor (`ServiceOrderService`), não no cliente — o `agendamentoId` sozinho basta. |
 | 4 | Pré-preencher o wizard por `?agendamento=id` | `GET /api/agenda/{id}` (rota do módulo `agenda`, §10). |
 | 5 | Snapshot do termo de entrega | Não vem no detalhe. Sai de `GET /api/os/{id}/entrega` (campo `termo`, já renderizado) e do HTML de `GET /api/os/{id}/imprimir`. |
-| 6 | `pagarDepois` | `{parcelas?, vencimento?, observacao?}`. Campo do módulo `financeiro`; nulo enquanto `FinanceEnabled` estiver desligado. |
+| 6 | `pagarDepois` no corpo da entrega | **Booleano**, e só a autorização (exige Gerente/Dono/Financeiro). **Corrigido na Onda 2c**: esta linha dizia `{parcelas?, vencimento?, observacao?}`, mas o DTO do backend sempre foi `bool?` — mandar objeto fazia a desserialização falhar e a entrega responder 400. Ninguém tinha disparado porque nenhuma tela preenchia o campo. O ACORDO de parcelas é do módulo `financeiro` e vai por `POST /api/financeiro/os/{osId}/pagar-depois`, **antes** de concluir a entrega; a entrega lê o resultado em `PaidTotal`/`PaymentStatus=Later`, que é o que RN-26 confere. |
 | 7 | Nome do campo multipart no `PUT` que conclui anexo pendente | `arquivo`, igual ao `POST`. |
 | 8 | Domínio de `filaPapel` em `POST /api/os/contato` | `UserRole`, e só `Receptionist` ou `Sales`. |
 | 9 | Corpo do erro de link público ruim | **Não existe `410 link_expirado` nas rotas públicas da OS nem da pesquisa.** As duas devolvem um único `404 link_invalido`, genérico, **sem** nome nem telefone da oficina. Separar "expirou" de "nunca existiu" confirma a um adivinhador que aquela OS existe, e o nome da oficina vazaria dado do tenant numa rota sem autenticação (FUN-11). A tela mostra texto genérico com saída útil. O código `link_expirado` segue em §24 para quem precisar decidir diferente. |
@@ -399,6 +399,12 @@ Token: ver `REQUISITOS.md` FUN-11. Inválido → resposta genérica sem dados.
 | GET | `/api/garantias?status=&placa=&expirandoEmDias=` | `garantia.ver` | Paginado |
 | GET | `/api/garantias/veiculo/{veiculoId}` | `garantia.ver` | Vigentes/expiradas/acionadas |
 | PUT | `/api/garantias/{id}` | `garantia.editar` (O,G) | `{ateData?, ateKm?, termos?}` ou `{status:"Void", motivo}` → `ServiceWarranty.VoidReason` (obrigatório); ActivityLog `Highlight` |
+| GET | `/api/garantias/os/{osId}` | `garantia.ver` | **Acrescentada na Onda 2b.** `{daOs, doVeiculo, garantiaDeOsId, garantiaDeOsNumero, entregue}`. A aba Garantias precisa das garantias **geradas por aquela OS** e das **vigentes do veículo**; `GET /api/os/{id}` só devolve as do veículo |
+| POST | `/api/garantias/acionar` | `garantia.acionar` | **Acrescentada na Onda 2b.** `{garantiaIds, osDeRetornoId}` → `{garantias, osDeRetornoId, osDeRetornoNumero}`. Fecha o lado da garantia do retorno: grava o vínculo com o status ainda `Active`, e o `Claimed` só vem quando o retorno é entregue. É esse vínculo que permite encerrar **só** as garantias acionadas, e não todas as do veículo |
+
+A listagem devolve também `contadores` (`vigentes`, `expirando`, `acionadas`, `expiradas`, `anuladas`), que contam o **recorte do filtro** e não a página, e aceita `veiculoId`, `clienteId`, `osId` e `q` além dos filtros acima.
+
+**Geração**: as garantias nascem na mesma transação de T26, dentro do `DeliveryService` (dependência opcional: sem o módulo, nada nasce ali). O `WarrantyGenerationJob` do módulo é rede de segurança para OS entregues que ficaram sem garantia, não o caminho principal.
 
 ## 13. Lembretes (`/api/lembretes`) — módulo `lembretes`
 
@@ -410,6 +416,12 @@ Token: ver `REQUISITOS.md` FUN-11. Inválido → resposta genérica sem dados.
 | POST | `/api/lembretes/{id}/adiar` | `lembretes.editar` | `{dias}` |
 | POST | `/api/lembretes/{id}/concluir` · `/cancelar` | `lembretes.editar` | |
 | POST | `/api/lembretes/enviar-lote` | `lembretes.editar` | `{ids[]}` → por item `{id, status, agendadaPara|motivoSupressao}` |
+
+**Resposta da listagem** (API §13 não definia): paginado, mais `contadores` por aba, que contam o **recorte do filtro** e não a página (é o que TELAS §3.22 mostra nos chips). `data` aceita `hoje`, `atrasados`, `semana`, `todos` e `AAAA-MM-DD`; **`data=hoje` inclui o atrasado**, de propósito, porque uma fila de hoje que esconde o que ficou para trás faz a recepção perder o cliente. Filtros extras: `osId`, `responsavelId`, `q`.
+
+**Supressão não vira "enviado".** Lembrete cuja mensagem foi suprimida (opt-out, fora da janela, dedupe) continua `Pending`, com `motivoSupressao` resolvido pelo outbox: o cliente não recebeu nada, e quem resolve é um telefonema. O "enviar agora" ignora dedupe, por ser pedido humano (NOTIFICACOES §5 item 6), mas **nunca** ignora opt-out.
+
+**Marketing exige consentimento para o lembrete NASCER**, não só para enviar (preventiva, garantia a vencer e aniversário). Senão a fila da recepção encheria de linhas que nunca poderiam virar mensagem. Os transacionais (pós-entrega, lembrete de 24 h) exigem o consentimento transacional.
 
 ## 14. Radar (`/api/radar`) — módulo `radar`
 
@@ -530,13 +542,18 @@ Token: ver `REQUISITOS.md` FUN-11. Inválido → resposta genérica sem dados.
 | GET | `/api/financeiro/os/{osId}` | `financeiro.ver` / `os.entregar` | Total, pago, saldo, pagamentos, parcelas, `pixCopiaECola` e `pixQrSvg` (BR Code com o valor do saldo, gerados por `IPixPayloadBuilder`; `null` sem PIX configurado) — é daqui que Recepção/Financeiro exibem o QR no passo Pagamento (TELAS §3.9), sem precisar de `integracoes.ver` |
 | POST | `/api/financeiro/os/{osId}/pagamentos` | `financeiro.receber` | `{tipo:"Advance|Settlement", metodo, valor, parcelas?, taxaPercent?, referencia?, troco?}` → `payment.received` |
 | POST | `/api/financeiro/pagamentos/{id}/estornar` | `financeiro.receber` (G,O,F) | `{motivo}` → `Refund` |
-| POST | `/api/financeiro/os/{osId}/pagar-depois` | `financeiro.pagar_depois` | `{parcelas:[{vencimento, valor}]}` → `Receivable[]`, `PaymentStatus=Later` |
+| POST | `/api/financeiro/os/{osId}/pagar-depois` | `financeiro.pagar_depois` (G,O,F) | `{parcelas:[{vencimento, valor}]}` **ou** `{quantidade, primeiroVencimento, observacao?}` → `Receivable[]`, `PaymentStatus=Later`. A segunda forma foi acrescentada na Onda 2b porque é o que o passo Pagamento manda: a divisão em parcelas é feita no servidor, e a prévia na tela espelha a mesma conta. Idempotente |
 | GET | `/api/financeiro/receber?status=&vencidasAte=` | `financeiro.ver` | Paginado |
 | POST | `/api/financeiro/receber/{id}/quitar` | `financeiro.receber` | `{metodo, valor, referencia?}` |
 | POST | `/api/financeiro/receber/{id}/cobrar` | `financeiro.receber` | WhatsApp `receivable.overdue` manual |
 | GET | `/api/financeiro/comissoes?periodo=2026-12&usuarioId=` | `financeiro.comissoes` | Por mecânico com status |
 | POST | `/api/financeiro/comissoes/fechar` | `financeiro.comissoes` (G,O,F) | `{periodo, usuarioId?, status:"Approved|Paid"}` |
+| POST | `/api/financeiro/receber/{id}/cancelar` | `financeiro.receber` (G,O,F) | **Acrescentada na Onda 2b.** Cancela a parcela (acordo desfeito), sem apagar histórico |
 | GET | `/api/financeiro/recibo/{pagamentoId}` | `financeiro.ver` | HTML de impressão |
+
+**Restrições de papel são no endpoint, não só na permissão.** `financeiro.receber` inclui a Recepção, mas estorno, pagar-depois, cancelar parcela e fechar comissões são só Gerente, Dono e Financeiro. A permissão sozinha abriria essas quatro ações para o balcão.
+
+**Comissões** nascem na mesma transação de T26, dentro do `DeliveryService` (dependência opcional). A resposta de `POST /api/os/{id}/entrega` devolve a contagem real em `comissoes` — até a Onda 2b era `0` fixo, e o valor só aparecia quando o job rodava. O `finance.commission_generation` segue como rede de segurança. Comissão de item `ThirdParty` não é gerada, e item sem percentual no catálogo nem no mecânico também não (não há percentual padrão em `TenantSettings`).
 
 ## 19. Pesquisa (`/api/pesquisas`) — módulo `pesquisa` (flag `SurveyEnabled`)
 
@@ -603,3 +620,12 @@ Opt-out público (`/api/public/optout/{token}`) é do módulo `clientes` — ver
 | 413 | `arquivo_grande` | |
 | 429 | `muitas_requisicoes` · `limite_geracao_diaria` | |
 | 502 | `provedor_indisponivel` · `ia_indisponivel` (com `fallback:true` no corpo quando houver) | |
+| 503 | `os_nao_disponivel` | O módulo `os` não está no ar. Distingue "não dá para fazer agora" de erro de validação, e por isso **não** é 400: quem chama (a agenda) deve poder diferenciar e tentar de novo |
+
+**Acrescentados na integração da Onda 2b** (estavam em uso no código sem constar nesta tabela):
+
+| HTTP | code | Quando |
+|---|---|---|
+| 400 ou 409 | `operacao_invalida` | Ação que o estado atual não permite, fora da máquina de estados da OS. **400 por padrão; 409 quando o conflito é com outro registro** (é o caso da garantia já acionada e do pedido de peça já encerrado). Quem devolve 409 diz no corpo com o que conflita |
+
+Os três códigos do módulo `orcamento` (`desconto_requer_aprovacao`, `orcamento_ja_respondido`, `orcamento_expirado`) já estavam nesta tabela, mas **não existiam em `Erros.Codigos`**, então nasceram como texto solto dentro do módulo. Agora existem como constante. A lição vale para o próximo: esta tabela é o contrato, `Erros.Codigos` é a implementação, e as duas precisam ser conferidas uma contra a outra ao fechar cada onda.

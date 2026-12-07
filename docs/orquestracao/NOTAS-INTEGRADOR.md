@@ -312,3 +312,72 @@ Com a entrada do `orcamento` na árvore, as tabelas `quotes` e `quote_items` pas
 Além desses, um teste vai continuar falhando por outra razão, agora ligada ao `execucao`: `Tests/Os/ServiceOrderServiceTests.Aguardando_pecas_e_retomada_publicam_os_eventos_certos`. Com `part_requests` existindo e vazia, `TemPendenciaDePeca` é falso e T20/T22 são **corretamente** recusadas ("Registre o pedido de peça antes de parar a OS", pré-condição de DOMINIO §3). A correção é o teste criar um `PartRequest` bloqueante antes de pedir a transição.
 
 **Isso é o padrão que já apareceu três vezes neste projeto: a ponte que degrada em silêncio esconde o defeito até o módulo vizinho existir.** Conferir na revisão adversarial se vale trocar a degradação silenciosa por falha explícita quando a tabela existe mas o dado não.
+
+## Onda 2b/2c — módulos `financeiro` e `lembretes`
+
+### `financeiro` (módulo opcional, flag `FinanceEnabled`)
+
+- **DI**: `services.AddFinanceiro();` depois de `AddOs()` e `AddIntegracoes()`. Dois `IScheduledJob`: `finance.receivable_overdue` (1 h) e `finance.commission_generation` (5 min). Sem worker próprio.
+- **Front**: `financeiroRoutes` (`/financeiro`, `/financeiro/receber`, `/financeiro/comissoes`), `financeiroNavItems`, `financeiroApi`, `export * from "./labels/financeiro"`. O import de `pages/financeiro/routes.tsx` é o que registra a aba `financeiro` (order 70) **e** o passo de entrega `pagamento` (order 20). Sem o import, a entrega volta ao toggle informativo e nada acusa erro.
+- **Migration**: `payments`, `receivables`, `commissions`. Os únicos que importam são `payments(TenantId, RefundOfPaymentId)` e `commissions(TenantId, QuoteItemId)`: são eles que tornam estorno e comissão idempotentes.
+- **Seed**: só `Demo`, idempotente, e **não liga a flag** — PLANO §4.2 passo 10 pede ligar na mão.
+- Pendências do módulo: sem percentual padrão em `TenantSettings`, comissão sem percentual não é gerada; caixa/despesas/DRE (FIN-05) é P2; sem provedor de pagamento a conciliação é manual; exportar CSV não entrou porque API §18 não tem rota.
+
+### `lembretes`
+
+- **DI**: `services.AddLembretes();` por último entre os de produto. Seis `IScheduledJob`, cada um com janela de horário e teto diário: preventiva, pós-entrega, garantia a vencer, aniversário, lembrete de 24 h e km parado. Sem worker próprio.
+- **Front**: `lembretesRoutes` (`/lembretes`), `lembretesNavItems`, `lembretesApi`, `export * from "./labels/lembretes"`. Nenhuma aba de OS.
+- **Migration**: `reminders`, com **único `(tenant_id, dedupe_key)`** — é a trava que impede mensagem duplicada no WhatsApp do cliente. A guarda de "o lote já rodou hoje" é no BANCO e não em memória, porque o agendador esquece tudo ao reiniciar e um deploy às 9h05 não pode valer um segundo lote.
+- Decisões que valem revisar: jobs de marketing exigem consentimento de marketing para o lembrete **nascer** (senão a fila da recepção enche de linha que nunca vira mensagem); lembrete com mensagem suprimida continua `Pending`, porque o cliente não recebeu nada e quem resolve é um telefonema; "enviar agora" ignora dedupe, mas nunca opt-out; `maintenance.due` sai uma vez por veículo, não por item do plano.
+- Divergência corrigida sem editar arquivo alheio: o template de `maintenance.due` cita `{{manutencao.previsao}}`, que o record do módulo `manutencao` não entrega. O módulo preenche a variável depois de construir o evento. Sem isso o cliente receberia "está perto da Troca de óleo ()".
+
+## Integração da rodada (feita por mim)
+
+1. **Program.cs**: `AddOrcamento()`, `AddExecucao()`, `AddGarantia()`, `AddFinanceiro()`, `AddLembretes()`, nessa ordem, entre `AddPesquisa()` e `AddAuditoria()`. A ordem só importa para os hooks de seed.
+2. **Front**: rotas, nav, `api/index.ts` e o barril de rótulos. **Removi quatro telas de espera que já tinham página real** (`/patio`, `/os/:id/orcamento`, `/garantias`, `/p/os/:token/orcamento`) mais as três do financeiro e a do lembretes. Rota de espera e rota real com o mesmo caminho se anulam em silêncio, e a de espera vence.
+3. **Conferi nome por nome os 17 arquivos de rótulo**: nenhum repetido. Com `export *`, nome repetido não dá erro de compilação, só deixa o nome indefinido em quem importa daqui — foi exatamente o defeito da Onda 1.
+4. **Migration única `20261207020111_Onda2b`**, 12 tabelas. **Gerada em contêiner**: o Controle Inteligente de Aplicativos recusa carregar a `MareAuto.Infrastructure.dll` recém-compilada (0x800711C7), então `dotnet ef` falha no Windows com "Could not load assembly". Comando no fim desta seção.
+5. **Índice parcial escrito à mão** na migration: `ux_work_logs_aberto_por_usuario` em `(tenant_id, user_id) WHERE ended_at IS NULL`. Não cabe na configuração da entidade porque o SQLite dos testes não tem filtro de índice.
+6. **Garantia e comissão passaram a nascer na transação da entrega**, como dependência opcional (`GetService`), em vez de esperar um job de 5 minutos. `ResultadoDaEntrega` ganhou `Comissoes` e o endpoint devolve a contagem real, que era `0` fixo.
+7. **`pagarDepois` alinhado**: o tipo do front dizia objeto, o DTO do backend sempre foi `bool?`. Mandar objeto fazia a entrega responder 400. Ninguém tinha disparado porque nenhuma tela preenchia o campo. API §7.0 decisão 6 corrigida.
+8. **36 testes caíram de uma vez** quando as tabelas vizinhas passaram a existir e as pontes pararam de degradar. Consertados com `OsBanco.DarOrcamentoAprovadoAsync` (orçamento real no auxiliar) e, no teste de espera de peça, um `PartRequest` bloqueante. `Os`, `Garantia` e `Execucao` fecharam verdes.
+
+### Gerar migration nesta máquina
+
+```bash
+docker run --rm \
+  -v "//c/Users/Sidney/mare-auto/src/backend://src:ro" \
+  -v "<pasta de saída>://out" \
+  mcr.microsoft.com/dotnet/sdk:10.0 bash -lc '
+cp -r /src /build && cd /build
+find . -type d \( -name bin -o -name obj \) -prune -exec rm -rf {} + || true
+dotnet tool install --global dotnet-ef --version 10.0.15 >/dev/null 2>&1
+export PATH="$PATH:/root/.dotnet/tools"
+dotnet restore MareAuto.slnx
+dotnet ef migrations add <Nome> --project MareAuto.Infrastructure --startup-project MareAuto.Host
+cp MareAuto.Infrastructure/Data/Migrations/*<Nome>* /out/
+cp MareAuto.Infrastructure/Data/Migrations/AppDbContextModelSnapshot.cs /out/'
+```
+
+Depois copiar os três arquivos para `MareAuto.Infrastructure/Data/Migrations/` e reaplicar à mão o que a configuração da entidade não declara (índices parciais e GIN).
+
+### Tamanho do pacote do front: 1,59 MB num arquivo só (433 kB comprimido)
+
+`vite build` passa, mas sai um único pedaço. Para um mecânico no pátio, no 4G do celular, a primeira abertura paga tudo isso — e o briefing pede fluxo rápido e 100% responsivo. A divisão por rota é o caminho óbvio, **mas tem uma armadilha que precisa de desenho, não de improviso**: hoje é o IMPORT de `pages/<modulo>/routes.tsx` que executa `registerOsTab` e `registerDeliveryStep`. Se o módulo virar `React.lazy`, o registro só acontece quando alguém visita aquela rota, e a aba Orçamento (ou o passo Pagamento) desaparece do detalhe da OS sem nenhum erro.
+
+O desenho certo separa as duas coisas: manter o import do registro EAGER (um arquivo pequeno por módulo, só com as chamadas de registro) e tornar LAZY apenas o componente de página. Decidir na revisão adversarial, junto com a conferência de 390 px.
+
+### Aniversário de quem nasceu em 29 de fevereiro: felicita em 28/02 nos anos comuns
+
+Decisão tomada ao consertar `LembretesJobsTests.BirthdayJob_EhHoje_CobreOAnoBissexto`, e agora escrita em `BirthdayJob.EhHoje`. O 28/02 é o último dia que fevereiro tem, então a mensagem chega ainda no mês que a pessoa chama de seu; a alternativa (01/03) é o critério civil de contagem de prazo e chega um dia depois. Em ano bissexto cai no dia 29 de verdade.
+
+O defeito era **do teste**, não do código: os casos da teoria compartilhavam o literal `new DateOnly(1985, mesNasc, diaNasc)`, e 1985 não é bissexto, então 29/02 estourava antes de o código rodar. O código nunca monta data — compara mês e dia como inteiros. O ano de nascimento virou parâmetro, os casos foram de 5 para 11 e entrou um teste que varre 2024–2031 e falha se alguém reintroduzir a montagem de data.
+
+### Pendências da Onda 1 que fecharam nesta rodada
+
+Da lista "Alinhamentos pendentes" mais acima:
+
+1. **`operacao_invalida` não existia em `Erros.Codigos`** → existe. E foi documentado em API §24, onde também não estava: 400 por padrão, 409 quando o conflito é com outro registro.
+2. **`POST /api/equipe/{id}/reatribuir-os` não estava mapeado** → o módulo `execucao` implementou em `Endpoints/Execucao/ReatribuicaoEndpoints.cs` e devolve `{reatribuidas}`. O modal de reatribuição do `equipe`, que já chamava a rota e mostrava aviso, passa a funcionar. API §2 já descrevia a rota corretamente.
+
+Seguem abertas as de número 3 a 6 (variáveis do template `team.invited`, campo `arquivo` vs `file` no upload, `ConfirmModal` sempre vermelho, e a rota extra `GET /api/auditoria/filtros` fora do API.md).
