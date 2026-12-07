@@ -566,3 +566,15 @@ A fila do estoquista nasce vazia no demo: o seed do `execucao` cria o pedido de 
 ### Um detalhe visual que só aparece com dado real
 
 A Wikipédia devolve, para alguns modelos, **o logo da marca** como imagem do artigo. Recortado com `object-cover` numa faixa alta, um logo vira uma parede de marca que engole o cartão — foi o que aconteceu com o C3 Picasso. O cartão agora mede a proporção no `onLoad`: abaixo de 1,2:1 é logo, não foto, e passa a caber inteiro sobre o degradê discreto do Radar. Continua informando a marca sem fingir que é a foto do carro.
+
+### `BaseAddress` com path + rota com barra inicial = o `/v3` desaparece
+
+O cliente do Asaas respondia **404 em tudo** no primeiro teste contra o sandbox de verdade. Causa: `BaseAddress = "https://api-sandbox.asaas.com/v3"` (sem barra no fim) com rota `"/customers"` (com barra no começo). O .NET resolve a URI relativa **a partir da raiz** e descarta o `/v3` — a requisição ia para `https://api-sandbox.asaas.com/customers`.
+
+A correção é a dupla: barra NO FIM do `BaseAddress` e rota SEM barra no começo. O que interessa para as próximas integrações:
+
+- **nenhum teste com dublê acha isso**, porque o dublê é chamado depois da montagem da URL. Foi preciso uma chamada real (com chave inválida, que o provedor rejeita sem criar nada) para o 404 aparecer;
+- o teste de regressão que ficou (`AsaasPixChargeProviderTests.Toda_chamada_mantem_o_v3_no_caminho`) olha a URL do `HandlerFalso`, e não o resultado — é o único jeito de um dublê cobrir montagem de URL;
+- o `StripePixChargeProvider` não tem o problema porque monta URL absoluta em cada chamada. As duas formas são válidas; misturar as duas no mesmo projeto é o que confunde.
+
+**Padrão para o próximo provedor HTTP**: ou URL absoluta em toda chamada, ou `BaseAddress` terminando em `/` com rotas relativas sem barra. E um teste que confira a URL final.

@@ -66,9 +66,8 @@ public sealed class AsaasPixChargeProvider : IPixChargeProvider
         {
             var cliente = Cliente(cfg, sec);
 
-            var clienteId = await ClienteAsync(cliente, pedido, documento, ct);
-            if (clienteId is null)
-                return ResultadoDaCobranca.Falha("O Asaas não aceitou o cadastro do cliente. Confira CPF/CNPJ e e-mail.");
+            var (clienteId, erroDoCliente) = await ClienteAsync(cliente, pedido, documento, ct);
+            if (clienteId is null) return ResultadoDaCobranca.Falha(erroDoCliente!);
 
             // dueDate é obrigatório e só tem dia. Hoje: PIX é para pagar agora, e o vencimento aqui
             // serve ao relatório do Asaas, não ao prazo do QR (que vem de ExpiraEm).
@@ -84,7 +83,7 @@ public sealed class AsaasPixChargeProvider : IPixChargeProvider
                 ["externalReference"] = Cortar(pedido.Referencia, 60),
             };
 
-            using var resposta = await cliente.PostAsJsonAsync("/payments", corpo, Json, ct);
+            using var resposta = await cliente.PostAsJsonAsync("payments", corpo, Json, ct);
             var texto = await resposta.Content.ReadAsStringAsync(ct);
             if (!resposta.IsSuccessStatusCode)
             {
@@ -121,7 +120,7 @@ public sealed class AsaasPixChargeProvider : IPixChargeProvider
 
         try
         {
-            using var resposta = await Cliente(cfg, sec).GetAsync($"/payments/{Uri.EscapeDataString(providerChargeId)}", ct);
+            using var resposta = await Cliente(cfg, sec).GetAsync($"payments/{Uri.EscapeDataString(providerChargeId)}", ct);
             if (!resposta.IsSuccessStatusCode) return null;
 
             var no = JsonNode.Parse(await resposta.Content.ReadAsStringAsync(ct))?.AsObject();
@@ -181,7 +180,11 @@ public sealed class AsaasPixChargeProvider : IPixChargeProvider
     private HttpClient Cliente(PixConfig cfg, PixSecrets sec)
     {
         var http = _http.CreateClient(HttpClientName);
-        http.BaseAddress = new Uri(cfg.Sandbox ? UrlSandbox : UrlProducao);
+        // A BARRA NO FIM É OBRIGATÓRIA e as rotas abaixo NÃO podem começar com "/": com `BaseAddress`
+        // terminando sem barra (ou rota com barra inicial), o .NET resolve a URI relativa a partir da
+        // RAIZ e descarta o `/v3` — o Asaas respondia 404 em tudo. Pego no primeiro teste contra o
+        // sandbox de verdade; nenhum teste com dublê acharia isto.
+        http.BaseAddress = new Uri((cfg.Sandbox ? UrlSandbox : UrlProducao) + "/");
         http.DefaultRequestHeaders.Remove("access_token");
         http.DefaultRequestHeaders.Add("access_token", sec.AsaasApiKey!.Trim());
         return http;
@@ -191,14 +194,21 @@ public sealed class AsaasPixChargeProvider : IPixChargeProvider
     /// Acha ou cria o cliente no Asaas. A busca por CPF/CNPJ vem primeiro porque cadastrar duas vezes
     /// o mesmo cliente enche o painel da oficina de duplicatas (o Asaas aceita e não reclama).
     /// </summary>
-    private async Task<string?> ClienteAsync(HttpClient http, PedidoDeCobranca pedido, string documento, CancellationToken ct)
+    private async Task<(string? Id, string? Erro)> ClienteAsync(HttpClient http, PedidoDeCobranca pedido, string documento,
+        CancellationToken ct)
     {
-        using var busca = await http.GetAsync($"/customers?cpfCnpj={documento}&limit=1", ct);
+        using var busca = await http.GetAsync($"customers?cpfCnpj={documento}&limit=1", ct);
         if (busca.IsSuccessStatusCode)
         {
             var lista = JsonNode.Parse(await busca.Content.ReadAsStringAsync(ct))?["data"]?.AsArray();
             var existente = lista is { Count: > 0 } ? lista[0]?["id"]?.GetValue<string>() : null;
-            if (!string.IsNullOrWhiteSpace(existente)) return existente;
+            if (!string.IsNullOrWhiteSpace(existente)) return (existente, null);
+        }
+        // 401 já na BUSCA é chave recusada, e não cliente inexistente: dizer "confira o CPF" aqui
+        // manda a recepção procurar defeito no cadastro do cliente enquanto o problema é a chave.
+        else if (busca.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+        {
+            return (null, "A chave de API do Asaas foi recusada. Confira em Integrações › PIX.");
         }
 
         var corpo = new JsonObject
@@ -208,21 +218,26 @@ public sealed class AsaasPixChargeProvider : IPixChargeProvider
         };
         if (!string.IsNullOrWhiteSpace(pedido.EmailDoCliente)) corpo["email"] = pedido.EmailDoCliente!.Trim();
 
-        using var criacao = await http.PostAsJsonAsync("/customers", corpo, Json, ct);
+        using var criacao = await http.PostAsJsonAsync("customers", corpo, Json, ct);
+        var resposta = await criacao.Content.ReadAsStringAsync(ct);
+
         if (!criacao.IsSuccessStatusCode)
         {
-            _log.LogWarning("Asaas recusou o cliente: {Corpo}", Cortar(await criacao.Content.ReadAsStringAsync(ct), 400));
-            return null;
+            _log.LogWarning("Asaas recusou o cliente: {Corpo}", Cortar(resposta, 400));
+            return (null, ErroLegivel(resposta, criacao.StatusCode));
         }
 
-        return JsonNode.Parse(await criacao.Content.ReadAsStringAsync(ct))?["id"]?.GetValue<string>();
+        var id = JsonNode.Parse(resposta)?["id"]?.GetValue<string>();
+        return string.IsNullOrWhiteSpace(id)
+            ? (null, "O Asaas respondeu sem o id do cliente.")
+            : (id, null);
     }
 
     private async Task<(string? CopiaECola, string? Imagem, DateTime? Expira)> QrAsync(HttpClient http, string id, CancellationToken ct)
     {
         try
         {
-            using var resposta = await http.GetAsync($"/payments/{Uri.EscapeDataString(id)}/pixQrCode", ct);
+            using var resposta = await http.GetAsync($"payments/{Uri.EscapeDataString(id)}/pixQrCode", ct);
             if (!resposta.IsSuccessStatusCode) return (null, null, null);
 
             var no = JsonNode.Parse(await resposta.Content.ReadAsStringAsync(ct))?.AsObject();
