@@ -61,6 +61,11 @@ public sealed class RadarFactsBuilder
                 ["dataUltimoRegistro"] = Dia(veiculo.MileageUpdatedAt is { } m ? DateOnly.FromDateTime(m) : null),
                 ["kmProjetado"] = ctx.KmProjetado,
                 ["kmEhEstimado"] = ctx.KmEstimado,
+                // Quanto o dono roda por semana, medido entre duas leituras reais do odômetro.
+                // É o fato que transforma "a correia vence em 5.000 km" em "vence em uns 4 meses",
+                // que é a frase que faz o cliente marcar. Omitido quando ninguém mediu: nulo o
+                // modelo ignora, número inventado ele usaria como se fosse verdade.
+                ["kmPorSemana"] = ctx.KmPorSemana,
             },
             ["sinais"] = Sinais(candidato),
             ["itensRecusadosAnteriormente"] = Recusados(ctx),

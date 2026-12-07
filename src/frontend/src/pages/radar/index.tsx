@@ -15,7 +15,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Eye, HelpCircle, List, MagicWand01, RefreshCw01, Rows01, XClose } from "@untitledui/icons";
+import { ChevronUp, Eye, HelpCircle, List, MagicWand01, RefreshCw01, Rows01, XClose } from "@untitledui/icons";
 import { Button } from "@/components/base/buttons/button";
 import { Select } from "@/components/base/select/select";
 import { MatchSheet } from "@/components/features/radar/match-sheet";
@@ -395,6 +395,33 @@ export default function RadarPage() {
             >
                 {modoLista ? "Deck" : "Lista"}
             </Button>
+
+            {/* ── Marca de "dá para deslizar", só no celular ──────────────────────────────
+                O deck ocupa a tela inteira e não tem borda nem barra de rolagem (o encaixe esconde),
+                então nada na tela diz que existe um próximo cartão. Quem nunca viu fica olhando o
+                primeiro e vai embora achando que a fila tem um item.
+
+                A alça é permanente e discreta: é a mesma marca que toda gaveta de celular usa para
+                dizer "esta superfície se arrasta", então não precisa ser explicada. A seta e a
+                palavra só aparecem no PRIMEIRO cartão: depois que a pessoa deslizou uma vez, ela já
+                sabe, e dica que continua pedindo atenção depois de cumprida vira estorvo.
+
+                `pointer-events-none` porque isto fica POR CIMA da área de rolagem: sem isso o dedo
+                que começasse o gesto em cima da alça não arrastaria nada. */}
+            {!modoLista && cartoes.length > 1 && (
+                <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-x-0 -bottom-6 flex flex-col items-center gap-0.5 lg:hidden"
+                >
+                    <span className="bg-radar h-1 w-10 rounded-full opacity-70" />
+                    {ativo === 0 && (
+                        <span className="flex flex-col items-center gap-0.5 text-quaternary">
+                            <ChevronUp className={cx("size-3.5", !reduzirMovimento && "animate-bounce")} />
+                            <span className="text-[10px] font-medium tracking-wide uppercase">deslize</span>
+                        </span>
+                    )}
+                </div>
+            )}
         </header>
     );
 

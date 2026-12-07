@@ -44,8 +44,21 @@ public sealed record RadarVeiculoContexto(
     bool GoogleReviewConfigurado,
     int MarketingSemResposta,
     IReadOnlySet<string> SinaisDescartados,
-    TenantSettings Settings)
+    TenantSettings Settings,
+    /// <summary>Média MEDIDA de km por dia (RN-06); zero quando não houve leitura suficiente.</summary>
+    decimal MediaDiariaKm = 0,
+    /// <summary>A média caiu no padrão do tenant em vez de sair de duas leituras reais do odômetro.</summary>
+    bool MediaDeKmEstimada = true)
 {
+    /// <summary>
+    /// Quanto o dono roda por SEMANA, que é como se fala disso ("uns 300 por semana"). Nulo
+    /// enquanto a média for o chute do tenant: dizer ao modelo que o cliente roda 280 km por semana
+    /// quando ninguém mediu nada é inventar fato, e o texto sairia com uma precisão que não existe.
+    /// </summary>
+    public int? KmPorSemana => MediaDeKmEstimada || MediaDiariaKm <= 0
+        ? null
+        : (int)Math.Round(MediaDiariaKm * 7, MidpointRounding.AwayFromZero);
+
     /// <summary>Km para o texto: o projetado quando existe, senão o odômetro gravado.</summary>
     public int KmParaTexto => KmProjetado ?? Veiculo.CurrentMileage;
 

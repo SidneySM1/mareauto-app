@@ -110,7 +110,9 @@ public sealed class RadarDataLoader
                 googleConfigurado,
                 semResposta.GetValueOrDefault(cliente.Id),
                 descartados.GetValueOrDefault(veiculo.Id) ?? new HashSet<string>(StringComparer.Ordinal),
-                settings));
+                settings,
+                projecao.MediaDiariaKm,
+                projecao.MediaEstimada));
         }
 
         return contextos;
@@ -153,7 +155,9 @@ public sealed class RadarDataLoader
             !string.IsNullOrWhiteSpace(settings.GoogleReviewUrl),
             (await MarketingSemRespostaAsync([cliente.Id], agora, ct)).GetValueOrDefault(cliente.Id),
             (await SinaisDescartadosAsync(ids, agora, ct)).GetValueOrDefault(vehicleId) ?? new HashSet<string>(StringComparer.Ordinal),
-            settings);
+            settings,
+            projecao.MediaDiariaKm,
+            projecao.MediaEstimada);
     }
 
     // ───────────────────────── Universo e exclusões (§5.1) ─────────────────────────

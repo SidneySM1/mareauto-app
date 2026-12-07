@@ -20,6 +20,7 @@ import { errorMessage } from "@/lib/api";
 import { type ItemDoPlano, type PlanoDoVeiculo, manutencaoApi, manutencaoKeys } from "@/lib/api/manutencao";
 import type { PlanStatus } from "@/lib/api/types";
 import { useAuth } from "@/lib/auth";
+import { kmPorSemana } from "@/lib/labels/base";
 import {
     MAINTENANCE_CRITICALITY_COLORS,
     PLAN_STATUS_COLORS,
@@ -123,10 +124,13 @@ export function PlanTable({ veiculoId, kmAtual, hideHeader, onChange, className 
                         <p className="text-sm text-tertiary">
                             Km estimado para hoje: <span className="font-semibold text-primary">{kmBr(query.data?.kmProjetado)}</span>
                         </p>
+                        {/* Por SEMANA, e não por dia: ninguém diz "rodo 42 km por dia", diz "uns
+                            300 por semana". O cálculo continua em km/dia, que é a unidade do
+                            intervalo; só a leitura muda. */}
                         <p className="text-xs text-quaternary">
                             {query.data?.mediaEstimada
-                                ? `Sem histórico para medir: usando ${query.data?.mediaDiariaKm.toLocaleString("pt-BR")} km/dia.`
-                                : `Média medida: ${query.data?.mediaDiariaKm.toLocaleString("pt-BR")} km/dia desde ${dataBr(query.data?.kmBaseEm)}.`}
+                                ? `Sem histórico para medir: usando ${kmPorSemana(query.data?.mediaDiariaKm)} km por semana.`
+                                : `Média medida: ${kmPorSemana(query.data?.mediaDiariaKm)} km por semana desde ${dataBr(query.data?.kmBaseEm)}.`}
                         </p>
                     </div>
                     <div className="flex flex-wrap gap-2">

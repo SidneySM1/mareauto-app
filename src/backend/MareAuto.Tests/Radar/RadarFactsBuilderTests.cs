@@ -111,7 +111,21 @@ public class RadarFactsBuilderTests
         Assert.True(veiculo.GetProperty("kmEhEstimado").GetBoolean());
     }
 
-    private static RadarCandidato Candidato()
+    [Fact]
+    public void Km_por_semana_vai_no_prompt_so_quando_alguem_mediu()
+    {
+        // Duas leituras reais do odômetro: 42,857 km/dia → "uns 300 por semana", que é a frase
+        // que transforma "vence em 5.000 km" em prazo, e é o que faz o cliente marcar.
+        using var medido = JsonDocument.Parse(_fatos.Montar(Candidato(42.857m, mediaEstimada: false), "Maré Auto"));
+        Assert.Equal(300, medido.RootElement.GetProperty("veiculo").GetProperty("kmPorSemana").GetInt32());
+
+        // Sem leitura suficiente o campo vai NULO em vez de levar o padrão do tenant: um nulo o
+        // modelo ignora, um número ele usa como se fosse medido.
+        using var estimado = JsonDocument.Parse(_fatos.Montar(Candidato(42.857m), "Maré Auto"));
+        Assert.Equal(JsonValueKind.Null, estimado.RootElement.GetProperty("veiculo").GetProperty("kmPorSemana").ValueKind);
+    }
+
+    private static RadarCandidato Candidato(decimal mediaDiariaKm = 0, bool mediaEstimada = true)
     {
         var tipoId = Guid.CreateVersion7();
 
@@ -165,7 +179,7 @@ public class RadarFactsBuilderTests
             [plano], [], [recusado], [], [registro],
             [new RadarOsEntregue(Guid.CreateVersion7(), 1180, Hoje.AddMonths(-9), 137_800)],
             Hoje.AddMonths(-9), null, false, false, 0,
-            new HashSet<string>(StringComparer.Ordinal), new TenantSettings());
+            new HashSet<string>(StringComparer.Ordinal), new TenantSettings(), mediaDiariaKm, mediaEstimada);
 
         var sinal = new RadarSignal(RadarSignalCodes.OilOverdue, RadarPriority.High, "Último óleo há 13 meses",
             "137.800 km em 20/11/2025", nameof(MaintenancePlan), plano.PlanoId, Hoje.AddMonths(-13), tipoId,

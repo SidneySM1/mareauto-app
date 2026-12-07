@@ -25,6 +25,7 @@ import {
     VEHICLE_STATUS_COLORS,
     VEHICLE_STATUS_LABELS,
 } from "@/lib/labels/veiculos";
+import { kmPorSemana } from "@/lib/labels/base";
 import { formatKm } from "@/utils/km";
 import { notify } from "@/lib/notify";
 
@@ -223,7 +224,7 @@ export default function VeiculoFichaPage() {
                         <p className="text-display-xs font-semibold tabular-nums text-primary">{formatKm(veiculo.kmAtual)}</p>
                         <p className="text-sm text-tertiary">
                             {mediaDiariaKm !== null
-                                ? `Média de ${mediaDiariaKm.toLocaleString("pt-BR")} km por dia`
+                                ? `Roda uns ${kmPorSemana(mediaDiariaKm)} km por semana`
                                 : "Sem média ainda (precisa de dois registros com 30 dias de diferença)"}
                         </p>
                         <EvolucaoDeKm registros={km} />

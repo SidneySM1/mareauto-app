@@ -89,3 +89,16 @@ export const radarPriorityLabel = (priority: RadarPriority) => RADAR_PRIORITY_LA
 
 /** Número da OS como a interface mostra (FUN-06). */
 export const osNumero = (numero: number) => `#${numero}`;
+
+/**
+ * Quanto o carro roda por SEMANA, a partir da média diária que o backend calcula.
+ *
+ * A conta do plano preventivo é em km/dia, porque é a unidade que casa com o intervalo. Mas
+ * ninguém fala assim: o dono diz "rodo uns 300 por semana", não "42 por dia". A conversão fica só
+ * na leitura, e arredonda para dezena — a média vem de duas leituras de odômetro, então precisão de
+ * unidade seria exatidão fingida.
+ */
+export function kmPorSemana(mediaDiariaKm: number | null | undefined): string {
+    const semana = Math.round(((mediaDiariaKm ?? 0) * 7) / 10) * 10;
+    return semana.toLocaleString("pt-BR");
+}
