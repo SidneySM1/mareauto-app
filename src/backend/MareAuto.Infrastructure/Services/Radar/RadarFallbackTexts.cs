@@ -170,8 +170,10 @@ public static class RadarFallbackTexts
         var veiculo = Veiculo(ctx.Veiculo);
         var pontos = RadarFormato.Juntar(sinais.Take(PontosNaMensagem).Select(s => FraseDoCliente(s, ctx.Hoje)));
 
-        var texto = $"Oi {nome}, aqui é da {oficina}. Olhando o histórico do seu {veiculo}, {pontos}. " +
-                    "Quer que a gente dê uma olhada? É só responder por aqui que a gente agenda.";
+        // Dois emojis, o mesmo teto do texto de IA (RadarTextService.MaximoDeEmojis): a mensagem não
+        // foi pedida pelo cliente, então tem de soar como um vizinho avisando, não como anúncio.
+        var texto = $"Oi {nome}, aqui é da {oficina}! 🔧 Olhando o histórico do seu {veiculo}, {pontos}. " +
+                    "Quer que a gente dê uma olhada? É só responder por aqui que a gente agenda. 🙂";
 
         return texto.Length <= RadarSuggestion.TamanhoMessagePreview
             ? texto

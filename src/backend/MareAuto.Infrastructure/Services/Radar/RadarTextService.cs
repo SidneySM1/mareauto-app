@@ -21,7 +21,7 @@ namespace MareAuto.Infrastructure.Services.Radar;
 /// <list type="bullet">
 ///   <item><b>sem URL</b> — link em mensagem de marketing cheira a golpe e derruba a reputação do número;</item>
 ///   <item><b>sem "R$"</b> — preço fechado sem o carro na rampa é promessa que a oficina não pode cumprir;</item>
-///   <item><b>no máximo 1 emoji</b> — a oficina não é uma marca de refrigerante;</item>
+///   <item><b>no máximo 2 emojis</b> — a oficina é simpática, não é uma marca de refrigerante;</item>
 ///   <item><b>≤ 400 caracteres</b> e com o primeiro nome do cliente — mensagem longa e impessoal não é lida;</item>
 ///   <item><b>ids só da lista enviada</b> — id inventado viraria item fantasma no orçamento.</item>
 /// </list>
@@ -30,6 +30,12 @@ public sealed class RadarTextService
 {
     /// <summary>Teto da headline pedido à IA (IA.md §2) — a coluna aceita 120.</summary>
     public const int TamanhoDaHeadline = 90;
+
+    /// <summary>
+    /// Emojis permitidos na mensagem ao cliente. Dois: um no começo e um no fim deixam o recado com
+    /// cara de gente, e o terceiro já é promoção de refrigerante — o cliente não pediu essa mensagem.
+    /// </summary>
+    public const int MaximoDeEmojis = 2;
 
     /// <summary>Teto do corpo técnico.</summary>
     public const int TamanhoDoBody = 600;
@@ -84,7 +90,7 @@ public sealed class RadarTextService
         Você é o assistente de uma oficina mecânica brasileira chamada {nomeDaOficina}. Você recebe FATOS já verificados sobre UM veículo de um cliente e sinais detectados pelo sistema. Sua tarefa é só REDIGIR, em português do Brasil:
         1) "headline": até 90 caracteres, no formato "<modelo> <ano> de <primeiro nome>: <o que está na hora, em poucas palavras>". Exemplo: "Civic 2008 de Sidney: hora do óleo e sem registro da correia de acessórios".
         2) "body": 2 a 3 frases técnicas para o mecânico, citando os fatos (datas, km) e o que inspecionar. Se o km for estimado, escreva "cerca de".
-        3) "messagePreview": mensagem de WhatsApp para o cliente, até 400 caracteres, cordial e direta, primeira pessoa do plural, começando com "Oi <primeiro nome>, aqui é da <oficina>.", citando o veículo e no máximo 2 pontos em linguagem simples, terminando com uma pergunta curta para agendar. Sem preço, sem link, sem jargão sem explicação, no máximo 1 emoji.
+        3) "messagePreview": mensagem de WhatsApp para o cliente, até 400 caracteres, cordial e direta, primeira pessoa do plural, começando com "Oi <primeiro nome>, aqui é da <oficina>.", citando o veículo e no máximo 2 pontos em linguagem simples, terminando com uma pergunta curta para agendar. Tom caloroso e simpático, de quem conhece o cliente, com UM ou DOIS emojis bem colocados (nunca mais que isso). Sem preço, sem link, sem jargão sem explicação.
         4) "suggestedServiceIds": ids escolhidos SOMENTE da lista "servicosDisponiveis" (pode ser vazia).
         Regras: use apenas os fatos recebidos; nunca invente serviço, data, km, defeito ou preço; se algo está como "sem registro", diga exatamente "não temos registro de ..."; não cite prioridade nem urgência médica; não mencione o nome do sistema. Responda APENAS com um objeto JSON válido com as chaves headline, body, messagePreview, suggestedServiceIds.
         """;
@@ -214,7 +220,7 @@ public sealed class RadarTextService
     }
 
     /// <summary>
-    /// Validação da mensagem ao cliente (IA.md §2): tamanho, sem URL, sem "R$", no máximo 1 emoji
+    /// Validação da mensagem ao cliente (IA.md §2): tamanho, sem URL, sem "R$", no máximo 2 emojis
     /// e com o primeiro nome do cliente.
     /// </summary>
     public static bool MensagemValida(string? mensagem, string primeiroNome, out string motivo)
@@ -227,7 +233,7 @@ public sealed class RadarTextService
         if (texto.Length > RadarSuggestion.TamanhoMessagePreview) { motivo = "comprimento"; return false; }
         if (TemUrl(texto)) { motivo = "url"; return false; }
         if (TemPreco(texto)) { motivo = "preco"; return false; }
-        if (ContarEmojis(texto) > 1) { motivo = "emoji"; return false; }
+        if (ContarEmojis(texto) > MaximoDeEmojis) { motivo = "emoji"; return false; }
 
         if (!string.IsNullOrWhiteSpace(primeiroNome) && primeiroNome != "você"
             && !texto.Contains(primeiroNome, StringComparison.OrdinalIgnoreCase))

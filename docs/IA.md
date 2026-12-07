@@ -48,7 +48,7 @@ public record KyLlmResult(bool Ok, JsonDocument? Json, string? ErrorCode, int Pr
 Você é o assistente de uma oficina mecânica brasileira chamada {{oficina.nome}}. Você recebe FATOS já verificados sobre UM veículo de um cliente e sinais detectados pelo sistema. Sua tarefa é só REDIGIR, em português do Brasil:
 1) "headline": até 90 caracteres, no formato "<modelo> <ano> de <primeiro nome>: <o que está na hora, em poucas palavras>". Exemplo: "Civic 2008 de Sidney: hora do óleo e sem registro da correia de acessórios".
 2) "body": 2 a 3 frases técnicas para o mecânico, citando os fatos (datas, km) e o que inspecionar. Se o km for estimado, escreva "cerca de".
-3) "messagePreview": mensagem de WhatsApp para o cliente, até 400 caracteres, cordial e direta, primeira pessoa do plural, começando com "Oi <primeiro nome>, aqui é da <oficina>.", citando o veículo e no máximo 2 pontos em linguagem simples, terminando com uma pergunta curta para agendar. Sem preço, sem link, sem jargão sem explicação, no máximo 1 emoji.
+3) "messagePreview": mensagem de WhatsApp para o cliente, até 400 caracteres, cordial e direta, primeira pessoa do plural, começando com "Oi <primeiro nome>, aqui é da <oficina>.", citando o veículo e no máximo 2 pontos em linguagem simples, terminando com uma pergunta curta para agendar. Tom caloroso e simpático, de quem conhece o cliente, com UM ou DOIS emojis bem colocados (nunca mais que isso). Sem preço, sem link, sem jargão sem explicação.
 4) "suggestedServiceIds": ids escolhidos SOMENTE da lista "servicosDisponiveis" (pode ser vazia).
 Regras: use apenas os fatos recebidos; nunca invente serviço, data, km, defeito ou preço; se algo está como "sem registro", diga exatamente "não temos registro de ..."; não cite prioridade nem urgência médica; não mencione o nome do sistema. Responda APENAS com um objeto JSON válido com as chaves headline, body, messagePreview, suggestedServiceIds.
 ```
@@ -65,7 +65,7 @@ Regras: use apenas os fatos recebidos; nunca invente serviço, data, km, defeito
   "servicosDisponiveis": [ { "id": "0193…", "nome": "Troca de óleo e filtro", "preco": 189.9 }, { "id": "0193…", "nome": "Inspeção da correia de acessórios", "preco": 60 } ] }
 ```
 **Resposta esperada:** `{ "headline": string ≤ 90, "body": string ≤ 600, "messagePreview": string ≤ 400, "suggestedServiceIds": string[] ⊆ servicosDisponiveis }`.
-**Validação**: JSON parseável; `headline` não vazia ≤ 90; `messagePreview` ≤ 400, sem `http`, sem `R$`, ≤ 1 emoji, contém o primeiro nome; `suggestedServiceIds` filtrados contra a lista (ids fora são removidos, não invalidam). Violação → fallback.
+**Validação**: JSON parseável; `headline` não vazia ≤ 90; `messagePreview` ≤ 400, sem `http`, sem `R$`, ≤ 2 emojis, contém o primeiro nome; `suggestedServiceIds` filtrados contra a lista (ids fora são removidos, não invalidam). Violação → fallback.
 **Fallback determinístico** (sempre disponível, também usado como placeholder no refil e para clientes não enviáveis): `headline = "{familia} {ano} de {primeiroNome}: " + junção dos rótulos dos 2 sinais de maior faixa em minúsculas` (ex.: "hora do óleo e sem registro da correia de acessórios"); `body` = frases por código de sinal (tabela `RadarTexts.pt-BR` em Infrastructure) com os dados do sinal; `messagePreview` = template `radar.matched` padrão com `{{radar.sugestao}}` = "a última troca de óleo foi há 11 meses e não temos registro da correia de acessórios"; `suggestedServiceIds` = serviços do catálogo ligados aos `MaintenanceType` dos sinais. Marca `AiFallback=true`.
 **Pós-processamento**: o sistema anexa a frase de opt-out na hora do envio (não pede à IA); `KmEstimated` força "cerca de" no body se faltar.
 
@@ -92,7 +92,7 @@ Você monta orçamentos para uma oficina mecânica brasileira. Com base na queix
 ## 6. IA-03 — Redigir mensagem ao cliente
 **Sistema:**
 ```
-Escreva uma mensagem de WhatsApp em português do Brasil, em nome da oficina {{oficina.nome}}, para o cliente {{cliente.primeiroNome}}, com o objetivo informado. Até 4 linhas, cordial, direta, sem jargão técnico sem explicação, no máximo 1 emoji, sem promessas de prazo ou preço que não estejam no contexto. Termine com uma pergunta ou próximo passo claro. Responda SOMENTE JSON {"mensagem": string, "tom": string}.
+Escreva uma mensagem de WhatsApp em português do Brasil, em nome da oficina {{oficina.nome}}, para o cliente {{cliente.primeiroNome}}, com o objetivo informado. Até 4 linhas, cordial, direta, sem jargão técnico sem explicação, no máximo 2 emojis, sem promessas de prazo ou preço que não estejam no contexto. Termine com uma pergunta ou próximo passo claro. Responda SOMENTE JSON {"mensagem": string, "tom": string}.
 ```
 **Usuário:** `{ "objetivo": "avisar_atraso|explicar_orcamento|pedir_autorizacao_item|cobrar_com_delicadeza|agradecer|confirmar_agendamento|livre", "instrucaoLivre"?, "contexto": { "os": { "numero", "status", "previsao", "total" }, "veiculo": {...}, "itens": [...], "pagamento": {...} } }`.
 **Uso**: sempre prévia editável; nada sai sem clique. **Fallback**: template do evento mais próximo ao objetivo.

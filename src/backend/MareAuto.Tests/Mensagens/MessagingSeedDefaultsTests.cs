@@ -1,6 +1,7 @@
 using MareAuto.Domain.Enums;
 using MareAuto.Infrastructure.Data.Seed;
 using MareAuto.Infrastructure.Services.Messaging;
+using MareAuto.Infrastructure.Services.Radar;
 using Microsoft.EntityFrameworkCore;
 
 namespace MareAuto.Tests.Mensagens;
@@ -159,5 +160,34 @@ public sealed class MessagingSeedDefaultsTests : MensagensTestBase
             Assert.NotNull(evento);
             Assert.Equal(0, evento.CoalesceMinutos);
         }
+    }
+
+    /// <summary>
+    /// O tom dos textos ao CLIENTE (pedido do dono em 07/12/2026: "as mensagens podem ser mais
+    /// frufru, com emojis"). Não é teste de gosto: trava o que quebraria se alguém reescrevesse os
+    /// modelos sem perceber — mensagem de cliente sem nenhum emoji volta ao tom de banco, e três ou
+    /// mais viram anúncio de refrigerante no WhatsApp de uma oficina.
+    ///
+    /// O aniversário é o único que pode exagerar, e o do Radar não entra: o corpo é
+    /// <c>{{radar.sugestao}}</c>, escrito pela IA e validado em RadarTextService.
+    /// </summary>
+    [Fact]
+    public void Todo_texto_ao_cliente_tem_um_ou_dois_emojis()
+    {
+        var problemas = new List<string>();
+
+        foreach (var evento in MessagingSeedDefaults.Eventos)
+        {
+            var ao = evento.Templates.FirstOrDefault(t => t.Audiencia == Audience.Customer);
+            if (ao is null) continue;
+            if (ao.Corpo.Contains("{{radar.sugestao}}", StringComparison.Ordinal)) continue;
+
+            var emojis = RadarTextService.ContarEmojis(ao.Corpo);
+            var teto = evento.Key == "customer.birthday" ? 3 : 2;
+            if (emojis is < 1) problemas.Add($"{evento.Key}: sem emoji");
+            if (emojis > teto) problemas.Add($"{evento.Key}: {emojis} emojis (teto {teto})");
+        }
+
+        Assert.Empty(problemas);
     }
 }
