@@ -17,6 +17,13 @@ internal sealed class HandlerFalso : HttpMessageHandler
     /// <summary>Os pedidos como saíram, para o teste conferir headers (ex.: assinatura da FIPE).</summary>
     public List<HttpRequestMessage> Pedidos { get; } = [];
 
+    /// <summary>
+    /// O CORPO de cada pedido, lido na hora do envio. Guardar o texto e não só a mensagem é
+    /// necessário porque <c>FormUrlEncodedContent</c> (a API do Stripe é de formulário) fecha o
+    /// stream quando a requisição é descartada — o teste leria um objeto já liberado.
+    /// </summary>
+    public List<string> Corpos { get; } = [];
+
     public HandlerFalso(Func<HttpRequestMessage, HttpResponseMessage> responder) => _responder = responder;
 
     /// <summary>Responde JSON em 200 para as URLs do mapa e 404 para o resto.</summary>
@@ -37,6 +44,7 @@ internal sealed class HandlerFalso : HttpMessageHandler
     {
         Chamadas.Add(request.RequestUri!.ToString());
         Pedidos.Add(request);
+        Corpos.Add(request.Content is null ? string.Empty : request.Content.ReadAsStringAsync(cancellationToken).GetAwaiter().GetResult());
         return Task.FromResult(_responder(request));
     }
 

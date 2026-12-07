@@ -16,24 +16,27 @@ namespace MareAuto.Tests.Financeiro;
 /// ORQUESTRAÇÃO, que é onde mora o dinheiro: cobrança duplicada, baixa duplicada e baixa que não
 /// acontece. Os clientes HTTP de verdade têm teste próprio para o contrato de cada API.
 /// </summary>
-public sealed class PixChargeServiceTests : IDisposable
+public sealed class PaymentChargeServiceTests : IDisposable
 {
     private readonly FinanceiroBanco _banco = new();
 
     public void Dispose() => _banco.Dispose();
 
     /// <summary>Provedor de mentira: devolve o que o teste mandar e conta as chamadas.</summary>
-    private sealed class ProvedorFake(PixProvider provider) : IPixChargeProvider
+    private sealed class ProvedorFake(PaymentProvider provider) : IPaymentChargeProvider
     {
-        public PixProvider Provider => provider;
+        public PaymentProvider Provider => provider;
         public bool Configurado { get; set; } = true;
         public int Criacoes { get; private set; }
-        public ResultadoDaCobranca Resultado { get; set; } = new("pay_1", "00020126…", null, "OS1", null, "PENDING");
+        public ResultadoDaCobranca Resultado { get; set; } =
+            new(ProviderChargeId: "pay_1", CopiaECola: "00020126…", TxId: "OS1", StatusCru: "PENDING");
         public SituacaoDaCobranca? Situacao { get; set; }
         public EventoDeCobranca? Evento { get; set; }
         public PedidoDeCobranca? UltimoPedido { get; private set; }
 
         public bool IsConfigured(Guid tenantId) => Configurado;
+
+        public bool Suporta(PaymentMethod? metodo) => MeiosDeCobranca.EhCobravel(metodo);
 
         public Task<ResultadoDaCobranca> CriarAsync(Guid tenantId, PedidoDeCobranca pedido, CancellationToken ct)
         {
@@ -51,7 +54,8 @@ public sealed class PixChargeServiceTests : IDisposable
     }
 
     /// <summary>Leitor de integração que devolve a configuração de PIX que o teste pedir.</summary>
-    private sealed class IntegracoesFake(string provedor) : IIntegrationSettingsReader
+    private sealed class IntegracoesFake(string provedor, string[]? metodos = null, int maxParcelas = 6,
+        bool clienteEscolhe = true) : IIntegrationSettingsReader
     {
         public bool Habilitado { get; set; } = true;
 
@@ -61,7 +65,13 @@ public sealed class PixChargeServiceTests : IDisposable
             where TSecrets : class, new()
         {
             var config = new TConfig();
-            if (config is PixConfig pix) pix.Provedor = provedor;
+            if (config is PixConfig pix)
+            {
+                pix.Provedor = provedor;
+                pix.Metodos = metodos ?? ["Pix", "Credit", "Boleto"];
+                pix.MaxParcelas = maxParcelas;
+                pix.PermitirClienteEscolher = clienteEscolhe;
+            }
 
             return Task.FromResult<IntegrationSnapshot<TConfig, TSecrets>?>(
                 new IntegrationSnapshot<TConfig, TSecrets>(
@@ -73,16 +83,17 @@ public sealed class PixChargeServiceTests : IDisposable
         public void Invalidate(Guid tenantId, string provider) { }
     }
 
-    private async Task<(PixChargeService Servico, ProvedorFake Provedor, FinanceiroBanco.Servicos S, ServiceOrder Os)>
-        MontarAsync(AppDbContext db, string provedor = "asaas", decimal total = 500m)
+    private async Task<(PaymentChargeService Servico, ProvedorFake Provedor, FinanceiroBanco.Servicos S, ServiceOrder Os)>
+        MontarAsync(AppDbContext db, string provedor = "asaas", decimal total = 500m,
+            string[]? metodos = null, int maxParcelas = 6, bool clienteEscolhe = true)
     {
         var s = _banco.Montar(db);
         var os = _banco.OsPronta(db, numero: 1, total: total);
         await db.SaveChangesAsync();
 
-        var fake = new ProvedorFake(provedor == "stripe" ? PixProvider.Stripe : PixProvider.Asaas);
-        var servico = new PixChargeService(db, s.Pagamentos, NullLogger<PixChargeService>.Instance,
-            new IntegracoesFake(provedor), [fake]);
+        var fake = new ProvedorFake(provedor == "stripe" ? PaymentProvider.Stripe : PaymentProvider.Asaas);
+        var servico = new PaymentChargeService(db, s.Pagamentos, NullLogger<PaymentChargeService>.Instance,
+            new IntegracoesFake(provedor, metodos, maxParcelas, clienteEscolhe), [fake]);
 
         return (servico, fake, s, os);
     }
@@ -99,7 +110,7 @@ public sealed class PixChargeServiceTests : IDisposable
 
         Assert.Null(erro);
         Assert.NotNull(cobranca);
-        Assert.Equal(PixProvider.Asaas, cobranca!.Provider);
+        Assert.Equal(PaymentProvider.Asaas, cobranca!.Provider);
         Assert.Equal(PaymentChargeStatus.Pending, cobranca.Status);
         Assert.Equal(500m, cobranca.Amount);
         Assert.Equal("00020126…", cobranca.CopyPaste);
@@ -130,7 +141,7 @@ public sealed class PixChargeServiceTests : IDisposable
         var (servico, provedor, _, os) = await MontarAsync(db);
 
         var (primeira, _) = await servico.CriarAsync(_banco.TenantId, os.Id, 500m, null, default);
-        provedor.Resultado = new ResultadoDaCobranca("pay_2", "00020127…", null, "OS1", null, "PENDING");
+        provedor.Resultado = new ResultadoDaCobranca(ProviderChargeId: "pay_2", CopiaECola: "00020127…", TxId: "OS1", StatusCru: "PENDING");
         var (segunda, _) = await servico.CriarAsync(_banco.TenantId, os.Id, 300m, null, default);
 
         Assert.NotEqual(primeira!.Id, segunda!.Id);
@@ -217,9 +228,9 @@ public sealed class PixChargeServiceTests : IDisposable
             new SituacaoDaCobranca(PaymentChargeStatus.Paid, "RECEIVED", DateTime.UtcNow, 500m));
 
         // Todo PSP reenvia o webhook quando não recebe 200 na hora: três vezes é o normal, não o raro.
-        await servico.ProcessarWebhookAsync(_banco.TenantId, PixProvider.Asaas, "{}", Vazio, default);
-        await servico.ProcessarWebhookAsync(_banco.TenantId, PixProvider.Asaas, "{}", Vazio, default);
-        await servico.ProcessarWebhookAsync(_banco.TenantId, PixProvider.Asaas, "{}", Vazio, default);
+        await servico.ProcessarWebhookAsync(_banco.TenantId, PaymentProvider.Asaas, "{}", Vazio, default);
+        await servico.ProcessarWebhookAsync(_banco.TenantId, PaymentProvider.Asaas, "{}", Vazio, default);
+        await servico.ProcessarWebhookAsync(_banco.TenantId, PaymentProvider.Asaas, "{}", Vazio, default);
 
         Assert.Single(db.Payments);
         Assert.Equal(PaymentChargeStatus.Paid, (await db.PaymentCharges.FindAsync(cobranca!.Id))!.Status);
@@ -235,7 +246,7 @@ public sealed class PixChargeServiceTests : IDisposable
         // Assinatura inválida: o provedor devolve `null` em LerWebhook.
         provedor.Evento = null;
 
-        var aplicou = await servico.ProcessarWebhookAsync(_banco.TenantId, PixProvider.Asaas, "{}", Vazio, default);
+        var aplicou = await servico.ProcessarWebhookAsync(_banco.TenantId, PaymentProvider.Asaas, "{}", Vazio, default);
 
         Assert.False(aplicou);
         Assert.Empty(db.Payments);
@@ -273,7 +284,7 @@ public sealed class PixChargeServiceTests : IDisposable
         // no provedor: perder o lançamento é pior que ter de estornar.
         provedor.Evento = new EventoDeCobranca("pay_1",
             new SituacaoDaCobranca(PaymentChargeStatus.Paid, "RECEIVED", DateTime.UtcNow, 500m));
-        await servico.ProcessarWebhookAsync(_banco.TenantId, PixProvider.Asaas, "{}", Vazio, default);
+        await servico.ProcessarWebhookAsync(_banco.TenantId, PaymentProvider.Asaas, "{}", Vazio, default);
 
         Assert.Single(db.Payments);
     }
@@ -284,7 +295,7 @@ public sealed class PixChargeServiceTests : IDisposable
         using var db = _banco.Novo();
         var (servico, provedor, _, os) = await MontarAsync(db);
 
-        provedor.Resultado = new ResultadoDaCobranca("pay_1", "0002…", null, "OS1",
+        provedor.Resultado = new ResultadoDaCobranca(ProviderChargeId: "pay_1", CopiaECola: "0002…", TxId: "OS1",
             ExpiraEm: DateTime.UtcNow.AddMinutes(-1), StatusCru: "PENDING");
 
         var (cobranca, _) = await servico.CriarAsync(_banco.TenantId, os.Id, 500m, null, default);
@@ -319,6 +330,199 @@ public sealed class PixChargeServiceTests : IDisposable
         Assert.Null(semComprovante!.ReceiptFileKey);
     }
 
+
+    // ───────────────────────── os meios além do PIX ─────────────────────────
+
+    [Theory]
+    [InlineData(PaymentMethod.Pix)]
+    [InlineData(PaymentMethod.Credit)]
+    [InlineData(PaymentMethod.Boleto)]
+    public async Task Cobra_por_qualquer_meio_habilitado(PaymentMethod metodo)
+    {
+        using var db = _banco.Novo();
+        var (servico, provedor, _, os) = await MontarAsync(db);
+
+        var (cobranca, erro) = await servico.CriarAsync(_banco.TenantId, os.Id, 500m, null, default, metodo);
+
+        Assert.Null(erro);
+        Assert.Equal(metodo, cobranca!.Method);
+        Assert.Equal(metodo, provedor.UltimoPedido!.Metodo);
+    }
+
+    [Fact]
+    public async Task Link_aberto_nasce_sem_meio_para_o_cliente_escolher()
+    {
+        using var db = _banco.Novo();
+        var (servico, provedor, _, os) = await MontarAsync(db);
+
+        var (cobranca, erro) = await servico.CriarAsync(_banco.TenantId, os.Id, 500m, null, default, metodo: null);
+
+        Assert.Null(erro);
+        Assert.Null(cobranca!.Method);
+        Assert.Null(provedor.UltimoPedido!.Metodo);
+    }
+
+    [Fact]
+    public async Task Meio_desligado_em_integracoes_nao_e_cobrado()
+    {
+        using var db = _banco.Novo();
+        var (servico, provedor, _, os) = await MontarAsync(db, metodos: ["Pix"]);
+
+        var (cobranca, erro) = await servico.CriarAsync(_banco.TenantId, os.Id, 500m, null, default, PaymentMethod.Credit);
+
+        Assert.Null(cobranca);
+        Assert.Contains("desligado", erro);
+        // Nem chega ao provedor: desligar no card e cobrar de qualquer jeito seria a configuração
+        // não valer para nada.
+        Assert.Equal(0, provedor.Criacoes);
+    }
+
+    [Fact]
+    public async Task Escolha_do_cliente_desligada_tambem_e_recusada()
+    {
+        using var db = _banco.Novo();
+        var (servico, _, _, os) = await MontarAsync(db, clienteEscolhe: false);
+
+        var (cobranca, erro) = await servico.CriarAsync(_banco.TenantId, os.Id, 500m, null, default, metodo: null);
+
+        Assert.Null(cobranca);
+        Assert.Contains("escolha pelo cliente", erro, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData(PaymentMethod.Cash)]
+    [InlineData(PaymentMethod.Debit)]
+    [InlineData(PaymentMethod.Check)]
+    [InlineData(PaymentMethod.Transfer)]
+    public async Task Meio_de_balcao_nao_vira_cobranca_online(PaymentMethod metodo)
+    {
+        using var db = _banco.Novo();
+        var (servico, provedor, _, os) = await MontarAsync(db);
+
+        var (cobranca, erro) = await servico.CriarAsync(_banco.TenantId, os.Id, 500m, null, default, metodo);
+
+        Assert.Null(cobranca);
+        Assert.Contains("registre", erro, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(0, provedor.Criacoes);
+    }
+
+    [Fact]
+    public async Task Parcelas_sao_apertadas_ao_teto_da_oficina()
+    {
+        using var db = _banco.Novo();
+        var (servico, provedor, _, os) = await MontarAsync(db, maxParcelas: 3);
+
+        var (cobranca, _) = await servico.CriarAsync(_banco.TenantId, os.Id, 500m, null, default, PaymentMethod.Credit, parcelas: 12);
+
+        Assert.Equal(3, cobranca!.Installments);
+        Assert.Equal(3, provedor.UltimoPedido!.Parcelas);
+    }
+
+    [Fact]
+    public async Task Parcelas_fora_do_cartao_sao_sempre_uma()
+    {
+        using var db = _banco.Novo();
+        var (servico, _, _, os) = await MontarAsync(db);
+
+        var (cobranca, _) = await servico.CriarAsync(_banco.TenantId, os.Id, 500m, null, default, PaymentMethod.Boleto, parcelas: 6);
+
+        Assert.Equal(1, cobranca!.Installments);
+    }
+
+    [Fact]
+    public async Task Meio_diferente_nao_reaproveita_a_cobranca_do_outro()
+    {
+        using var db = _banco.Novo();
+        var (servico, provedor, _, os) = await MontarAsync(db);
+
+        var (pix, _) = await servico.CriarAsync(_banco.TenantId, os.Id, 500m, null, default, PaymentMethod.Pix);
+        provedor.Resultado = new ResultadoDaCobranca(ProviderChargeId: "pay_2", CheckoutUrl: "https://prov/2", StatusCru: "PENDING");
+        var (cartao, _) = await servico.CriarAsync(_banco.TenantId, os.Id, 500m, null, default, PaymentMethod.Credit);
+
+        Assert.NotEqual(pix!.Id, cartao!.Id);
+        Assert.Equal(2, provedor.Criacoes);
+        // E a de PIX é fechada: duas vivas na mesma OS é o que o índice único proíbe.
+        Assert.Equal(PaymentChargeStatus.Cancelled, (await db.PaymentCharges.FindAsync(pix.Id))!.Status);
+    }
+
+    // ───────────────────────── a baixa sabe o meio real ─────────────────────────
+
+    [Fact]
+    public async Task O_pagamento_registrado_usa_o_meio_que_o_cliente_usou()
+    {
+        using var db = _banco.Novo();
+        var (servico, provedor, _, os) = await MontarAsync(db);
+
+        // Cobrança de link aberto: a oficina não escolheu meio nenhum.
+        var (cobranca, _) = await servico.CriarAsync(_banco.TenantId, os.Id, 500m, null, default, metodo: null);
+
+        // O cliente escolheu CARTÃO em 3× na página do provedor.
+        provedor.Situacao = new SituacaoDaCobranca(PaymentChargeStatus.Paid, "CONFIRMED", DateTime.UtcNow, 500m, 482.50m,
+            PaymentMethod.Credit, 3);
+
+        await servico.AtualizarAsync(_banco.TenantId, cobranca!.Id, default);
+
+        var pagamento = Assert.Single(db.Payments);
+        Assert.Equal(PaymentMethod.Credit, pagamento.Method);
+        Assert.Equal(3, pagamento.Installments);
+        // 500 bruto, 482,50 líquido = 3,5% de tarifa. Sem isso o resumo do dia mostraria líquido
+        // igual ao bruto e não bateria com o extrato do provedor.
+        Assert.Equal(3.5m, pagamento.FeePercent);
+        Assert.Equal(17.50m, pagamento.FeeAmount);
+        Assert.Equal(482.50m, pagamento.NetAmount);
+    }
+
+    [Fact]
+    public async Task Sem_liquido_do_provedor_nao_inventa_tarifa()
+    {
+        using var db = _banco.Novo();
+        var (servico, provedor, _, os) = await MontarAsync(db);
+
+        var (cobranca, _) = await servico.CriarAsync(_banco.TenantId, os.Id, 500m, null, default);
+        provedor.Situacao = new SituacaoDaCobranca(PaymentChargeStatus.Paid, "RECEIVED", DateTime.UtcNow, 500m);
+
+        await servico.AtualizarAsync(_banco.TenantId, cobranca!.Id, default);
+
+        var pagamento = Assert.Single(db.Payments);
+        // Nulo e não 0,00%: "não sabemos a tarifa" é diferente de "não houve tarifa".
+        Assert.Null(pagamento.FeePercent);
+        Assert.Equal(500m, pagamento.NetAmount);
+    }
+
+    [Fact]
+    public async Task Sem_meio_informado_pelo_provedor_vale_o_meio_cobrado()
+    {
+        using var db = _banco.Novo();
+        var (servico, provedor, _, os) = await MontarAsync(db);
+
+        var (cobranca, _) = await servico.CriarAsync(_banco.TenantId, os.Id, 500m, null, default, PaymentMethod.Boleto);
+        provedor.Situacao = new SituacaoDaCobranca(PaymentChargeStatus.Paid, "RECEIVED", DateTime.UtcNow, 500m);
+
+        await servico.AtualizarAsync(_banco.TenantId, cobranca!.Id, default);
+
+        Assert.Equal(PaymentMethod.Boleto, Assert.Single(db.Payments).Method);
+    }
+
+    [Fact]
+    public async Task Meios_e_teto_vem_da_configuracao_da_oficina()
+    {
+        using var db = _banco.Novo();
+        var (servico, _, _, _) = await MontarAsync(db, metodos: ["Pix", "Boleto"], maxParcelas: 4);
+
+        var meios = await servico.MeiosAsync(_banco.TenantId, default);
+
+        Assert.Equal([PaymentMethod.Pix, PaymentMethod.Boleto], meios);
+        Assert.Equal(4, await servico.MaxParcelasAsync(_banco.TenantId, default));
+    }
+
+    [Fact]
+    public async Task Sem_intermediario_nao_ha_meio_nenhum_para_cobrar()
+    {
+        using var db = _banco.Novo();
+        var (servico, _, _, _) = await MontarAsync(db, provedor: "estatico");
+
+        Assert.Empty(await servico.MeiosAsync(_banco.TenantId, default));
+    }
     private static readonly IReadOnlyDictionary<string, string> Vazio =
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 }

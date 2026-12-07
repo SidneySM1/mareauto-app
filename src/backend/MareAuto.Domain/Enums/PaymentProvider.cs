@@ -16,7 +16,7 @@ namespace MareAuto.Domain.Enums;
 /// provedor não mexe em cobrança já criada: ela continua sendo consultada e confirmada por quem a
 /// emitiu, senão um PIX pago depois da troca ficaria sem baixa.
 /// </summary>
-public enum PixProvider
+public enum PaymentProvider
 {
     /// <summary>BR Code estático gerado pelo próprio sistema; conciliação manual.</summary>
     Static,

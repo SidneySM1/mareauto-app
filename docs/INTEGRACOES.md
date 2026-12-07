@@ -110,58 +110,74 @@ Título de busca = `{Marca} {ModelFamily}` (nunca o nome FIPE completo); com ano
 **Chain**: 1) `GET https://cdn.simpleicons.org/{slug}` (SVG; `/{slug}/{hex}` para cor) — slugs verificados: honda toyota volkswagen fiat chevrolet ford hyundai renault nissan jeep bmw audi peugeot citroen kia mitsubishi suzuki subaru volvo porsche mini tesla ram chrysler ferrari lamborghini maserati mclaren astonmartin bentley rollsroyce mg iveco scania smart seat skoda opel mahindra polestar; **não existem**: mercedes mercedesbenz landrover jaguar byd chery jac dodge lexus gwm greatwall geely omoda lifan troller ds alfaromeo daihatsu ssangyong hafei effa cupra. 2) Mapa manual Wikimedia Commons: Mercedes-Benz → `https://upload.wikimedia.org/wikipedia/commons/9/98/Mercedes-Benz_Star_%281969-1986%2C_2025-%29.svg`; Chery/CAOA Chery → `https://upload.wikimedia.org/wikipedia/commons/b/b6/Chery_logo.svg`; Land Rover → `https://upload.wikimedia.org/wikipedia/en/9/9f/Land_Rover_logo_black.svg`; JAC → `https://upload.wikimedia.org/wikipedia/commons/d/de/New_Jac_motors_logo.png`; Troller → `https://upload.wikimedia.org/wikipedia/commons/b/bd/Troller_logo.png`. 3) SVG gerado: `<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="32" fill="#0e7490"/><text x="32" y="40" text-anchor="middle" font-size="22" font-family="system-ui" fill="#fff">BYD</text></svg>` (iniciais: até 3 letras da marca).
 Tabela marca FIPE → slug em `BrandSlugs.cs` (ex.: "VW - VolksWagen" → volkswagen; "GM - Chevrolet" → chevrolet; "Kia Motors" → kia; "Citroën" → citroen). Servido por `GET /api/vehicles/brands/{brand}/logo` (`image/svg+xml`/`image/png`, `Cache-Control: public, max-age=604800`), cache em disco `storage/brand-logos/`. Nunca 404.
 
-## 7. PIX (`Services.Payments`) — módulo Financeiro
+## 7. Pagamentos online (`Services.Payments`) — módulo Financeiro
 
-**Três configurações possíveis, escolhidas em `config.provedor`** (`estatico` | `asaas` | `stripe`), e a escolha muda quem sabe que o cliente pagou:
+**Três configurações possíveis, escolhidas em `config.provedor`** (`estatico` | `asaas` | `stripe`), e a escolha muda **o que a oficina pode cobrar** e **quem sabe que o cliente pagou**:
 
-| `provedor` | Quem gera o QR | Baixa na OS | Custo | Campos obrigatórios |
+| `provedor` | Meios | Baixa na OS | Custo | Campos obrigatórios |
 |---|---|---|---|---|
-| `estatico` (padrão) | nós, BR Code local | **manual** (alguém confere o extrato) | zero | `chave`, `nomeRecebedor`, `cidade` |
-| `asaas` | Asaas | **automática** por webhook | tarifa por cobrança | segredo `asaasApiKey` |
-| `stripe` | Stripe | **automática** por webhook | tarifa por cobrança | segredo `stripeSecretKey` |
+| `estatico` (padrão) | só PIX (BR Code local) | **manual** (alguém confere o extrato) | zero | `chave`, `nomeRecebedor`, `cidade` |
+| `asaas` | **PIX, cartão de crédito (parcelado), boleto** | **automática** por webhook | tarifa por cobrança | segredo `asaasApiKey` |
+| `stripe` | **PIX, cartão de crédito (parcelado), boleto** | **automática** por webhook | tarifa por cobrança | segredo `stripeSecretKey` |
 
 `IntegrationSettingsReader.CamposObrigatoriosOk` valida por provedor: com `asaas`/`stripe` a chave PIX não é exigida (quem recebe é a conta do provedor), e sem a chave de API `IsConfigured` é falso — a opção de cobrar simplesmente não aparece na tela.
 
-**Configuração comum**: `provedor`, `sandbox=false`, `expiraMinutos=60` (apertado em 5…1440). **Segredos**: `asaasApiKey`, `asaasWebhookToken`, `stripeSecretKey`, `stripeWebhookSecret`. A `chave` PIX continua em config e não em segredo: é pública por natureza.
+**Configuração comum**: `provedor`, `sandbox=false`, `expiraMinutos=60` (apertado em 5…1440), `metodos=["Pix","Credit","Boleto"]` (o que a oficina quer oferecer), `maxParcelas=6` (1…12), `permitirClienteEscolher=true`. **Segredos**: `asaasApiKey`, `asaasWebhookToken`, `stripeSecretKey`, `stripeWebhookSecret`. A `chave` PIX continua em config e não em segredo: é pública por natureza.
+
+A chave da linha de integração continua `"pix"` — o card virou "Pagamentos online", o identificador não, porque trocar exigiria migração de dado para ganhar só clareza interna (anotado em NOTAS-INTEGRADOR).
+
+**CARTÃO NUNCA PASSA PELO MARÉ AUTO.** Número, CVV e validade são digitados na página do provedor (`checkoutUrl`); nem o backend nem o front tocam em dado de cartão, e os dois provedores têm endpoint para isso que NÃO é usado. Isso é o que mantém a oficina fora do escopo de PCI-DSS.
 
 ### 7.1 `estatico` — BR Code local (`IPixPayloadBuilder`)
 
 Payload EMV gerado aqui: `000201` + `26` (GUI `br.gov.bcb.pix` + chave) + `52040000` + `5303986` + `54<valor>` (opcional) + `5802BR` + `59<nome>` + `60<cidade>` + `62` (txid `***` ou `OS1234`) + `6304<CRC16-CCITT>`. Resposta `{copiaECola, qrSvg}`, QR desenhado no backend em SVG. Nenhuma chamada externa. **Fallback**: sem chave, a forma PIX não aparece e o pagamento é registrado à mão.
 
-### 7.2 `asaas` — `AsaasPixChargeProvider`
+### 7.2 `asaas` — `AsaasChargeProvider`
 
-Base `https://api.asaas.com/v3` (sandbox `https://api-sandbox.asaas.com/v3`), header `access_token: <asaasApiKey>`. Três chamadas, nesta ordem, porque é a ordem que o Asaas impõe:
+Base `https://api.asaas.com/v3` (sandbox `https://api-sandbox.asaas.com/v3`), header `access_token: <asaasApiKey>`. **`BaseAddress` termina em `/` e as rotas NÃO começam com `/`** — ver NOTAS-INTEGRADOR: a outra combinação descarta o `/v3` e o Asaas responde 404 em tudo.
 
-1. `GET /customers?cpfCnpj={digitos}&limit=1` → reaproveita o cliente; senão `POST /customers {name, cpfCnpj, email?}` → `{id}`. **O Asaas exige CPF/CNPJ**: sem documento no cadastro a cobrança não sai, e a mensagem diz isso em vez de repassar o 400 cru.
-2. `POST /payments {customer, billingType:"PIX", value, dueDate:"yyyy-MM-dd", description, externalReference:"OS{numero}"}` → `{id:"pay_…", status:"PENDING"}`.
-3. `GET /payments/{id}/pixQrCode` → `{payload (copia-e-cola), encodedImage (PNG base64), expirationDate}`.
+1. `GET customers?cpfCnpj={digitos}&limit=1` → reaproveita o cliente; senão `POST customers {name, cpfCnpj, email?}` → `{id}`. **O Asaas exige CPF/CNPJ**: sem documento no cadastro a cobrança não sai, e a mensagem diz isso em vez de repassar o 400 cru. `401` já na busca é reportado como "chave recusada", não como "confira o CPF".
+2. `POST payments {customer, billingType, value, dueDate, description, externalReference:"OS{numero}"}` → `{id:"pay_…", status, invoiceUrl, netValue}`.
+   - `billingType`: `PIX` | `CREDIT_CARD` | `BOLETO` | `UNDEFINED` (cliente escolhe).
+   - **parcelado**: `installmentCount` + `installmentValue` (valor DA PARCELA), e `value` sai do corpo — mandar os dois cobra o total em cada parcela.
+   - **boleto**: `dueDate` = hoje + 3 dias (`DiasDeBoleto`), senão nasce quase vencido.
+3. artefato do meio: `GET payments/{id}/pixQrCode` (`payload`, `encodedImage`, `expirationDate`) **ou** `GET payments/{id}/identificationField` (`identificationField` = linha digitável). Pedir o errado devolve 400, então a chamada é condicional. Cartão não pede nenhum dos dois: usa o `invoiceUrl`.
 
-Consulta: `GET /payments/{id}`. **Status** → nosso: `RECEIVED|CONFIRMED|RECEIVED_IN_CASH` = `Paid`; `REFUNDED|REFUND_REQUESTED|CHARGEBACK_*` = `Failed`; `OVERDUE` = `Expired`; `DELETED` = `Cancelled`; resto `Pending`.
+Consulta: `GET payments/{id}`. **Status** → nosso: `RECEIVED|CONFIRMED|RECEIVED_IN_CASH` = `Paid`; `REFUNDED|REFUND_REQUESTED|CHARGEBACK_*` = `Failed`; `OVERDUE` = `Expired`; `DELETED` = `Cancelled`; resto `Pending`. No cartão, `CONFIRMED` é compra aprovada (o repasse vem em 30 dias): conta como pago porque, para a OS, o cliente pagou. **`billingType` da resposta diz o meio REAL** e `installmentCount` as parcelas; no parcelado `value` é a parcela, e o total é `value × installmentCount`.
 
 **Webhook**: token FIXO no header `asaas-access-token`, definido pela oficina no painel do Asaas e repetido em `asaasWebhookToken`; comparação em tempo fixo. **Sem o token configurado, nenhum webhook é aceito** — a URL é pública.
 
-### 7.3 `stripe` — `StripePixChargeProvider`
+### 7.3 `stripe` — `StripeChargeProvider`
 
-Base `https://api.stripe.com/v1`, `Authorization: Bearer <stripeSecretKey>`, corpo **form-urlencoded** (JSON devolve 400). Uma chamada só:
+Base `https://api.stripe.com/v1`, `Authorization: Bearer <stripeSecretKey>`, corpo **form-urlencoded** (JSON devolve 400), valores em **CENTAVOS** (R$ 189,90 → `18990`), header `Idempotency-Key` por referência+valor+meio.
 
-`POST /v1/payment_intents` com `amount` (CENTAVOS: R$ 189,90 → `18990`), `currency=brl`, `payment_method_types[]=pix`, `payment_method_data[type]=pix`, `confirm=true`, `description`, `metadata[referencia]`, `payment_method_options[pix][expires_after_seconds]`, header `Idempotency-Key: mare-{tenant}-{referencia}-{centavos}`. O BR Code vem em `next_action.pix_display_qr_code.data` e a validade em `.expires_at` (unix). Consulta: `GET /v1/payment_intents/{id}`.
+**Dois caminhos, de propósito:**
 
-**Status** → nosso: `succeeded` = `Paid`; `canceled` = `Cancelled`; `requires_payment_method` + evento `payment_intent.payment_failed` = `Failed`; resto `Pending` (`requires_action` é o estado normal de um PIX esperando pagamento).
+- **PIX** → `POST /v1/payment_intents` com `payment_method_types[]=pix`, `payment_method_data[type]=pix`, `confirm=true`, `payment_method_options[pix][expires_after_seconds]`. O BR Code vem em `next_action.pix_display_qr_code.data` na MESMA resposta, e a recepção mostra o QR no balcão. Mandar o cliente a uma página hospedada só para ler um QR que já temos seria um passo a mais com ele esperando na frente.
+- **cartão, boleto ou "cliente escolhe"** → `POST /v1/checkout/sessions` com `mode=payment`, `line_items[0][price_data]`, `success_url`/`cancel_url` (o acompanhamento público da OS — **sem `success_url` o Stripe recusa a sessão**), `payment_method_types[]` por meio, `payment_method_options[card][installments][enabled]=true` no parcelado e `payment_method_options[boleto][expires_after_days]` no boleto. Resposta: `{id:"cs_…", url}` — a `url` é o que vai por WhatsApp.
 
-**Webhook**: header `Stripe-Signature: t=…,v1=…`, onde `v1` é `HMAC-SHA256("{t}.{corpo}")` com `stripeWebhookSecret` (`whsec_…`). Conferido sobre o **corpo cru** (reserializar invalida) e com janela de 5 min contra replay. Só eventos `payment_intent.*` são considerados; o resto é ignorado em silêncio.
+Consulta: a rota sai do prefixo do id (`cs_` → `checkout/sessions/{id}`, `pi_` → `payment_intents/{id}`).
+
+**Status** → nosso: sessão `payment_status=paid` = `Paid`; `unpaid` + `status=expired` = `Expired`; `unpaid` + evento `async_payment_failed` = `Failed`. Intent: `succeeded` = `Paid`, `canceled` = `Cancelled`, `requires_action` = `Pending` (estado normal de um PIX esperando). O meio real sai de `payment_method_types` quando a lista tem um só item, e as parcelas de `payment_method_options.card.installments.plan.count`.
+
+**Webhook**: header `Stripe-Signature: t=…,v1=…`, onde `v1` é `HMAC-SHA256("{t}.{corpo}")` com `stripeWebhookSecret` (`whsec_…`). Conferido sobre o **corpo cru** (reserializar invalida) e com janela de 5 min contra replay. Interessam `checkout.session.*` (inclui `async_payment_succeeded`, que é o boleto compensando dias depois) e `payment_intent.*`; o resto é ignorado em silêncio.
 
 ### 7.4 URL do webhook e a chave do tenant
 
-`POST /api/webhooks/pix/{asaas|stripe}/{tenantKey}` (API §18.1), anônima, **200 sempre**. A `tenantKey` tem o formato da do WhatsApp (`slug-hmac12`) mas é derivada com `info="pix"` (`PixWebhookTenantKey`): a URL da uazapi circula em prints e painéis de terceiros e **não pode** servir para disparar baixa de pagamento. Rotacionar `Tenant.PublicTokenVersion` troca as duas. O card mostra as duas URLs prontas (`extras.webhookAsaas`, `extras.webhookStripe`) antes de a chave estar salva, para a configuração não exigir duas idas e voltas.
+`POST /api/webhooks/pagamentos/{asaas|stripe}/{tenantKey}` (API §18.1), anônima, **200 sempre**. A `tenantKey` tem o formato da do WhatsApp (`slug-hmac12`) mas é derivada com `info="pagamentos"` (`PagamentoWebhookTenantKey`): a URL da uazapi circula em prints e painéis de terceiros e **não pode** servir para disparar baixa de pagamento. Rotacionar `Tenant.PublicTokenVersion` troca as duas. O card mostra as duas URLs prontas (`extras.webhookAsaas`, `extras.webhookStripe`) antes de a chave estar salva, para a configuração não exigir duas idas e voltas.
 
 ### 7.5 Regras que valem para os dois intermediários
 
-- **Uma cobrança viva por OS**: antes de emitir, reaproveita a `Pending` não vencida de mesmo valor; a anterior de valor diferente é cancelada. Índice único parcial `ux_payment_charges_viva_por_os`. Dois QR do mesmo saldo é um cliente pagando duas vezes.
+- **Uma cobrança viva por OS**: antes de emitir, reaproveita a `Pending` não vencida de mesmo valor, **meio e parcelas**; qualquer divergência cancela a anterior e emite outra. Índice único parcial `ux_payment_charges_viva_por_os`. Duas cobranças do mesmo saldo é um cliente pagando duas vezes.
 - **Baixa idempotente**: webhook repetido (todo PSP reenvia) não gera segundo `Payment`.
-- **O valor que vale é o creditado**: se o provedor informar menos que o cobrado, registra-se o que entrou — zerar o saldo com dinheiro que não chegou é pior que um saldo residual.
-- **Cancelar na oficina não cancela no provedor**: se o PIX cair depois, o webhook ainda encontra a cobrança. Estorno é reversível; crédito órfão não.
-- **Nada bloqueia o balcão**: provedor fora do ar devolve erro em texto (`400 cobranca_nao_emitida`) e a tela segue oferecendo dinheiro, cartão e **pagamento externo com comprovante opcional** (`Payment.ReceiptFileKey`).
-- **Não testado contra as APIs reais**: os contratos acima vêm da documentação dos provedores; não havia chave de Asaas nem de Stripe nesta máquina. Os testes cobrem orquestração e assinatura de webhook com dublês. O primeiro PIX de verdade de cada oficina precisa ser conferido no painel do provedor.
+- **O valor que vale é o creditado e o meio que vale é o usado**: num link aberto o cliente escolhe cartão quando a oficina esperava PIX, e é o cartão que vai no `Payment` — senão o resumo do dia mente sobre a taxa. Valor menor que o cobrado registra o que entrou.
+- **A tarifa do provedor entra no pagamento**: `netValue` → `FeePercent` do `Payment`, para o líquido do resumo do dia bater com o extrato. Sem líquido informado, `FeePercent` fica NULO (não 0%): "não sabemos" é diferente de "não houve".
+- **Meio de balcão não vira cobrança online**: dinheiro, débito na maquininha da oficina, transferência e cheque são recusados com mensagem explicando que é registro manual.
+- **Meio desligado no card não é cobrado**, mesmo se a tela pedir — a configuração tem de valer.
+- **Cancelar na oficina não cancela no provedor**: se o pagamento cair depois, o webhook ainda encontra a cobrança. Estorno é reversível; crédito órfão não.
+- **Nada bloqueia o balcão**: provedor fora do ar devolve erro em texto (`400 cobranca_nao_emitida`) e a tela segue oferecendo dinheiro, maquininha própria e **pagamento externo com comprovante opcional** (`Payment.ReceiptFileKey`).
+- **Não testado contra as APIs reais**: os contratos acima vêm da documentação dos provedores; não havia chave de Asaas nem de Stripe nesta máquina. Os testes cobrem montagem de requisição, tradução de status, orquestração e assinatura de webhook com dublês — mais um teste real contra o sandbox do Asaas com chave inválida, que foi o que achou o defeito do `BaseAddress`. O primeiro pagamento de verdade de cada oficina precisa ser conferido no painel do provedor.
+
 ## 8. Armazenamento (`IFileStorage`, `Services.Storage`)
 
 **Configuração**: `provider: Local|S3`, `maxUploadMb=10`, `bucket`, `endpoint`, `region`, `publicBaseUrl`; **segredos** `accessKey`, `secretKey`. Local: `/data/uploads` (volume Docker) servido por `GET /api/arquivos/{key}?t=` com token assinado (1 h); S3-compatível (MinIO/R2/Backblaze) com URL pré-assinada (7 dias para mídia da uazapi). Imagens são comprimidas no cliente (≤ 1600 px, WebP/JPEG); thumbnails 320 px gerados no backend. Limpeza/arquivamento após 24 meses (P2).

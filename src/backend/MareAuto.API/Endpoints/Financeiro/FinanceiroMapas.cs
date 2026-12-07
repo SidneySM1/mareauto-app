@@ -66,7 +66,13 @@ internal static class FinanceiroMapas
                 c.TxId,
                 c.ExpiresAt,
                 c.PaidAt,
-                c.PaymentId);
+                c.PaymentId,
+                c.Method,
+                // Sem meio é cobrança de link aberto: o rótulo diz isso, e não um "PIX" que mentiria.
+                c.Method is { } m ? Rotulos.FormaDePagamento(m) : "O cliente escolhe",
+                c.Installments,
+                c.CheckoutUrl,
+                c.NetAmount);
 
     /// <param name="telefoneCompleto">
     /// Só para quem tem <c>clientes.telefone_completo</c> (REQUISITOS §3): sem a permissão vai

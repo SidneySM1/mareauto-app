@@ -90,6 +90,13 @@ public sealed class ReminderServiceTests
             ChavesDeLembrete.Preventiva(banco.VeiculoId, new DateOnly(2026, 12, 6))), default);
         await s.Uow.CommitAsync(default);
 
+        // `BaseEntity.CreatedAt` nasce do relógio REAL, e a janela abaixo é medida do relógio FIXO
+        // do teste. Sem alinhar os dois, o teste passava enquanto a data real estivesse antes de
+        // `AgoraUtc + 1 dia` e começava a falhar sozinho depois — foi o que aconteceu em 07/12/2026.
+        // Alinhar aqui é o certo: o que se mede é a JANELA, não o relógio da máquina.
+        foreach (var r in db.Reminders) r.CreatedAt = LembretesBanco.AgoraUtc;
+        await db.SaveChangesAsync();
+
         var dentro = await s.Lembretes.EscoposNaJanelaAsync(banco.TenantId, ReminderType.MaintenanceDue,
             ReminderService.JanelaDaPreventiva, LembretesBanco.AgoraUtc.AddDays(29), default);
         var fora = await s.Lembretes.EscoposNaJanelaAsync(banco.TenantId, ReminderType.MaintenanceDue,

@@ -143,7 +143,7 @@ export type PaymentMethod = "Pix" | "Cash" | "Debit" | "Credit" | "Transfer" | "
 export type PaymentRecordStatus = "Paid" | "Refunded" | "Cancelled";
 
 /** Quem gera o PIX da oficina (INTEGRACOES §7). `Static` = BR Code nosso, baixa manual. */
-export type PixProvider = "Static" | "Asaas" | "Stripe";
+export type PaymentProvider = "Static" | "Asaas" | "Stripe";
 
 /** Situação da COBRANÇA emitida — não confundir com a do recebimento (`PaymentRecordStatus`). */
 export type PaymentChargeStatus = "Pending" | "Paid" | "Expired" | "Cancelled" | "Failed";

@@ -21,7 +21,7 @@ public static partial class Rotulos
     public static string FormaDePagamento(PaymentMethod metodo) => FinanceTextos.Forma(metodo);
 
     /// <summary>"Sem intermediário", "Asaas", "Stripe".</summary>
-    public static string ProvedorDePix(PixProvider provedor) => FinanceTextos.ProvedorDePix(provedor);
+    public static string ProvedorDePix(PaymentProvider provedor) => FinanceTextos.ProvedorDePix(provedor);
 
     /// <summary>"Esperando pagamento", "Pago", "QR vencido", "Cancelada", "Recusada".</summary>
     public static string SituacaoDaCobranca(PaymentChargeStatus status) => FinanceTextos.SituacaoDaCobranca(status);

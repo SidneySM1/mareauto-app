@@ -539,9 +539,9 @@ A listagem devolve também `contadores` (`vigentes`, `expirando`, `acionadas`, `
 | Método | Rota | Permissão | Descrição |
 |---|---|---|---|
 | GET | `/api/financeiro/resumo?data=` | `financeiro.ver` | Recebido no dia por forma, a receber, vencidos, OS prontas sem pagamento |
-| GET | `/api/financeiro/os/{osId}` | `financeiro.ver` / `os.entregar` | Total, pago, saldo, pagamentos, parcelas, `pixCopiaECola` e `pixQrSvg` (BR Code com o valor do saldo, gerados por `IPixPayloadBuilder`; `null` sem PIX configurado) — é daqui que Recepção/Financeiro exibem o QR no passo Pagamento (TELAS §3.9), sem precisar de `integracoes.ver` |
+| GET | `/api/financeiro/os/{osId}` | `financeiro.ver` / `os.entregar` | **Onda 2e**: acrescenta `pixProvedor`, `pixAutomatico`, `cobranca` (a aberta desta OS), `meiosDeCobranca` (o que o intermediário cobra e a oficina habilitou), `maxParcelasCobranca` e `permiteClienteEscolher`. Total, pago, saldo, pagamentos, parcelas, `pixCopiaECola` e `pixQrSvg` (BR Code com o valor do saldo, gerados por `IPixPayloadBuilder`; `null` sem PIX configurado) — é daqui que Recepção/Financeiro exibem o QR no passo Pagamento (TELAS §3.9), sem precisar de `integracoes.ver` |
 | POST | `/api/financeiro/os/{osId}/pagamentos` | `financeiro.receber` | `{tipo:"Advance|Settlement", metodo, valor, parcelas?, taxaPercent?, referencia?, troco?}` → `payment.received` |
-| POST | `/api/financeiro/os/{osId}/cobranca` | `financeiro.receber` | **Onda 2e.** `{valor}` → cobrança PIX no intermediário configurado (Asaas/Stripe) com `copiaECola` e `qrImagemBase64`. Reaproveita a cobrança aberta de mesmo valor; `400 cobranca_nao_emitida` quando não há intermediário, a credencial foi recusada ou o Asaas exige o CPF do cliente |
+| POST | `/api/financeiro/os/{osId}/cobranca` | `financeiro.receber` | **Onda 2e.** `{valor, metodo?, parcelas?}` → cobrança no intermediário configurado (Asaas/Stripe). `metodo`: `Pix` (devolve `copiaECola`/`qrImagemBase64`), `Credit` (com `parcelas`), `Boleto` (devolve a linha digitável em `copiaECola`) ou **nulo** para o cliente escolher na página do provedor; em todos, `checkoutUrl` é a página do provedor (o único lugar onde cartão é digitado). Reaproveita a cobrança aberta de mesmo valor, meio e parcelas; `400 cobranca_nao_emitida` quando não há intermediário, o meio está desligado no card, a credencial foi recusada ou o Asaas exige o CPF do cliente |
 | GET | `/api/financeiro/cobrancas/{id}` | `financeiro.ver` / `os.entregar` | **Onda 2e.** Situação agora — consulta o provedor quando ainda está `Pending` e registra o pagamento se ele disser que caiu. É o que a tela chama de 4 em 4 s com o cliente no balcão |
 | POST | `/api/financeiro/cobrancas/{id}/cancelar` | `financeiro.receber` | **Onda 2e.** O cliente pagou de outra forma. Fecha aqui e NÃO no provedor: se o PIX cair depois, o webhook ainda acha a cobrança |
 | POST | `/api/financeiro/pagamentos/{id}/estornar` | `financeiro.receber` (G,O,F) | `{motivo}` → `Refund` |
@@ -559,12 +559,12 @@ A listagem devolve também `contadores` (`vigentes`, `expirando`, `acionadas`, `
 **Comissões** nascem na mesma transação de T26, dentro do `DeliveryService` (dependência opcional). A resposta de `POST /api/os/{id}/entrega` devolve a contagem real em `comissoes` — até a Onda 2b era `0` fixo, e o valor só aparecia quando o job rodava. O `finance.commission_generation` segue como rede de segurança. Comissão de item `ThirdParty` não é gerada, e item sem percentual no catálogo nem no mecânico também não (não há percentual padrão em `TenantSettings`).
 
 
-### 18.1 Webhook de PIX (anônimo)
+### 18.1 Webhook de pagamento (anônimo)
 
-`POST /api/webhooks/pix/{asaas|stripe}/{tenantKey}` — o aviso do intermediário de que o PIX caiu. **Responde `200 {ok:true}` SEMPRE** (chave errada, corpo ilegível, falha no meio): erro faz o provedor reenfileirar e repetir por horas.
+`POST /api/webhooks/pagamentos/{asaas|stripe}/{tenantKey}` — o aviso do intermediário de que o pagamento (PIX, cartão ou boleto) caiu. **Responde `200 {ok:true}` SEMPRE** (chave errada, corpo ilegível, falha no meio): erro faz o provedor reenfileirar e repetir por horas.
 
 Duas camadas de autenticação, e sem as duas nada é aplicado:
-1. a `tenantKey` da URL — formato `slug-hmac12`, derivada com `info="pix"`, **diferente da do webhook da uazapi** (aquela circula em prints e painéis de terceiros, e não pode disparar baixa de pagamento);
+1. a `tenantKey` da URL — formato `slug-hmac12`, derivada com `info="pagamentos"`, **diferente da do webhook da uazapi** (aquela circula em prints e painéis de terceiros, e não pode disparar baixa de pagamento);
 2. a assinatura do provedor — token `asaas-access-token` no Asaas, `Stripe-Signature` (HMAC-SHA256 do corpo cru, janela de 5 min) no Stripe.
 
 O corpo é lido CRU e uma vez: a assinatura do Stripe é sobre os bytes exatos. Detalhes de cada provedor em INTEGRACOES §7.

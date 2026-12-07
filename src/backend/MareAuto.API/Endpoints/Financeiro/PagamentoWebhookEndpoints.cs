@@ -10,7 +10,7 @@ using Microsoft.Extensions.Logging;
 namespace MareAuto.API.Endpoints.Financeiro;
 
 /// <summary>
-/// <c>POST /api/webhooks/pix/{provedor}/{tenantKey}</c> (API §18.1; FIN-09) — o aviso do Asaas ou do
+/// <c>POST /api/webhooks/pagamentos/{provedor}/{tenantKey}</c> (API §18.1; FIN-09) — o aviso do Asaas ou do
 /// Stripe de que o PIX caiu. Rota ANÔNIMA, como o webhook da uazapi, e com as mesmas três regras:
 ///
 /// <list type="number">
@@ -25,33 +25,33 @@ namespace MareAuto.API.Endpoints.Financeiro;
 ///     desserializar e reserializar invalida a conferência.</item>
 /// </list>
 ///
-/// Não é esta rota que decide se o dinheiro entrou — é o <see cref="PixChargeService"/>, que também
+/// Não é esta rota que decide se o dinheiro entrou — é o <see cref="PaymentChargeService"/>, que também
 /// atende a consulta da tela. Aqui só se resolve "de quem é este webhook".
 /// </summary>
-public sealed class PixWebhookEndpoints : IEndpointModule
+public sealed class PagamentoWebhookEndpoints : IEndpointModule
 {
     /// <summary>Corpo maior que isto é lixo ou ataque: lemos só o começo.</summary>
     private const int MaxBytes = 256 * 1024;
 
     public void MapEndpoints(IEndpointRouteBuilder app)
     {
-        app.MapPost("/api/webhooks/pix/{provedor}/{tenantKey}", Receber)
+        app.MapPost("/api/webhooks/pagamentos/{provedor}/{tenantKey}", Receber)
             .WithTags("Webhooks")
             .AllowAnonymous()
             .RequireRateLimiting(LimiteDeRequisicoes.Public);
     }
 
     private static async Task<IResult> Receber(string provedor, string tenantKey, HttpContext ctx,
-        AppDbContext db, CurrentTenant tenant, PixChargeService cobrancas, PixWebhookTenantKey chaves,
-        ILogger<PixWebhookEndpoints> log, CancellationToken ct)
+        AppDbContext db, CurrentTenant tenant, PaymentChargeService cobrancas, PagamentoWebhookTenantKey chaves,
+        ILogger<PagamentoWebhookEndpoints> log, CancellationToken ct)
     {
         try
         {
             var qual = provedor.Trim().ToLowerInvariant() switch
             {
-                "asaas" => PixProvider.Asaas,
-                "stripe" => PixProvider.Stripe,
-                _ => (PixProvider?)null,
+                "asaas" => PaymentProvider.Asaas,
+                "stripe" => PaymentProvider.Stripe,
+                _ => (PaymentProvider?)null,
             };
             if (qual is null) return Results.Ok(new { ok = true });
 
@@ -81,7 +81,7 @@ public sealed class PixWebhookEndpoints : IEndpointModule
     /// Acha o tenant pela chave da URL. O slug sai da própria chave (como no webhook da uazapi), e a
     /// assinatura é conferida em tempo fixo contra aquele tenant.
     /// </summary>
-    private static async Task<Guid?> TenantAsync(AppDbContext db, PixWebhookTenantKey chaves, string tenantKey,
+    private static async Task<Guid?> TenantAsync(AppDbContext db, PagamentoWebhookTenantKey chaves, string tenantKey,
         CancellationToken ct)
     {
         var slug = WebhookTenantKey.SlugDe(tenantKey);

@@ -23,6 +23,8 @@ public sealed class PaymentChargeConfiguration : IEntityTypeConfiguration<Paymen
 
         b.Property(c => c.Amount).HasPrecision(12, 2);
 
+        b.Property(c => c.Method).HasConversion<string>().HasMaxLength(12);
+        b.Property(c => c.NetAmount).HasPrecision(12, 2);
         b.Property(c => c.ProviderChargeId).HasMaxLength(120);
         b.Property(c => c.ProviderStatus).HasMaxLength(60);
         b.Property(c => c.TxId).HasMaxLength(40);
@@ -30,6 +32,8 @@ public sealed class PaymentChargeConfiguration : IEntityTypeConfiguration<Paymen
         // chega a alguns KB. Sem teto: cortar qualquer um dos dois entrega um código que não paga.
         b.Property(c => c.CopyPaste);
         b.Property(c => c.QrImageBase64);
+        // URL de checkout do provedor: sem teto porque o Stripe assina a dele e ela passa de 200 chars.
+        b.Property(c => c.CheckoutUrl);
 
         // A tela financeira da OS pergunta sempre "tem cobrança aberta nesta OS?".
         b.HasIndex(c => new { c.TenantId, c.ServiceOrderId, c.Status });

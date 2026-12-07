@@ -151,27 +151,39 @@ public sealed record FinanceiroDaOsResposta(
     int MaxParcelasCartao,
     decimal Comissoes,
     /// <summary><c>Static</c>, <c>Asaas</c> ou <c>Stripe</c> — o que a oficina configurou.</summary>
-    PixProvider PixProvedor = PixProvider.Static,
+    PaymentProvider PixProvedor = PaymentProvider.Static,
     /// <summary>
-    /// Há intermediário configurado: é o que faz a tela mostrar "Gerar cobrança PIX" com baixa
-    /// automática em vez de só o QR estático com baixa manual.
+    /// Há intermediário configurado: é o que faz a tela oferecer "Cobrar" com baixa automática em
+    /// vez de só o QR estático com baixa manual.
     /// </summary>
     bool PixAutomatico = false,
-    /// <summary>Cobrança aberta desta OS, quando existe — a tela reabre o QR em vez de emitir outro.</summary>
-    CobrancaDto? Cobranca = null);
+    /// <summary>Cobrança aberta desta OS, quando existe — a tela reabre em vez de emitir outra.</summary>
+    CobrancaDto? Cobranca = null,
+    /// <summary>
+    /// Meios que o intermediário pode cobrar e a oficina habilitou (<c>Pix</c>, <c>Credit</c>,
+    /// <c>Boleto</c>). Vazio sem intermediário: a tela então só registra o que entrou por fora.
+    /// </summary>
+    IReadOnlyList<PaymentMethod>? MeiosDeCobranca = null,
+    /// <summary>Teto de parcelas do cartão configurado pela oficina.</summary>
+    int MaxParcelasCobranca = 1,
+    /// <summary>A oficina deixa o cliente escolher o meio na página do provedor (link por WhatsApp).</summary>
+    bool PermiteClienteEscolher = false);
 
-// ─────────────────────────────── cobrança PIX ───────────────────────────────
-
-/// <summary>Corpo de <c>POST /api/financeiro/os/{osId}/cobranca</c>.</summary>
-public sealed record CobrancaRequest(decimal Valor);
+// ─────────────────────────────── cobrança ───────────────────────────────
 
 /// <summary>
-/// Uma cobrança PIX como a tela mostra. Sem <c>providerChargeId</c>: id de provedor é dado de
+/// Corpo de <c>POST /api/financeiro/os/{osId}/cobranca</c>. <c>metodo</c> nulo = o cliente escolhe na
+/// página do provedor; <c>parcelas</c> vale só no cartão.
+/// </summary>
+public sealed record CobrancaRequest(decimal Valor, PaymentMethod? Metodo = PaymentMethod.Pix, int Parcelas = 1);
+
+/// <summary>
+/// Uma cobrança como a tela mostra. Sem <c>providerChargeId</c>: id de provedor é dado de
 /// conciliação da oficina, não da tela do cliente.
 /// </summary>
 public sealed record CobrancaDto(
     Guid Id,
-    PixProvider Provedor,
+    PaymentProvider Provedor,
     string ProvedorRotulo,
     PaymentChargeStatus Situacao,
     string SituacaoRotulo,
@@ -181,7 +193,15 @@ public sealed record CobrancaDto(
     string? TxId,
     DateTime? ExpiraEm,
     DateTime? PagoEm,
-    Guid? PagamentoId);
+    Guid? PagamentoId,
+    /// <summary>Meio pedido; nulo = o cliente escolhe. Depois de pago, o meio que ele usou.</summary>
+    PaymentMethod? Metodo = null,
+    string? MetodoRotulo = null,
+    int Parcelas = 1,
+    /// <summary>Página do provedor para o cliente pagar — é o link que vai por WhatsApp.</summary>
+    string? CheckoutUrl = null,
+    /// <summary>O que o provedor diz que vai cair na conta (bruto − tarifa dele), quando informa.</summary>
+    decimal? ValorLiquido = null);
 
 // ─────────────────────────────── resumo ───────────────────────────────
 

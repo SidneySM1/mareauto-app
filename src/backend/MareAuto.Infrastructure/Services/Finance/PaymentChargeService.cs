@@ -10,104 +10,163 @@ using Microsoft.Extensions.Logging;
 namespace MareAuto.Infrastructure.Services.Finance;
 
 /// <summary>
-/// Cobrança PIX com intermediário (FIN-09; INTEGRACOES §7): emite no provedor configurado, guarda o
-/// QR e dá baixa quando o pagamento é confirmado.
+/// Cobrança com intermediário (FIN-09; INTEGRACOES §7): emite no provedor configurado — <b>PIX,
+/// cartão de crédito com parcelas, boleto, ou um link em que o cliente escolhe</b> —, guarda o que o
+/// cliente precisa para pagar e dá baixa quando o pagamento é confirmado.
 ///
 /// REGRAS QUE EXPLICAM O CÓDIGO:
 ///
 /// 1. <b>Uma cobrança viva por OS.</b> Antes de emitir, procura cobrança <c>Pending</c> não vencida
-///    com o MESMO valor e devolve aquela. Sem isso, abrir a tela duas vezes gera dois QR do mesmo
-///    saldo — e o cliente pode pagar os dois. O índice único parcial da migration é a segunda trava.
+///    com o MESMO valor, meio e parcelas, e devolve aquela. Sem isso, abrir a tela duas vezes gera
+///    duas cobranças do mesmo saldo — e o cliente pode pagar as duas. O índice único parcial da
+///    migration é a segunda trava.
 ///
 /// 2. <b>A baixa é idempotente.</b> Webhook repetido é o normal (todo PSP reenvia quando não recebe
 ///    200 na hora). Se a cobrança já está <c>Paid</c>, não se cria outro <c>Payment</c>.
 ///
 /// 3. <b>Nada aqui bloqueia o balcão.</b> Provedor fora do ar devolve erro em texto e a tela segue
-///    oferecendo dinheiro, cartão e pagamento externo. Receber não pode depender de internet.
+///    oferecendo dinheiro, maquininha própria e pagamento externo. Receber não pode depender de
+///    internet.
 ///
-/// 4. <b>O valor que vale é o COBRADO.</b> O provedor devolve o valor creditado; se ele vier menor
-///    (pagamento parcial, taxa descontada na origem), registra-se o que ele diz ter entrado, nunca o
-///    que se pediu — senão o saldo da OS zera com dinheiro que não chegou.
+/// 4. <b>O valor que vale é o CREDITADO</b> e <b>o meio que vale é o USADO.</b> O provedor diz
+///    quanto entrou e por qual meio: num link aberto o cliente escolhe cartão quando a oficina
+///    esperava PIX, e é o cartão que vai no <c>Payment</c> — senão o resumo do dia mente sobre a
+///    taxa. Da mesma forma, valor menor que o cobrado registra o que entrou, nunca o que se pediu.
 /// </summary>
-public sealed class PixChargeService
+public sealed class PaymentChargeService
 {
     private readonly AppDbContext _db;
     private readonly IPaymentService _pagamentos;
     private readonly IIntegrationSettingsReader? _integracoes;
-    private readonly IEnumerable<IPixChargeProvider> _provedores;
-    private readonly ILogger<PixChargeService> _log;
+    private readonly IEnumerable<IPaymentChargeProvider> _provedores;
+    private readonly ServiceOrders.OsLinks? _links;
+    private readonly ILogger<PaymentChargeService> _log;
 
     /// <summary>
-    /// <paramref name="integracoes"/> e <paramref name="provedores"/> são opcionais: sem
-    /// <c>AddIntegracoes()</c> o módulo financeiro sobe e o PIX dinâmico simplesmente não aparece.
+    /// <paramref name="integracoes"/>, <paramref name="provedores"/> e <paramref name="links"/> são
+    /// opcionais: sem <c>AddIntegracoes()</c> o módulo financeiro sobe e a cobrança automática
+    /// simplesmente não aparece; sem <c>AddOs()</c> o link de retorno do checkout fica no padrão do
+    /// provedor.
     /// </summary>
-    public PixChargeService(
+    public PaymentChargeService(
         AppDbContext db,
         IPaymentService pagamentos,
-        ILogger<PixChargeService> log,
+        ILogger<PaymentChargeService> log,
         IIntegrationSettingsReader? integracoes = null,
-        IEnumerable<IPixChargeProvider>? provedores = null)
+        IEnumerable<IPaymentChargeProvider>? provedores = null,
+        ServiceOrders.OsLinks? links = null)
     {
         _db = db;
         _pagamentos = pagamentos;
         _log = log;
         _integracoes = integracoes;
         _provedores = provedores ?? [];
+        _links = links;
     }
 
-    /// <summary>Provedor escolhido pela oficina. <see cref="PixProvider.Static"/> quando não há intermediário.</summary>
-    public async Task<PixProvider> ProvedorAsync(Guid tenantId, CancellationToken ct)
+    /// <summary>Provedor escolhido pela oficina. <see cref="PaymentProvider.Static"/> quando não há intermediário.</summary>
+    public async Task<PaymentProvider> ProvedorAsync(Guid tenantId, CancellationToken ct)
     {
-        if (_integracoes is null) return PixProvider.Static;
+        if (_integracoes is null) return PaymentProvider.Static;
 
         var snap = await _integracoes.GetAsync<PixConfig, PixSecrets>(tenantId, IntegrationProviders.Pix, ct);
-        if (snap is null || !snap.Enabled) return PixProvider.Static;
+        if (snap is null || !snap.Enabled) return PaymentProvider.Static;
 
         return (snap.Config.Provedor?.Trim().ToLowerInvariant()) switch
         {
-            "asaas" => PixProvider.Asaas,
-            "stripe" => PixProvider.Stripe,
-            _ => PixProvider.Static,
+            "asaas" => PaymentProvider.Asaas,
+            "stripe" => PaymentProvider.Stripe,
+            _ => PaymentProvider.Static,
         };
     }
 
     /// <summary>
     /// Há intermediário configurado E com credencial válida — é o que a tela usa para decidir se
-    /// mostra o botão "Gerar cobrança PIX" (o pedido do dono: a opção aparece quando está configurado).
+    /// oferece "Cobrar" (o pedido do dono: a opção aparece quando está configurado).
     /// </summary>
     public async Task<bool> TemCobrancaAutomaticaAsync(Guid tenantId, CancellationToken ct)
     {
         var provedor = await ProvedorAsync(tenantId, ct);
-        if (provedor == PixProvider.Static) return false;
+        if (provedor == PaymentProvider.Static) return false;
         return Provedor(provedor)?.IsConfigured(tenantId) == true;
     }
 
     /// <summary>
+    /// Meios que a oficina pode cobrar pelo intermediário, na ordem em que o balcão usa. Vazio
+    /// quando não há intermediário — a tela então só oferece registrar o que entrou por fora.
+    /// </summary>
+    public async Task<IReadOnlyList<PaymentMethod>> MeiosAsync(Guid tenantId, CancellationToken ct)
+    {
+        if (!await TemCobrancaAutomaticaAsync(tenantId, ct)) return [];
+
+        var cfg = await ConfigAsync(tenantId, ct);
+        var habilitados = cfg?.Metodos ?? [];
+
+        return MeiosDeCobranca.Todos
+            .Where(m => habilitados.Contains(m.ToString(), StringComparer.OrdinalIgnoreCase))
+            .ToList();
+    }
+
+    /// <summary>Teto de parcelas do cartão configurado pela oficina (1–12).</summary>
+    public async Task<int> MaxParcelasAsync(Guid tenantId, CancellationToken ct) =>
+        Math.Clamp((await ConfigAsync(tenantId, ct))?.MaxParcelas ?? 1, 1, 12);
+
+    /// <summary>A oficina deixa o cliente escolher o meio na página do provedor.</summary>
+    public async Task<bool> PermiteClienteEscolherAsync(Guid tenantId, CancellationToken ct) =>
+        (await ConfigAsync(tenantId, ct))?.PermitirClienteEscolher ?? false;
+
+    /// <summary>
     /// Emite (ou reaproveita) a cobrança do saldo de uma OS. Commita quando cria.
     /// </summary>
+    /// <param name="metodo">
+    /// <c>Pix</c>, <c>Credit</c>, <c>Boleto</c> — ou <c>null</c> para o cliente escolher na página do
+    /// provedor (é o caso do link mandado por WhatsApp).
+    /// </param>
+    /// <param name="parcelas">Parcelas do cartão; apertado ao teto configurado pela oficina.</param>
     public async Task<(PaymentCharge? Cobranca, string? Erro)> CriarAsync(
-        Guid tenantId, Guid osId, decimal valor, Guid? atorId, CancellationToken ct)
+        Guid tenantId, Guid osId, decimal valor, Guid? atorId, CancellationToken ct,
+        PaymentMethod? metodo = PaymentMethod.Pix, int parcelas = 1)
     {
         valor = Math.Round(valor, 2, MidpointRounding.AwayFromZero);
         if (valor <= 0m) return (null, "Informe um valor maior que zero.");
 
+        if (!MeiosDeCobranca.EhCobravel(metodo))
+            return (null, $"{metodo} não é cobrado por intermediário — registre como pagamento recebido.");
+
         var provedor = await ProvedorAsync(tenantId, ct);
-        if (provedor == PixProvider.Static)
-            return (null, "Nenhum intermediário de PIX está configurado. Em Integrações › PIX, escolha Asaas ou Stripe.");
+        if (provedor == PaymentProvider.Static)
+            return (null, "Nenhum intermediário está configurado. Em Integrações › Pagamentos online, escolha Asaas ou Stripe.");
 
         var cliente = Provedor(provedor);
         if (cliente is null || !cliente.IsConfigured(tenantId))
-            return (null, "A integração de PIX está incompleta. Confira a chave em Integrações › PIX.");
+            return (null, "A integração de pagamentos está incompleta. Confira a chave em Integrações › Pagamentos online.");
+
+        if (!cliente.Suporta(metodo))
+            return (null, $"O {provedor} não cobra por este meio.");
+
+        // O meio tem de estar habilitado pela oficina: desligar cartão no card e ele aparecer no
+        // balcão seria a configuração não valer para nada.
+        var habilitados = await MeiosAsync(tenantId, ct);
+        if (metodo is { } pedido && !habilitados.Contains(pedido))
+            return (null, "Este meio está desligado em Integrações › Pagamentos online.");
+        if (metodo is null && !await PermiteClienteEscolherAsync(tenantId, ct))
+            return (null, "A escolha pelo cliente está desligada em Integrações › Pagamentos online.");
+
+        parcelas = metodo == PaymentMethod.Credit
+            ? Math.Clamp(parcelas, 1, await MaxParcelasAsync(tenantId, ct))
+            : 1;
 
         var agora = DateTime.UtcNow;
 
-        // 1. Cobrança viva do mesmo valor: devolve a que existe (ver regra 1 na classe).
+        // 1. Cobrança viva do mesmo valor E do mesmo meio: devolve a que existe (regra 1 da classe).
         var vivas = await _db.PaymentCharges
             .Where(c => c.TenantId == tenantId && c.ServiceOrderId == osId && c.Status == PaymentChargeStatus.Pending)
             .OrderByDescending(c => c.CreatedAt)
             .ToListAsync(ct);
 
-        var reaproveitavel = vivas.FirstOrDefault(c => c.Amount == valor && c.Provider == provedor && c.EstaViva(agora));
+        var reaproveitavel = vivas.FirstOrDefault(c =>
+            c.Amount == valor && c.Provider == provedor && c.Method == metodo
+            && c.Installments == parcelas && c.EstaViva(agora));
         if (reaproveitavel is not null) return (reaproveitavel, null);
 
         var os = await _db.ServiceOrders.AsNoTracking()
@@ -124,10 +183,13 @@ public sealed class PixChargeService
             Valor: valor,
             Referencia: $"OS{os.Number}",
             Descricao: $"OS {os.Number} — serviços automotivos",
+            Metodo: metodo,
+            Parcelas: parcelas,
             ExpiraEm: agora.AddMinutes(minutos),
             NomeDoCliente: dono?.Name,
             DocumentoDoCliente: dono?.Document,
-            EmailDoCliente: dono?.Email), ct);
+            EmailDoCliente: dono?.Email,
+            UrlDeRetorno: _links?.Acompanhamento(os)), ct);
 
         if (!resultado.Ok) return (null, resultado.Erro ?? "Não deu para emitir a cobrança.");
 
@@ -145,12 +207,16 @@ public sealed class PixChargeService
             CustomerId = os.CustomerId,
             Provider = provedor,
             Status = PaymentChargeStatus.Pending,
+            Method = metodo,
+            Installments = parcelas,
             Amount = valor,
+            NetAmount = resultado.ValorLiquido,
             ProviderChargeId = resultado.ProviderChargeId,
             ProviderStatus = resultado.StatusCru,
             TxId = resultado.TxId,
             CopyPaste = resultado.CopiaECola,
             QrImageBase64 = resultado.QrImageBase64,
+            CheckoutUrl = resultado.CheckoutUrl,
             ExpiresAt = resultado.ExpiraEm,
             CreatedById = atorId,
         };
@@ -158,8 +224,9 @@ public sealed class PixChargeService
         _db.PaymentCharges.Add(cobranca);
         await _db.SaveChangesAsync(ct);
 
-        _log.LogInformation("Cobrança PIX {Id} criada no {Provedor} para a OS #{Numero} ({Valor}).",
-            cobranca.Id, provedor, os.Number, valor);
+        _log.LogInformation("Cobrança {Id} ({Meio}{Parcelas}) criada no {Provedor} para a OS #{Numero} ({Valor}).",
+            cobranca.Id, metodo?.ToString() ?? "cliente escolhe", parcelas > 1 ? $" {parcelas}×" : "",
+            provedor, os.Number, valor);
 
         return (cobranca, null);
     }
@@ -213,7 +280,7 @@ public sealed class PixChargeService
     /// Processa um webhook já atribuído a um tenant e a um provedor. Devolve <c>true</c> quando o
     /// evento foi válido e aplicado — o endpoint responde 200 de qualquer jeito.
     /// </summary>
-    public async Task<bool> ProcessarWebhookAsync(Guid tenantId, PixProvider provedor, string corpo,
+    public async Task<bool> ProcessarWebhookAsync(Guid tenantId, PaymentProvider provedor, string corpo,
         IReadOnlyDictionary<string, string> headers, CancellationToken ct)
     {
         var cliente = Provedor(provedor);
@@ -253,16 +320,33 @@ public sealed class PixChargeService
 
     // ───────────────────────── Interno ─────────────────────────
 
-    private IPixChargeProvider? Provedor(PixProvider provedor) =>
+    private IPaymentChargeProvider? Provedor(PaymentProvider provedor) =>
         _provedores.FirstOrDefault(p => p.Provider == provedor);
+
+    /// <summary>Configuração de pagamentos do tenant; <c>null</c> sem o módulo de integrações.</summary>
+    private async Task<PixConfig?> ConfigAsync(Guid tenantId, CancellationToken ct)
+    {
+        if (_integracoes is null) return null;
+        var snap = await _integracoes.GetAsync<PixConfig, PixSecrets>(tenantId, IntegrationProviders.Pix, ct);
+        return snap is null || !snap.Enabled ? null : snap.Config;
+    }
 
     private async Task<int> ExpiraMinutosAsync(Guid tenantId, CancellationToken ct)
     {
-        if (_integracoes is null) return 60;
-        var snap = await _integracoes.GetAsync<PixConfig, PixSecrets>(tenantId, IntegrationProviders.Pix, ct);
         // 5 min a 24 h: menos que isso o cliente não consegue abrir o app; mais que isso o QR
         // sobrevive ao dia de trabalho e alguém paga um saldo que já foi quitado no balcão.
-        return Math.Clamp(snap?.Config.ExpiraMinutos ?? 60, 5, 1440);
+        var cfg = await ConfigAsync(tenantId, ct);
+        return Math.Clamp(cfg?.ExpiraMinutos ?? 60, 5, 1440);
+    }
+
+    /// <summary>
+    /// Tarifa do provedor em % sobre o bruto, a partir do líquido que ele informou. <c>null</c>
+    /// quando não há líquido ou ele é igual ao bruto — melhor nulo que uma taxa de 0,00% inventada.
+    /// </summary>
+    private static decimal? TaxaPercent(decimal bruto, decimal? liquido)
+    {
+        if (bruto <= 0m || liquido is not { } net || net <= 0m || net >= bruto) return null;
+        return decimal.Round((bruto - net) / bruto * 100m, 2, MidpointRounding.AwayFromZero);
     }
 
     private async Task VencerSePassouAsync(PaymentCharge cobranca, CancellationToken ct)
@@ -294,14 +378,29 @@ public sealed class PixChargeService
 
         var valor = situacao.ValorPago is > 0m ? situacao.ValorPago.Value : cobranca.Amount;
 
+        // Regra 4: o meio que vale é o que o cliente USOU. Num link aberto ele escolhe, e a cobrança
+        // nasceu sem meio; se nem o provedor informar, sobra PIX, que é o padrão da cobrança.
+        var metodo = situacao.Metodo ?? cobranca.Method ?? PaymentMethod.Pix;
+        var parcelas = metodo == PaymentMethod.Credit
+            ? Math.Clamp(situacao.Parcelas ?? cobranca.Installments, 1, 12)
+            : 1;
+
+        // Guarda o que o provedor diz que vai cair, para o pagamento registrar a TARIFA real em vez
+        // de um líquido igual ao bruto. No cartão isso é a diferença entre o resumo do dia bater com
+        // o extrato ou não.
+        cobranca.NetAmount = situacao.ValorLiquido ?? cobranca.NetAmount;
+        var taxaPercent = TaxaPercent(valor, cobranca.NetAmount);
+
         var (pagamento, erro) = await _pagamentos.RegistrarAsync(new PedidoDePagamento(
             TenantId: cobranca.TenantId,
             OsId: cobranca.ServiceOrderId,
             Kind: PaymentKind.Settlement,
-            Method: PaymentMethod.Pix,
+            Method: metodo,
             Valor: valor,
+            Parcelas: parcelas,
+            TaxaPercent: taxaPercent,
             Referencia: cobranca.TxId ?? cobranca.ProviderChargeId,
-            Observacao: $"Baixa automática do PIX ({cobranca.Provider}).",
+            Observacao: $"Baixa automática ({cobranca.Provider}).",
             ReceivableId: cobranca.ReceivableId,
             AtorNome: cobranca.Provider.ToString(),
             PagoEm: situacao.PagoEm ?? DateTime.UtcNow,

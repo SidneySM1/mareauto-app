@@ -419,8 +419,8 @@ public sealed class IntegracoesEndpoints : IEndpointModule
 
                 if (oficina is not null)
                 {
-                    extras["webhookAsaas"] = ChaveDeWebhookDoTenant.UrlDePix(cfg, "asaas", oficina.Slug, tenantId, oficina.PublicTokenVersion);
-                    extras["webhookStripe"] = ChaveDeWebhookDoTenant.UrlDePix(cfg, "stripe", oficina.Slug, tenantId, oficina.PublicTokenVersion);
+                    extras["webhookAsaas"] = ChaveDeWebhookDoTenant.UrlDePagamentos(cfg, "asaas", oficina.Slug, tenantId, oficina.PublicTokenVersion);
+                    extras["webhookStripe"] = ChaveDeWebhookDoTenant.UrlDePagamentos(cfg, "stripe", oficina.Slug, tenantId, oficina.PublicTokenVersion);
                 }
 
                 extras["aviso"] = "Sem intermediário o sistema não sabe quando o cliente pagou: "

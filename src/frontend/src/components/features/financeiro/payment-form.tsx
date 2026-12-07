@@ -30,7 +30,7 @@ import { useAuth } from "@/lib/auth";
 import { PAGAMENTO_FORMAS, PAGAMENTO_FORMA_LABELS, PIX_PROVEDOR_LABELS, aceitaParcelamento, pedeReferencia } from "@/lib/labels/financeiro";
 import { notify } from "@/lib/notify";
 import { formatMoney, roundMoney } from "@/utils/money";
-import { PixChargePanel } from "./pix-charge-panel";
+import { ChargePanel } from "./charge-panel";
 
 type Modo = "cobranca" | "externo";
 
@@ -146,7 +146,7 @@ export function PaymentForm({ dados, onRegistrado, semPix, className }: PaymentF
                         aria-label="Como está recebendo"
                         allowEmpty={false}
                         options={[
-                            { id: "cobranca", label: `Cobrar por PIX (${PIX_PROVEDOR_LABELS[dados.pixProvedor]})` },
+                            { id: "cobranca", label: `Cobrar pelo ${PIX_PROVEDOR_LABELS[dados.pixProvedor]}` },
                             { id: "externo", label: "Já recebi (registrar)" },
                         ]}
                         value={modo}
@@ -155,11 +155,14 @@ export function PaymentForm({ dados, onRegistrado, semPix, className }: PaymentF
                 )}
 
                 {modo === "cobranca" && dados.pixAutomatico ? (
-                    <PixChargePanel
+                    <ChargePanel
                         osId={dados.osId}
                         cobranca={dados.cobranca}
                         valor={valor ?? dados.saldo}
                         provedorRotulo={PIX_PROVEDOR_LABELS[dados.pixProvedor]}
+                        meios={dados.meiosDeCobranca}
+                        maxParcelas={dados.maxParcelasCobranca}
+                        permiteClienteEscolher={dados.permiteClienteEscolher}
                         podeReceber={dados.podeReceber}
                         onPago={onRegistrado}
                     />

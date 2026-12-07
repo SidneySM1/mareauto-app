@@ -1,11 +1,12 @@
-// Card PIX (INT-06; INTEGRACOES §7). São TRÊS mundos diferentes num card só, e a escolha de cima
-// manda no resto do formulário:
+// Card Pagamentos online (INT-06; INTEGRACOES §7). São TRÊS mundos diferentes num card só, e a
+// escolha de cima manda no resto do formulário:
 //
-//   Sem intermediário → BR Code montado pelo nosso backend a partir da chave PIX. Custa zero e o
+//   Sem intermediário → BR Code de PIX montado pelo nosso backend a partir da chave. Custa zero e o
 //                       dinheiro cai direto na conta da oficina, mas o sistema NUNCA sabe se o
 //                       cliente pagou: alguém confere o extrato e dá baixa à mão.
-//   Asaas / Stripe    → cobrança registrada no provedor, que avisa por webhook quando o PIX cai. A
-//                       baixa é automática; há tarifa por cobrança e o dinheiro passa por lá.
+//   Asaas / Stripe    → cobrança registrada no provedor — PIX, CARTÃO (com parcelas) e BOLETO —, que
+//                       avisa por webhook quando o dinheiro cai. A baixa é automática; há tarifa por
+//                       cobrança e o dinheiro passa pela conta do provedor.
 //
 // Por isso o seletor é a primeira coisa da tela e os campos aparecem por provedor: mostrar chave
 // PIX, chave de API do Asaas e chave do Stripe ao mesmo tempo faria o dono preencher os três
@@ -33,16 +34,23 @@ const PROVEDORES = [
     { id: "stripe", label: "Stripe" },
 ] as const;
 
+/** Meios que Asaas e Stripe cobram. Dinheiro e cheque não entram: não há intermediário para isso. */
+const MEIOS = [
+    { id: "Pix", label: "PIX", hint: "Cai em segundos e tem a menor tarifa. Resolve no balcão." },
+    { id: "Credit", label: "Cartão de crédito", hint: "Com parcelas. O cartão é digitado na página do provedor, nunca aqui." },
+    { id: "Boleto", label: "Boleto", hint: "Compensa em até 3 dias úteis — serve para quem vai pagar depois." },
+] as const;
+
 const EXPLICACAO: Record<string, string> = {
     estatico:
         "PIX estático: o sistema gera o QR Code e o copia-e-cola, mas não recebe aviso de pagamento. " +
         "Quem recebeu confirma na mão no passo de pagamento. Não tem tarifa.",
     asaas:
-        "O Asaas cria a cobrança e avisa por webhook quando o PIX cai — a baixa na OS é automática. " +
-        "Há tarifa por cobrança, e o Asaas exige CPF ou CNPJ do cliente para emitir.",
+        "O Asaas cobra por PIX, cartão de crédito e boleto, e avisa por webhook quando o dinheiro cai — " +
+        "a baixa na OS é automática. Há tarifa por cobrança, e o Asaas exige CPF ou CNPJ do cliente para emitir.",
     stripe:
-        "O Stripe cria a cobrança (PaymentIntent com PIX) e avisa por webhook quando o PIX cai — a baixa " +
-        "na OS é automática. Há tarifa por cobrança, e a conta precisa estar habilitada para PIX.",
+        "O Stripe cobra por PIX, cartão de crédito e boleto, e avisa por webhook quando o dinheiro cai — " +
+        "a baixa na OS é automática. Há tarifa por cobrança, e a conta precisa estar habilitada para cada meio.",
 };
 
 export function PixForm({ detalhe, config, segredos, limpar, onConfig, onSegredo, onLimpar, isSaving }: IntegrationFormProps) {
@@ -59,6 +67,9 @@ export function PixForm({ detalhe, config, segredos, limpar, onConfig, onSegredo
     const cidade = texto(config, "cidade");
     const webhook = extraTexto(detalhe, provedor === "stripe" ? "webhookStripe" : "webhookAsaas");
 
+    // `metodos` chega do backend como string[]; config vazia cai no padrão (os três ligados).
+    const metodos = Array.isArray(config.metodos) ? (config.metodos as string[]) : ["Pix", "Credit", "Boleto"];
+
     async function copiar(valor: string, oque: string) {
         try {
             await navigator.clipboard.writeText(valor);
@@ -71,9 +82,9 @@ export function PixForm({ detalhe, config, segredos, limpar, onConfig, onSegredo
     return (
         <div className="flex flex-col gap-5">
             <div className="flex flex-col gap-2">
-                <span className="text-sm font-medium text-secondary">Como a oficina recebe por PIX</span>
+                <span className="text-sm font-medium text-secondary">Como a oficina recebe online</span>
                 <ChipGroup
-                    aria-label="Provedor de PIX"
+                    aria-label="Provedor de pagamentos"
                     allowEmpty={false}
                     options={PROVEDORES.map((p) => ({ id: p.id, label: p.label }))}
                     value={provedor}
@@ -227,6 +238,46 @@ export function PixForm({ detalhe, config, segredos, limpar, onConfig, onSegredo
             {/* ── Comum aos dois intermediários ─────────────────────────────────────── */}
             {provedor !== "estatico" && (
                 <>
+                    <fieldset className="flex flex-col gap-3">
+                        <legend className="text-sm font-medium text-secondary">Meios que a oficina aceita</legend>
+                        <p className="text-xs text-tertiary">
+                            Desligue o que não quiser oferecer: cartão tem tarifa bem maior que PIX, e boleto leva até três dias úteis para compensar (não serve
+                            para liberar o carro na hora).
+                        </p>
+
+                        {MEIOS.map((m) => (
+                            <Toggle
+                                key={m.id}
+                                size="sm"
+                                label={m.label}
+                                hint={m.hint}
+                                isSelected={metodos.includes(m.id)}
+                                isDisabled={isSaving}
+                                onChange={(v) => onConfig("metodos", v ? [...metodos, m.id] : metodos.filter((x) => x !== m.id))}
+                            />
+                        ))}
+                    </fieldset>
+
+                    {metodos.includes("Credit") && (
+                        <Input
+                            label="Máximo de parcelas no cartão"
+                            type="number"
+                            value={String(numero(config, "maxParcelas", 6))}
+                            onChange={(v: string) => onConfig("maxParcelas", Math.min(12, Math.max(1, Number(v) || 6)))}
+                            isDisabled={isSaving}
+                            hint="1 a 12. Acima de 6 a tarifa do provedor costuma comer o lucro do serviço."
+                        />
+                    )}
+
+                    <Toggle
+                        size="sm"
+                        label="Deixar o cliente escolher na página do provedor"
+                        hint="Gera um link único para mandar por WhatsApp; o cliente decide entre os meios acima."
+                        isSelected={booleano(config, "permitirClienteEscolher", true)}
+                        isDisabled={isSaving}
+                        onChange={(v) => onConfig("permitirClienteEscolher", v)}
+                    />
+
                     <Toggle
                         size="sm"
                         label="Ambiente de testes"

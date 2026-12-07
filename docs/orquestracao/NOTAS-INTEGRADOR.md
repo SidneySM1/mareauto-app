@@ -578,3 +578,15 @@ A correção é a dupla: barra NO FIM do `BaseAddress` e rota SEM barra no come�
 - o `StripePixChargeProvider` não tem o problema porque monta URL absoluta em cada chamada. As duas formas são válidas; misturar as duas no mesmo projeto é o que confunde.
 
 **Padrão para o próximo provedor HTTP**: ou URL absoluta em toda chamada, ou `BaseAddress` terminando em `/` com rotas relativas sem barra. E um teste que confira a URL final.
+
+### A chave da integração de pagamentos continua `"pix"` — dívida consciente
+
+O card chama-se "Pagamentos online" e cobra PIX, cartão e boleto, mas `IntegrationProviders.Pix` vale `"pix"` e é essa a string gravada em `integration_settings.provider`. Renomear é uma linha de SQL (`UPDATE auto.integration_settings SET provider = 'pagamentos' WHERE provider = 'pix'`) mais o seed, o front (`pix: PixForm` no mapa de cards) e os docs — e não muda comportamento nenhum.
+
+Ficou como está porque a troca entra no caminho crítico de uma feature de dinheiro para ganhar só clareza interna. **Se for feito, é numa migration isolada, sem nada mais no mesmo commit.** Os tipos de código já foram renomeados (`IPaymentChargeProvider`, `AsaasChargeProvider`, `StripeChargeProvider`, `PaymentChargeService`, `PaymentProvider`), então o que resta desalinhado é só a string.
+
+### Teste que depende do relógio REAL é bomba de tempo
+
+`ReminderServiceTests.EscoposNaJanelaAsync_...` começou a falhar sozinho em 07/12/2026, sem ninguém tocar em `lembretes`. Causa: a janela é medida do relógio FIXO do teste (`AgoraUtc = 06/12/2026`) e o `CreatedAt` da entidade nasce de `DateTime.UtcNow` — o relógio real. Enquanto a data real esteve antes de `AgoraUtc + 1 dia`, o teste passou; depois, não.
+
+A correção é alinhar os dois no teste (`r.CreatedAt = LembretesBanco.AgoraUtc` antes de medir). **O padrão para o resto da suíte**: quando o teste usa relógio fixo, toda data que entra na conta tem de vir desse relógio — `BaseEntity.CreatedAt` é a que escapa, porque é preenchida no construtor e ninguém lembra dela.

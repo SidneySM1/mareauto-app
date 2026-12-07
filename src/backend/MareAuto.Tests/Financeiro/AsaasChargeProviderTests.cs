@@ -17,7 +17,7 @@ namespace MareAuto.Tests.Financeiro;
 /// Asaas respondia <b>404 em tudo</b>. Nenhum teste de orquestração com dublê pegaria isso, porque o
 /// dublê é chamado depois da montagem da URL. Por isso o primeiro teste aqui olha a URL.
 /// </summary>
-public class AsaasPixChargeProviderTests
+public class AsaasChargeProviderTests
 {
     private static readonly Guid Tenant = Guid.CreateVersion7();
 
@@ -52,7 +52,7 @@ public class AsaasPixChargeProviderTests
     }
 
     /// <summary>Responde cada rota do Asaas com o JSON que ele devolve de verdade.</summary>
-    private static (AsaasPixChargeProvider Provedor, HandlerFalso Handler) Montar(bool sandbox = true)
+    private static (AsaasChargeProvider Provedor, HandlerFalso Handler) Montar(bool sandbox = true)
     {
         var handler = new HandlerFalso(req =>
         {
@@ -63,8 +63,13 @@ public class AsaasPixChargeProviderTests
                 _ when url.Contains("/customers?") => """{"data":[{"id":"cus_1"}]}""",
                 _ when url.EndsWith("/pixQrCode", StringComparison.Ordinal) =>
                     """{"payload":"00020126…","encodedImage":"iVBORw0K","expirationDate":"2026-12-08 10:00:00"}""",
+                _ when url.EndsWith("/identificationField", StringComparison.Ordinal) =>
+                    """{"identificationField":"34191790010104351004791020150008291070026000","barCode":"34197910200000389"}""",
                 _ when url.EndsWith("/payments", StringComparison.Ordinal) =>
-                    """{"id":"pay_1","status":"PENDING","externalReference":"OS93"}""",
+                    """
+                    {"id":"pay_1","status":"PENDING","externalReference":"OS93","netValue":376.43,
+                     "invoiceUrl":"https://sandbox.asaas.com/i/pay_1","bankSlipUrl":"https://sandbox.asaas.com/b/pdf/pay_1"}
+                    """,
                 _ => """{"id":"pay_1","status":"RECEIVED","value":389.9,"paymentDate":"2026-12-07"}""",
             };
 
@@ -74,14 +79,15 @@ public class AsaasPixChargeProviderTests
             };
         });
 
-        var provedor = new AsaasPixChargeProvider(
-            new FabricaFalsa(handler), new IntegracoesFake(sandbox), NullLogger<AsaasPixChargeProvider>.Instance);
+        var provedor = new AsaasChargeProvider(
+            new FabricaFalsa(handler), new IntegracoesFake(sandbox), NullLogger<AsaasChargeProvider>.Instance);
 
         return (provedor, handler);
     }
 
     private static PedidoDeCobranca Pedido() =>
-        new(389.9m, "OS93", "OS 93 — serviços automotivos", DateTime.UtcNow.AddHours(1), "Sidney Mota", "39053344705", null);
+        new(389.9m, "OS93", "OS 93 — serviços automotivos", PaymentMethod.Pix, 1,
+            DateTime.UtcNow.AddHours(1), "Sidney Mota", "39053344705", null, "https://exemplo/p/os/tok");
 
     [Fact]
     public async Task Toda_chamada_mantem_o_v3_no_caminho()
@@ -186,6 +192,140 @@ public class AsaasPixChargeProviderTests
 
         Assert.Equal(esperado, evento!.Situacao.Status);
     }
+
+    // ───────────────────────── os três meios ─────────────────────────
+
+    [Theory]
+    [InlineData(null, "UNDEFINED")]
+    [InlineData(PaymentMethod.Pix, "PIX")]
+    [InlineData(PaymentMethod.Credit, "CREDIT_CARD")]
+    [InlineData(PaymentMethod.Boleto, "BOLETO")]
+    public async Task O_meio_pedido_vira_o_billingType_certo(PaymentMethod? metodo, string esperado)
+    {
+        var (provedor, handler) = Montar();
+
+        await provedor.CriarAsync(Tenant, Pedido() with { Metodo = metodo }, default);
+
+        Assert.Contains("\"billingType\":\"" + esperado + "\"", CorpoDaCobranca(handler));
+    }
+
+    [Fact]
+    public async Task Cartao_parcelado_manda_quantidade_e_valor_da_parcela()
+    {
+        var (provedor, handler) = Montar();
+
+        await provedor.CriarAsync(Tenant, Pedido() with { Metodo = PaymentMethod.Credit, Parcelas = 3 }, default);
+
+        var corpo = CorpoDaCobranca(handler);
+
+        // 389,90 em 3× = 129,97 por parcela (o Asaas soma e arredonda do lado dele).
+        Assert.Contains("\"installmentCount\":3", corpo);
+        Assert.Contains("\"installmentValue\":129.97", corpo);
+        // E `value` SAI do corpo: mandar os dois cobraria o total em cada parcela.
+        Assert.DoesNotContain("\"value\"", corpo);
+    }
+
+    [Fact]
+    public async Task Cartao_a_vista_nao_manda_parcelamento()
+    {
+        var (provedor, handler) = Montar();
+
+        await provedor.CriarAsync(Tenant, Pedido() with { Metodo = PaymentMethod.Credit, Parcelas = 1 }, default);
+
+        var corpo = CorpoDaCobranca(handler);
+
+        Assert.DoesNotContain("installmentCount", corpo);
+        Assert.Contains("\"value\":389.9", corpo);
+    }
+
+    [Fact]
+    public async Task Boleto_pede_a_linha_digitavel_e_nao_o_qr_do_pix()
+    {
+        var (provedor, handler) = Montar();
+
+        var resultado = await provedor.CriarAsync(Tenant, Pedido() with { Metodo = PaymentMethod.Boleto }, default);
+
+        // Pedir o QR de PIX de um boleto devolve 400 no Asaas: a chamada tem de ser a outra.
+        Assert.DoesNotContain(handler.Chamadas, u => u.EndsWith("/pixQrCode", StringComparison.Ordinal));
+        Assert.Contains(handler.Chamadas, u => u.EndsWith("/identificationField", StringComparison.Ordinal));
+        Assert.Equal("34191790010104351004791020150008291070026000", resultado.CopiaECola);
+    }
+
+    [Fact]
+    public async Task Cartao_nao_pede_qr_nem_linha_e_entrega_a_pagina_do_asaas()
+    {
+        var (provedor, handler) = Montar();
+
+        var resultado = await provedor.CriarAsync(Tenant, Pedido() with { Metodo = PaymentMethod.Credit }, default);
+
+        Assert.DoesNotContain(handler.Chamadas, u => u.EndsWith("/pixQrCode", StringComparison.Ordinal));
+        Assert.DoesNotContain(handler.Chamadas, u => u.EndsWith("/identificationField", StringComparison.Ordinal));
+        // É na página do Asaas que o número do cartão é digitado — nunca aqui.
+        Assert.Equal("https://sandbox.asaas.com/i/pay_1", resultado.CheckoutUrl);
+        Assert.Null(resultado.CopiaECola);
+    }
+
+    [Fact]
+    public async Task Boleto_vence_em_dias_e_nao_em_minutos()
+    {
+        var (provedor, handler) = Montar();
+
+        await provedor.CriarAsync(Tenant, Pedido() with { Metodo = PaymentMethod.Boleto }, default);
+
+        var corpo = CorpoDaCobranca(handler);
+
+        // Boleto com vencimento de hoje nasce quase vencido: compensação leva dias.
+        var esperado = DateTime.UtcNow.AddDays(AsaasChargeProvider.DiasDeBoleto).ToString("yyyy-MM-dd");
+        Assert.Contains($"\"dueDate\":\"{esperado}\"", corpo);
+    }
+
+    [Fact]
+    public async Task O_liquido_do_asaas_vira_a_tarifa_do_pagamento()
+    {
+        var (provedor, _) = Montar();
+
+        var resultado = await provedor.CriarAsync(Tenant, Pedido() with { Metodo = PaymentMethod.Credit }, default);
+
+        // 389,90 bruto e 376,43 líquido: a tarifa existe e o resumo do dia precisa dela.
+        Assert.Equal(376.43m, resultado.ValorLiquido);
+    }
+
+    [Fact]
+    public async Task O_webhook_diz_por_qual_meio_o_cliente_pagou()
+    {
+        var (provedor, _) = Montar();
+        var corpo = """
+            {"event":"PAYMENT_CONFIRMED","payment":{"id":"pay_1","status":"CONFIRMED","billingType":"CREDIT_CARD",
+             "value":129.97,"installmentCount":3,"netValue":376.43}}
+            """;
+
+        var evento = await provedor.LerWebhook(Tenant, corpo, Com("asaas-access-token", "token-do-webhook"), default);
+
+        Assert.NotNull(evento);
+        Assert.Equal(PaymentMethod.Credit, evento!.Situacao.Metodo);
+        Assert.Equal(3, evento.Situacao.Parcelas);
+        // No parcelado, `value` é a PARCELA: o que entrou na OS é o total.
+        Assert.Equal(389.91m, evento.Situacao.ValorPago);
+        Assert.Equal(376.43m, evento.Situacao.ValorLiquido);
+    }
+
+    [Fact]
+    public void Dinheiro_e_cheque_nao_sao_cobraveis_por_intermediario()
+    {
+        var (provedor, _) = Montar();
+
+        Assert.True(provedor.Suporta(PaymentMethod.Pix));
+        Assert.True(provedor.Suporta(PaymentMethod.Credit));
+        Assert.True(provedor.Suporta(PaymentMethod.Boleto));
+        Assert.True(provedor.Suporta(null));
+        Assert.False(provedor.Suporta(PaymentMethod.Cash));
+        Assert.False(provedor.Suporta(PaymentMethod.Check));
+        Assert.False(provedor.Suporta(PaymentMethod.Debit));
+    }
+
+    /// <summary>O corpo do POST /payments, que é onde o billingType e o parcelamento viajam.</summary>
+    private static string CorpoDaCobranca(HandlerFalso handler) =>
+        handler.Corpos[handler.Chamadas.FindIndex(u => u.EndsWith("/payments", StringComparison.Ordinal))];
 
     private static readonly IReadOnlyDictionary<string, string> Vazio =
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);

@@ -83,7 +83,7 @@ public sealed class FinanceiroEndpoints : IEndpointModule
     /// passo Pagamento da entrega consomem, e a Recepção precisa mostrar o QR sem ter o painel.
     /// </summary>
     private static async Task<IResult> DaOs(Guid osId, HttpContext ctx, AppDbContext db,
-        IPaymentService pagamentos, FinancePix pix, PixChargeService cobrancas, CancellationToken ct)
+        IPaymentService pagamentos, FinancePix pix, PaymentChargeService cobrancas, CancellationToken ct)
     {
         if (await FinanceiroAcesso.ExigirVerOuEntregarAsync(ctx, db, ct) is { } erro) return erro;
 
@@ -138,25 +138,30 @@ public sealed class FinanceiroEndpoints : IEndpointModule
             comissoes,
             await cobrancas.ProvedorAsync(tenantId, ct),
             await cobrancas.TemCobrancaAutomaticaAsync(tenantId, ct),
-            FinanceiroMapas.Cobranca(await cobrancas.VivaDaOsAsync(tenantId, osId, ct))));
+            FinanceiroMapas.Cobranca(await cobrancas.VivaDaOsAsync(tenantId, osId, ct)),
+            await cobrancas.MeiosAsync(tenantId, ct),
+            await cobrancas.MaxParcelasAsync(tenantId, ct),
+            await cobrancas.PermiteClienteEscolherAsync(tenantId, ct)));
     }
 
-    // ───────────────────────── cobrança PIX (Asaas / Stripe) ─────────────────────────
+    // ───────────────────────── cobrança (Asaas / Stripe) ─────────────────────────
 
     /// <summary>
-    /// <c>POST /api/financeiro/os/{osId}/cobranca</c> — emite a cobrança PIX no intermediário
-    /// configurado e devolve o QR. Mesma permissão de receber: é o ato de cobrar no balcão.
+    /// <c>POST /api/financeiro/os/{osId}/cobranca</c> — emite a cobrança no intermediário
+    /// configurado: <b>PIX</b> (QR na tela), <b>cartão</b> (com parcelas), <b>boleto</b> (linha
+    /// digitável) ou <b>link aberto</b> para o cliente escolher. Mesma permissão de receber: é o ato
+    /// de cobrar no balcão.
     ///
-    /// Reaproveita a cobrança aberta do mesmo valor em vez de emitir outra (FIN-09) — dois QR do
-    /// mesmo saldo é um cliente pagando duas vezes.
+    /// Reaproveita a cobrança aberta de mesmo valor, meio e parcelas em vez de emitir outra (FIN-09)
+    /// — duas cobranças do mesmo saldo é um cliente pagando duas vezes.
     /// </summary>
     private static async Task<IResult> CriarCobranca(Guid osId, CobrancaRequest req, HttpContext ctx,
-        AppDbContext db, PixChargeService cobrancas, CancellationToken ct)
+        AppDbContext db, PaymentChargeService cobrancas, CancellationToken ct)
     {
         if (await FinanceiroAcesso.ExigirAsync(ctx, db, Permissoes.Financeiro.Receber, ct) is { } erro) return erro;
 
         var (cobranca, falha) = await cobrancas.CriarAsync(
-            Usuario.Tenant(ctx), osId, req.Valor, Usuario.UserId(ctx), ct);
+            Usuario.Tenant(ctx), osId, req.Valor, Usuario.UserId(ctx), ct, req.Metodo, req.Parcelas);
 
         if (falha is not null)
             return Erros.BadRequest(falha, Erros.Codigos.CobrancaNaoEmitida);
@@ -170,7 +175,7 @@ public sealed class FinanceiroEndpoints : IEndpointModule
     /// não depender de o webhook chegar primeiro.
     /// </summary>
     private static async Task<IResult> VerCobranca(Guid id, HttpContext ctx, AppDbContext db,
-        PixChargeService cobrancas, CancellationToken ct)
+        PaymentChargeService cobrancas, CancellationToken ct)
     {
         if (await FinanceiroAcesso.ExigirVerOuEntregarAsync(ctx, db, ct) is { } erro) return erro;
 
@@ -185,7 +190,7 @@ public sealed class FinanceiroEndpoints : IEndpointModule
     /// cobrança aqui; se o PIX cair depois, o webhook ainda a encontra e o crédito não se perde.
     /// </summary>
     private static async Task<IResult> CancelarCobranca(Guid id, HttpContext ctx, AppDbContext db,
-        PixChargeService cobrancas, CancellationToken ct)
+        PaymentChargeService cobrancas, CancellationToken ct)
     {
         if (await FinanceiroAcesso.ExigirAsync(ctx, db, Permissoes.Financeiro.Receber, ct) is { } erro) return erro;
 

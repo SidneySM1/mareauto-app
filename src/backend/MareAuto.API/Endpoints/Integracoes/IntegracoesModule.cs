@@ -43,12 +43,12 @@ public static class IntegracoesModule
 
         // Intermediários de PIX: 20 s porque criar cobrança é interativo (alguém no balcão espera),
         // e mais que isso a recepção já desistiu e recebeu de outra forma.
-        services.AddHttpClient(AsaasPixChargeProvider.HttpClientName, c =>
+        services.AddHttpClient(AsaasChargeProvider.HttpClientName, c =>
         {
             c.Timeout = TimeSpan.FromSeconds(20);
             c.DefaultRequestHeaders.Accept.ParseAdd("application/json");
         });
-        services.AddHttpClient(StripePixChargeProvider.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(20));
+        services.AddHttpClient(StripeChargeProvider.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(20));
         services.AddHttpClient("wikipedia-teste", c => c.Timeout = TimeSpan.FromSeconds(8));
 
         // ── Leitura de configuração e serviços da tela ──────────────────────
@@ -70,8 +70,8 @@ public static class IntegracoesModule
         // Intermediários de PIX (INTEGRACOES §7): os dois ficam registrados sempre, e quem decide
         // qual vale é a configuração da oficina — `IsConfigured` de cada um confere o `provedor`.
         // Por escopo, não singleton: resolvem IIntegrationSettingsReader, que tem escopo.
-        services.AddScoped<IPixChargeProvider, AsaasPixChargeProvider>();
-        services.AddScoped<IPixChargeProvider, StripePixChargeProvider>();
+        services.AddScoped<IPaymentChargeProvider, AsaasChargeProvider>();
+        services.AddScoped<IPaymentChargeProvider, StripeChargeProvider>();
 
         // ── Armazenamento ───────────────────────────────────────────────────
         // A fundação registra LocalFileStorage. Só substituímos quando o ambiente pede S3 e tem

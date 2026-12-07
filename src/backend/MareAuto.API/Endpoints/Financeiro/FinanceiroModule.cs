@@ -36,10 +36,10 @@ public static class FinanceiroModule
 
         // Cobrança PIX com intermediário (Asaas/Stripe). Os provedores vêm de AddIntegracoes(); sem
         // eles o serviço sobe com a lista vazia e a tela só oferece o PIX estático e o externo.
-        services.AddScoped<PixChargeService>();
+        services.AddScoped<PaymentChargeService>();
 
         // Chave da URL do webhook de PIX. Singleton: deriva de configuração e não toca no banco.
-        services.AddSingleton<PixWebhookTenantKey>();
+        services.AddSingleton<PagamentoWebhookTenantKey>();
 
         // Porta de leitura do módulo `orcamento` (quote_items pode não existir ainda; degrada em
         // silêncio). O integrador pode trocar por uma implementação tipada sem mexer no serviço.

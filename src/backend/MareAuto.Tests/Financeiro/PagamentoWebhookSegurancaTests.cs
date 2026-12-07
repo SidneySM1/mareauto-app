@@ -12,7 +12,7 @@ namespace MareAuto.Tests.Financeiro;
 ///
 /// São dois cadeados independentes, e cada teste mede um:
 /// <list type="number">
-///   <item>a <c>tenantKey</c> da URL, derivada com <c>info="pix"</c> — a do WhatsApp NÃO serve;</item>
+///   <item>a <c>tenantKey</c> da URL, derivada com <c>info="pagamentos"</c> — a do WhatsApp NÃO serve;</item>
 ///   <item>a assinatura do provedor: HMAC do corpo cru no Stripe, token fixo no Asaas.</item>
 /// </list>
 /// </summary>
@@ -26,21 +26,21 @@ public class PixWebhookSegurancaTests
     // ───────────────────────── a chave da URL ─────────────────────────
 
     [Fact]
-    public void A_chave_do_pix_nao_e_a_chave_do_whatsapp()
+    public void A_chave_de_pagamentos_nao_e_a_chave_do_whatsapp()
     {
-        var pix = new PixWebhookTenantKey(Segredo).Gerar("mare", Tenant, 1);
+        var pagamentos = new PagamentoWebhookTenantKey(Segredo).Gerar("mare", Tenant, 1);
         var whats = new WebhookTenantKey(Segredo).Gerar("mare", Tenant, 1);
 
         // Mesma oficina, mesmo segredo, URLs DIFERENTES: a do WhatsApp fica em painel de terceiro e
         // em prints de suporte, e não pode servir para disparar baixa de pagamento.
-        Assert.NotEqual(whats, pix);
-        Assert.False(new PixWebhookTenantKey(Segredo).Conferir(whats, "mare", Tenant, 1));
+        Assert.NotEqual(whats, pagamentos);
+        Assert.False(new PagamentoWebhookTenantKey(Segredo).Conferir(whats, "mare", Tenant, 1));
     }
 
     [Fact]
-    public void A_chave_do_pix_confere_contra_a_propria_oficina_e_versao()
+    public void A_chave_de_pagamentos_confere_contra_a_propria_oficina_e_versao()
     {
-        var chaves = new PixWebhookTenantKey(Segredo);
+        var chaves = new PagamentoWebhookTenantKey(Segredo);
         var chave = chaves.Gerar("mare", Tenant, 1);
 
         Assert.True(chaves.Conferir(chave, "mare", Tenant, 1));
@@ -61,7 +61,7 @@ public class PixWebhookSegurancaTests
         var corpo = """{"type":"payment_intent.succeeded","data":{"object":{"id":"pi_1","status":"succeeded"}}}""";
         var agora = DateTime.UtcNow;
 
-        Assert.True(StripePixChargeProvider.AssinaturaConfere(corpo, Cabecalho(corpo, agora), Whsec, agora));
+        Assert.True(StripeChargeProvider.AssinaturaConfere(corpo, Cabecalho(corpo, agora), Whsec, agora));
     }
 
     [Fact]
@@ -74,7 +74,7 @@ public class PixWebhookSegurancaTests
         var cabecalho = Cabecalho(original, agora);
 
         // O ataque óbvio: pegar um webhook legítimo e trocar o valor.
-        Assert.False(StripePixChargeProvider.AssinaturaConfere(adulterado, cabecalho, Whsec, agora));
+        Assert.False(StripeChargeProvider.AssinaturaConfere(adulterado, cabecalho, Whsec, agora));
     }
 
     [Fact]
@@ -84,7 +84,7 @@ public class PixWebhookSegurancaTests
         var velho = DateTime.UtcNow.AddMinutes(-30);
 
         // Assinatura perfeita, carimbo de meia hora atrás: é replay de um webhook capturado.
-        Assert.False(StripePixChargeProvider.AssinaturaConfere(corpo, Cabecalho(corpo, velho), Whsec, DateTime.UtcNow));
+        Assert.False(StripeChargeProvider.AssinaturaConfere(corpo, Cabecalho(corpo, velho), Whsec, DateTime.UtcNow));
     }
 
     [Theory]
@@ -96,7 +96,7 @@ public class PixWebhookSegurancaTests
     [InlineData("t=abc,v1=def")]
     public void Cabecalho_malformado_e_recusado(string? cabecalho)
     {
-        Assert.False(StripePixChargeProvider.AssinaturaConfere("""{"id":"evt_1"}""", cabecalho, Whsec, DateTime.UtcNow));
+        Assert.False(StripeChargeProvider.AssinaturaConfere("""{"id":"evt_1"}""", cabecalho, Whsec, DateTime.UtcNow));
     }
 
     [Fact]
@@ -105,7 +105,7 @@ public class PixWebhookSegurancaTests
         var corpo = """{"id":"evt_1"}""";
         var agora = DateTime.UtcNow;
 
-        Assert.False(StripePixChargeProvider.AssinaturaConfere(corpo, Cabecalho(corpo, agora), "whsec_outro", agora));
+        Assert.False(StripeChargeProvider.AssinaturaConfere(corpo, Cabecalho(corpo, agora), "whsec_outro", agora));
     }
 
     /// <summary>Monta o header como o Stripe monta: <c>t={unix},v1={hmac("t.corpo")}</c>.</summary>

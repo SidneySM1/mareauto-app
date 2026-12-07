@@ -8,7 +8,7 @@
 // Nomes com prefixo PAGAMENTO_/PARCELA_/COMISSAO_ de propósito: `PAYMENT_STATUS_LABELS` seria a
 // quinta constante de "status" do barril de rótulos, e `PaymentStatus` (a situação da OS) já é do
 // módulo `os`.
-import type { CommissionStatus, PaymentChargeStatus, PaymentKind, PaymentMethod, PaymentRecordStatus, PixProvider, ReceivableStatus } from "@/lib/api/types";
+import type { CommissionStatus, PaymentChargeStatus, PaymentKind, PaymentMethod, PaymentRecordStatus, PaymentProvider, ReceivableStatus } from "@/lib/api/types";
 
 /** Formas de pagamento (FIN-01), na ordem em que o balcão usa. */
 export const PAGAMENTO_FORMA_LABELS: Record<PaymentMethod, string> = {
@@ -71,7 +71,7 @@ export const COMISSAO_STATUS_COLORS: Record<CommissionStatus, "warning" | "blue"
 };
 
 /** Quem gera o PIX da oficina (INTEGRACOES §7). */
-export const PIX_PROVEDOR_LABELS: Record<PixProvider, string> = {
+export const PIX_PROVEDOR_LABELS: Record<PaymentProvider, string> = {
     Static: "Sem intermediário",
     Asaas: "Asaas",
     Stripe: "Stripe",

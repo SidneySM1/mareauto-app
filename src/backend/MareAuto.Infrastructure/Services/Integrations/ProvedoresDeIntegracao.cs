@@ -41,9 +41,9 @@ public static class ProvedoresDeIntegracao
             "Prévia do modelo pela Wikipedia e bandeira da marca, servidas pelo próprio sistema.",
             [], true, []),
 
-        new(IntegrationProviders.Pix, "PIX",
-            "QR Code e copia-e-cola na entrega e na cobrança. Sem intermediário a conciliação é manual; "
-            + "com Asaas ou Stripe a baixa é automática quando o PIX cai.",
+        new(IntegrationProviders.Pix, "Pagamentos online",
+            "PIX, cartão de crédito e boleto. Sem intermediário sai só o QR do PIX e a conciliação é manual; "
+            + "com Asaas ou Stripe a oficina cobra pelos três meios e a baixa é automática quando o dinheiro cai.",
             ["asaasApiKey", "asaasWebhookToken", "stripeSecretKey", "stripeWebhookSecret"], true, []),
 
         new(IntegrationProviders.Storage, "Armazenamento de arquivos",
@@ -170,12 +170,17 @@ public sealed class ImagesConfig
 }
 
 /// <summary>
-/// PIX (INTEGRACOES §7). A chave PIX é pública por natureza: não é segredo, e por isso aparece à
-/// vista no card. As chaves de API do Asaas e do Stripe são segredo e vivem em <see cref="PixSecrets"/>.
+/// Pagamentos online (INTEGRACOES §7): PIX estático, ou Asaas/Stripe cobrando PIX, cartão e boleto.
+/// A chave PIX é pública por natureza — não é segredo, e por isso aparece à vista no card. As chaves
+/// de API do Asaas e do Stripe são segredo e vivem em <see cref="PixSecrets"/>.
+///
+/// A chave da linha de integração continua <c>"pix"</c> (<c>IntegrationProviders.Pix</c>) porque já
+/// está gravada no banco e no seed; o card mudou de nome, o identificador não. Trocar exigiria
+/// migração de dado para ganhar só clareza interna — está anotado em NOTAS-INTEGRADOR.
 /// </summary>
 public sealed class PixConfig
 {
-    /// <summary><c>estatico</c> (padrão), <c>asaas</c> ou <c>stripe</c> — ver <c>PixProvider</c>.</summary>
+    /// <summary><c>estatico</c> (padrão), <c>asaas</c> ou <c>stripe</c> — ver <c>PaymentProvider</c>.</summary>
     public string Provedor { get; set; } = "estatico";
 
     public string? Chave { get; set; }
@@ -187,10 +192,26 @@ public sealed class PixConfig
     public bool Sandbox { get; set; }
 
     /// <summary>
-    /// Validade do QR dinâmico. Uma hora: tempo de o cliente abrir o app do banco sem que o código
-    /// fique válido no dia seguinte, quando o saldo já pode ter sido pago de outra forma.
+    /// Validade do QR/boleto. Uma hora para PIX: tempo de o cliente abrir o app do banco sem que o
+    /// código fique válido no dia seguinte, quando o saldo já pode ter sido pago de outra forma.
     /// </summary>
     public int ExpiraMinutos { get; set; } = 60;
+
+    /// <summary>
+    /// Meios que a oficina quer oferecer pelo intermediário: <c>Pix</c>, <c>Credit</c>, <c>Boleto</c>.
+    /// A oficina desliga o que não quer (cartão tem tarifa bem maior que PIX, e boleto demora dias a
+    /// compensar); o que ficar aqui é o que aparece no balcão.
+    /// </summary>
+    public string[] Metodos { get; set; } = ["Pix", "Credit", "Boleto"];
+
+    /// <summary>Teto de parcelas no cartão (1–12). Acima disso a tarifa come o serviço.</summary>
+    public int MaxParcelas { get; set; } = 6;
+
+    /// <summary>
+    /// Deixar o cliente escolher o meio na página do provedor, em vez de a oficina escolher. Útil
+    /// para mandar um link só por WhatsApp — e é o padrão quando a cobrança não é no balcão.
+    /// </summary>
+    public bool PermitirClienteEscolher { get; set; } = true;
 }
 
 /// <summary>

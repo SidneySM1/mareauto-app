@@ -12,44 +12,59 @@ using Microsoft.Extensions.Logging;
 namespace MareAuto.Infrastructure.Services.Payments;
 
 /// <summary>
-/// PIX pelo Asaas (INTEGRACOES §7.2). Três chamadas, nesta ordem, porque é a ordem que o Asaas impõe:
+/// Cobrança pelo Asaas (INTEGRACOES §7.2): <b>PIX, cartão de crédito (com parcelas) e boleto</b>, ou
+/// uma página aberta em que o cliente escolhe. A sequência é esta, porque é a ordem que o Asaas impõe:
 /// <list type="number">
 ///   <item><c>POST /customers</c> — o Asaas não cobra de ninguém: precisa de um cliente cadastrado,
 ///     com CPF/CNPJ. Sem documento no cadastro, a cobrança não sai e a mensagem diz exatamente isso
 ///     (em vez de um 400 cru do provedor na cara da recepção).</item>
-///   <item><c>POST /payments</c> com <c>billingType=PIX</c> — cria a cobrança.</item>
-///   <item><c>GET /payments/{id}/pixQrCode</c> — só aqui vem o copia-e-cola e o PNG do QR.</item>
+///   <item><c>POST /payments</c> com <c>billingType</c> = <c>PIX</c> | <c>CREDIT_CARD</c> |
+///     <c>BOLETO</c> | <c>UNDEFINED</c> — cria a cobrança. A resposta já traz <c>invoiceUrl</c>, a
+///     página do Asaas onde o cliente paga.</item>
+///   <item>o artefato do meio escolhido: <c>GET /payments/{id}/pixQrCode</c> (copia-e-cola + PNG do
+///     QR) ou <c>GET /payments/{id}/identificationField</c> (linha digitável do boleto). Pedir o
+///     errado devolve 400, então a chamada é condicional.</item>
 /// </list>
+///
+/// <b>Cartão não passa por aqui.</b> Número e CVV são digitados no <c>invoiceUrl</c>, no domínio do
+/// Asaas. A API tem endpoint para receber dado de cartão e ele NÃO é usado: usar colocaria a oficina
+/// dentro do escopo de PCI-DSS em troca de nada.
 ///
 /// O webhook do Asaas é autenticado por um token FIXO que a oficina define no painel dele e repete
 /// no nosso card; ele chega no header <c>asaas-access-token</c>. Não é assinatura do corpo, então a
 /// comparação é em tempo fixo e o token é obrigatório: sem ele configurado, nenhum webhook é aceito —
 /// a URL é pública e aceitar webhook sem conferir nada seria dar baixa em pagamento que não existiu.
 /// </summary>
-public sealed class AsaasPixChargeProvider : IPixChargeProvider
+public sealed class AsaasChargeProvider : IPaymentChargeProvider
 {
     public const string HttpClientName = "asaas";
     public const string UrlProducao = "https://api.asaas.com/v3";
     public const string UrlSandbox = "https://api-sandbox.asaas.com/v3";
     public const string HeaderDoWebhook = "asaas-access-token";
 
+    /// <summary>Prazo do boleto. Três dias: menos que isso e o cliente recebe um boleto quase vencido.</summary>
+    public const int DiasDeBoleto = 3;
+
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     private readonly IHttpClientFactory _http;
     private readonly IIntegrationSettingsReader _integracoes;
-    private readonly ILogger<AsaasPixChargeProvider> _log;
+    private readonly ILogger<AsaasChargeProvider> _log;
 
-    public AsaasPixChargeProvider(IHttpClientFactory http, IIntegrationSettingsReader integracoes,
-        ILogger<AsaasPixChargeProvider> log)
+    public AsaasChargeProvider(IHttpClientFactory http, IIntegrationSettingsReader integracoes,
+        ILogger<AsaasChargeProvider> log)
     {
         _http = http;
         _integracoes = integracoes;
         _log = log;
     }
 
-    public PixProvider Provider => PixProvider.Asaas;
+    public PaymentProvider Provider => PaymentProvider.Asaas;
 
     public bool IsConfigured(Guid tenantId) => _integracoes.IsConfigured(tenantId, IntegrationProviders.Pix);
+
+    /// <summary>O Asaas cobra PIX, cartão e boleto, e tem página própria para o cliente escolher.</summary>
+    public bool Suporta(PaymentMethod? metodo) => MeiosDeCobranca.EhCobravel(metodo);
 
     public async Task<ResultadoDaCobranca> CriarAsync(Guid tenantId, PedidoDeCobranca pedido, CancellationToken ct)
     {
@@ -69,19 +84,34 @@ public sealed class AsaasPixChargeProvider : IPixChargeProvider
             var (clienteId, erroDoCliente) = await ClienteAsync(cliente, pedido, documento, ct);
             if (clienteId is null) return ResultadoDaCobranca.Falha(erroDoCliente!);
 
-            // dueDate é obrigatório e só tem dia. Hoje: PIX é para pagar agora, e o vencimento aqui
-            // serve ao relatório do Asaas, não ao prazo do QR (que vem de ExpiraEm).
-            var vencimento = (pedido.ExpiraEm ?? DateTime.UtcNow).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            // dueDate é obrigatório e só tem dia. PIX e cartão são para pagar agora, então vale hoje;
+            // BOLETO precisa de prazo de verdade, senão nasce vencido — compensação leva dias.
+            var ehBoleto = pedido.Metodo == PaymentMethod.Boleto;
+            var vencimento = (ehBoleto
+                    ? DateTime.UtcNow.AddDays(DiasDeBoleto)
+                    : pedido.ExpiraEm ?? DateTime.UtcNow)
+                .ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
             var corpo = new JsonObject
             {
                 ["customer"] = clienteId,
-                ["billingType"] = "PIX",
+                ["billingType"] = BillingType(pedido.Metodo),
                 ["value"] = JsonValue.Create(decimal.Round(pedido.Valor, 2)),
                 ["dueDate"] = vencimento,
                 ["description"] = Cortar(pedido.Descricao, 500),
                 ["externalReference"] = Cortar(pedido.Referencia, 60),
             };
+
+            // Parcelamento: o Asaas quer a QUANTIDADE e o VALOR DA PARCELA, não o total parcelado.
+            // Mandar `value` + `installmentCount` sem `installmentValue` cobra o total em cada
+            // parcela — é o erro clássico desta API.
+            if (pedido.Metodo == PaymentMethod.Credit && pedido.Parcelas > 1)
+            {
+                corpo["installmentCount"] = pedido.Parcelas;
+                corpo["installmentValue"] = JsonValue.Create(
+                    decimal.Round(pedido.Valor / pedido.Parcelas, 2, MidpointRounding.AwayFromZero));
+                corpo.Remove("value");
+            }
 
             using var resposta = await cliente.PostAsJsonAsync("payments", corpo, Json, ct);
             var texto = await resposta.Content.ReadAsStringAsync(ct);
@@ -96,14 +126,26 @@ public sealed class AsaasPixChargeProvider : IPixChargeProvider
             if (string.IsNullOrWhiteSpace(id))
                 return ResultadoDaCobranca.Falha("O Asaas respondeu sem o id da cobrança.");
 
-            var qr = await QrAsync(cliente, id, ct);
+            // O artefato depende do meio, e é por isso que a chamada extra é condicional: pedir o QR
+            // de PIX de um boleto devolve 400, e pedir a linha digitável de um PIX também.
+            var qr = pedido.Metodo is null or PaymentMethod.Pix
+                ? await QrAsync(cliente, id, ct)
+                : default;
+
+            var linha = pedido.Metodo == PaymentMethod.Boleto
+                ? await LinhaDigitavelAsync(cliente, id, ct)
+                : null;
 
             return new ResultadoDaCobranca(
                 ProviderChargeId: id,
-                CopiaECola: qr.CopiaECola,
+                CopiaECola: qr.CopiaECola ?? linha,
                 QrImageBase64: qr.Imagem,
+                // `invoiceUrl` é a página do Asaas onde o cliente paga por qualquer meio — e o único
+                // lugar onde número de cartão é digitado. `bankSlipUrl` é o PDF do boleto.
+                CheckoutUrl: pagamento?["invoiceUrl"]?.GetValue<string>(),
                 TxId: pagamento?["externalReference"]?.GetValue<string>() ?? pedido.Referencia,
-                ExpiraEm: qr.Expira ?? pedido.ExpiraEm,
+                ExpiraEm: qr.Expira ?? (ehBoleto ? null : pedido.ExpiraEm),
+                ValorLiquido: Decimal(pagamento?["netValue"]),
                 StatusCru: pagamento?["status"]?.GetValue<string>());
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -208,7 +250,7 @@ public sealed class AsaasPixChargeProvider : IPixChargeProvider
         // manda a recepção procurar defeito no cadastro do cliente enquanto o problema é a chave.
         else if (busca.StatusCode == System.Net.HttpStatusCode.Unauthorized)
         {
-            return (null, "A chave de API do Asaas foi recusada. Confira em Integrações › PIX.");
+            return (null, "A chave de API do Asaas foi recusada. Confira em Integrações › Pagamentos online.");
         }
 
         var corpo = new JsonObject
@@ -260,9 +302,36 @@ public sealed class AsaasPixChargeProvider : IPixChargeProvider
     }
 
     /// <summary>
+    /// Linha digitável do boleto (<c>GET /payments/{id}/identificationField</c>). É o que a pessoa
+    /// cola no aplicativo do banco; sem ela sobra o PDF, que no celular dá muito mais trabalho.
+    /// </summary>
+    private async Task<string?> LinhaDigitavelAsync(HttpClient http, string id, CancellationToken ct)
+    {
+        try
+        {
+            using var resposta = await http.GetAsync($"payments/{Uri.EscapeDataString(id)}/identificationField", ct);
+            if (!resposta.IsSuccessStatusCode) return null;
+
+            var no = JsonNode.Parse(await resposta.Content.ReadAsStringAsync(ct))?.AsObject();
+            return no?["identificationField"]?.GetValue<string>() ?? no?["barCode"]?.GetValue<string>();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Boleto criado e linha não veio: a cobrança EXISTE. O link do Asaas (`invoiceUrl`)
+            // mostra o boleto, e a consulta seguinte traz a linha.
+            _log.LogWarning(ex, "Asaas criou o boleto {Id} mas não devolveu a linha digitável.", id);
+            return null;
+        }
+    }
+
+    /// <summary>
     /// Status do Asaas → o nosso. <c>RECEIVED</c> é "caiu na conta" e <c>CONFIRMED</c> é "confirmado
     /// pelo banco"; para PIX os dois valem como pago. <c>RECEIVED_IN_CASH</c> é baixa manual feita no
     /// painel do Asaas e também conta — o dinheiro entrou.
+    ///
+    /// <b>No cartão, <c>CONFIRMED</c> não é dinheiro na conta</b>: é compra aprovada, e o repasse do
+    /// Asaas vem em 30 dias (ou antecipado). Conta como pago porque, para a OS, o cliente pagou — a
+    /// data do repasse é assunto do extrato do Asaas, não do saldo da ordem de serviço.
     /// </summary>
     private static SituacaoDaCobranca Traduzir(JsonObject pagamento)
     {
@@ -282,12 +351,47 @@ public sealed class AsaasPixChargeProvider : IPixChargeProvider
                 DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var d))
             pagoEm = d;
 
-        decimal? valor = null;
-        if (pagamento["value"] is { } v && decimal.TryParse(v.ToString(), NumberStyles.Any, CultureInfo.InvariantCulture, out var dec))
-            valor = dec;
+        // No parcelado, `value` é o valor DA PARCELA e `installment` aponta o grupo. O que a OS
+        // recebeu é o total: usa-se `netValue` ou o valor × parcelas quando houver parcelamento.
+        var parcelas = pagamento["installmentCount"]?.GetValue<int?>();
+        var valor = Decimal(pagamento["value"]);
+        if (parcelas is > 1 && valor is { } porParcela) valor = decimal.Round(porParcela * parcelas.Value, 2);
 
-        return new SituacaoDaCobranca(status, cru, status == PaymentChargeStatus.Paid ? pagoEm ?? DateTime.UtcNow : pagoEm, valor);
+        return new SituacaoDaCobranca(
+            status,
+            cru,
+            status == PaymentChargeStatus.Paid ? pagoEm ?? DateTime.UtcNow : pagoEm,
+            valor,
+            Decimal(pagamento["netValue"]),
+            MetodoDoBillingType(pagamento["billingType"]?.GetValue<string>()),
+            parcelas);
     }
+
+    /// <summary>Nosso meio → <c>billingType</c> do Asaas. <c>null</c> = o cliente escolhe na página dele.</summary>
+    private static string BillingType(PaymentMethod? metodo) => metodo switch
+    {
+        PaymentMethod.Pix => "PIX",
+        PaymentMethod.Credit => "CREDIT_CARD",
+        PaymentMethod.Boleto => "BOLETO",
+        _ => "UNDEFINED",
+    };
+
+    /// <summary>
+    /// <c>billingType</c> do Asaas → nosso meio. É por aqui que se descobre que o cliente, num link
+    /// aberto, escolheu cartão e não PIX — e a taxa no resumo do dia depende disso.
+    /// </summary>
+    private static PaymentMethod? MetodoDoBillingType(string? billingType) => billingType?.ToUpperInvariant() switch
+    {
+        "PIX" => PaymentMethod.Pix,
+        "CREDIT_CARD" => PaymentMethod.Credit,
+        "DEBIT_CARD" => PaymentMethod.Debit,
+        "BOLETO" => PaymentMethod.Boleto,
+        "TRANSFER" => PaymentMethod.Transfer,
+        _ => null,
+    };
+
+    private static decimal? Decimal(JsonNode? no) =>
+        no is not null && decimal.TryParse(no.ToString(), NumberStyles.Any, CultureInfo.InvariantCulture, out var d) ? d : null;
 
     /// <summary>A mensagem do Asaas, quando ele manda uma legível, em vez do código HTTP.</summary>
     private static string ErroLegivel(string corpo, System.Net.HttpStatusCode status)
@@ -304,7 +408,7 @@ public sealed class AsaasPixChargeProvider : IPixChargeProvider
         }
 
         return status == System.Net.HttpStatusCode.Unauthorized
-            ? "A chave de API do Asaas foi recusada. Confira em Integrações › PIX."
+            ? "A chave de API do Asaas foi recusada. Confira em Integrações › Pagamentos online."
             : $"O Asaas recusou a cobrança (HTTP {(int)status}).";
     }
 

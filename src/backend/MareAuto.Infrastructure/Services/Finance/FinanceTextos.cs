@@ -27,11 +27,11 @@ public static class FinanceTextos
     };
 
     /// <summary>"Sem intermediário", "Asaas", "Stripe" — quem gera o PIX da oficina.</summary>
-    public static string ProvedorDePix(PixProvider provedor) => provedor switch
+    public static string ProvedorDePix(PaymentProvider provedor) => provedor switch
     {
-        PixProvider.Static => "Sem intermediário",
-        PixProvider.Asaas => "Asaas",
-        PixProvider.Stripe => "Stripe",
+        PaymentProvider.Static => "Sem intermediário",
+        PaymentProvider.Asaas => "Asaas",
+        PaymentProvider.Stripe => "Stripe",
         _ => provedor.ToString(),
     };
 

@@ -31,7 +31,7 @@ public class WebhookTenantKey
     /// <summary>
     /// <paramref name="info"/> é o rótulo do HKDF: chaves derivadas com <c>info</c> diferente são
     /// INDEPENDENTES. É o que faz a URL do webhook de WhatsApp vazada não servir para dar baixa num
-    /// pagamento — cada finalidade tem a sua (ver <c>PixWebhookTenantKey</c>).
+    /// pagamento — cada finalidade tem a sua (ver <c>PagamentoWebhookTenantKey</c>).
     /// </summary>
     protected WebhookTenantKey(string? segredo, string info)
     {

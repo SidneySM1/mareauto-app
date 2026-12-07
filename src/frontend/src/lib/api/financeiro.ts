@@ -18,9 +18,9 @@ import type {
     PaymentChargeStatus,
     PaymentKind,
     PaymentMethod,
+    PaymentProvider,
     PaymentRecordStatus,
     PaymentStatus,
-    PixProvider,
     ReceivableStatus,
     ServiceOrderStatus,
 } from "./types";
@@ -125,26 +125,35 @@ export interface FinanceiroDaOs {
     podeReceber: boolean;
     maxParcelasCartao: number;
     comissoes: number;
-    /** O que a oficina configurou em Integrações › PIX. */
-    pixProvedor: PixProvider;
+    /** O que a oficina configurou em Integrações › Pagamentos online. */
+    pixProvedor: PaymentProvider;
     /**
-     * Há intermediário (Asaas/Stripe) configurado: é o que faz a opção "Cobrar por PIX" aparecer,
-     * com baixa automática. `false` deixa só o QR estático (baixa manual) e o pagamento externo.
+     * Há intermediário (Asaas/Stripe) configurado: é o que faz a opção "Cobrar" aparecer, com baixa
+     * automática. `false` deixa só o QR estático do PIX (baixa manual) e o pagamento externo.
      */
     pixAutomatico: boolean;
-    /** Cobrança aberta desta OS — a tela reabre o QR em vez de emitir outro. */
-    cobranca: CobrancaPix | null;
+    /** Cobrança aberta desta OS — a tela reabre em vez de emitir outra. */
+    cobranca: Cobranca | null;
+    /**
+     * Meios que o intermediário cobra e a oficina habilitou. Vazio sem intermediário — a tela então
+     * só registra o que entrou por fora.
+     */
+    meiosDeCobranca: PaymentMethod[];
+    /** Teto de parcelas do cartão configurado pela oficina. */
+    maxParcelasCobranca: number;
+    /** A oficina deixa o cliente escolher o meio na página do provedor (link por WhatsApp). */
+    permiteClienteEscolher: boolean;
 }
 
-/** Uma cobrança PIX emitida num intermediário (FIN-09). */
-export interface CobrancaPix {
+/** Uma cobrança emitida num intermediário: PIX, cartão, boleto ou link aberto (FIN-09). */
+export interface Cobranca {
     id: string;
-    provedor: PixProvider;
+    provedor: PaymentProvider;
     provedorRotulo: string;
     situacao: PaymentChargeStatus;
     situacaoRotulo: string;
     valor: number;
-    /** BR Code para colar no app do banco. */
+    /** BR Code do PIX ou linha digitável do boleto — o que se cola no app do banco. */
     copiaECola: string | null;
     /** PNG do QR em base64, quando o provedor manda imagem (Asaas). */
     qrImagemBase64: string | null;
@@ -153,6 +162,14 @@ export interface CobrancaPix {
     pagoEm: string | null;
     /** Recebimento gerado pela baixa automática. */
     pagamentoId: string | null;
+    /** Meio pedido; `null` = o cliente escolhe. Depois de pago, o meio que ele usou. */
+    metodo: PaymentMethod | null;
+    metodoRotulo: string | null;
+    parcelas: number;
+    /** Página do provedor onde o cliente paga — é o link que vai por WhatsApp. */
+    checkoutUrl: string | null;
+    /** O que o provedor diz que vai cair na conta (bruto − tarifa dele), quando informa. */
+    valorLiquido: number | null;
 }
 
 export interface RecebidoPorForma {
@@ -303,13 +320,16 @@ export const financeiroApi = {
     registrarPagamento: (osId: string, dados: PagamentoPayload) => request<PagamentoItem>(`/financeiro/os/${osId}/pagamentos`, { method: "POST", body: dados }),
 
     /**
-     * Emite a cobrança PIX no intermediário configurado (FIN-09). Reaproveita a cobrança aberta do
-     * mesmo valor em vez de emitir outra — dois QR do mesmo saldo é o cliente pagando duas vezes.
+     * Emite a cobrança no intermediário configurado (FIN-09): PIX, cartão (com parcelas), boleto —
+     * ou `metodo: null` para o cliente escolher na página do provedor. Reaproveita a cobrança aberta
+     * de mesmo valor, meio e parcelas em vez de emitir outra: duas cobranças do mesmo saldo é o
+     * cliente pagando duas vezes.
      */
-    criarCobranca: (osId: string, valor: number) => request<CobrancaPix>(`/financeiro/os/${osId}/cobranca`, { method: "POST", body: { valor } }),
+    criarCobranca: (osId: string, valor: number, metodo: PaymentMethod | null = "Pix", parcelas = 1) =>
+        request<Cobranca>(`/financeiro/os/${osId}/cobranca`, { method: "POST", body: { valor, metodo, parcelas } }),
 
     /** Situação agora, consultando o provedor quando ainda está pendente (a tela chama em laço). */
-    verCobranca: (cobrancaId: string) => request<CobrancaPix>(`/financeiro/cobrancas/${cobrancaId}`),
+    verCobranca: (cobrancaId: string) => request<Cobranca>(`/financeiro/cobrancas/${cobrancaId}`),
 
     /** O cliente pagou de outra forma: fecha a cobrança aqui. */
     cancelarCobranca: (cobrancaId: string) => request<void>(`/financeiro/cobrancas/${cobrancaId}/cancelar`, { method: "POST" }),
