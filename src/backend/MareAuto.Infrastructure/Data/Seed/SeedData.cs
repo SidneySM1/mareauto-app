@@ -90,6 +90,12 @@ public static partial class SeedData
             if (DemoAposPlano.Count > 0)
                 log.LogInformation("Seed demo: {Qtd} hook(s) pós-plano concluído(s).", DemoAposPlano.Count);
 
+            // Níveis por ÚLTIMO, depois de tudo (NIVEIS §4): as métricas do cliente e da equipe saem
+            // de OS entregues, apontamento, garantia, NPS e plano preventivo. Rodar antes daria
+            // aderência zerada para todo mundo, ninguém alcançaria Ouro, e a demo mostraria a feature
+            // funcionando errado — que é pior que não mostrar.
+            await RecalcularNiveisAsync(sp, tenantDemo, log, ct);
+
             log.LogInformation("Tenant de demonstração '{Slug}' pronto ({Email} / {Senha}).", DemoSlug, DemoEmail, DemoSenha);
         }
     }
@@ -128,6 +134,104 @@ public static partial class SeedData
         }
     }
 
+
+    /// <summary>
+    /// Classifica cliente e equipe no tenant de demonstração, pelos caminhos REAIS (os mesmos do job
+    /// das 02:00) — e não escrevendo nível na mão, que mostraria uma tela que o cálculo não produz.
+    ///
+    /// Depois de tudo, pelo mesmo motivo do plano preventivo: nível é consequência de movimento.
+    /// Falha aqui NÃO derruba o arranque; a demo sobe sem selo e o job conserta na próxima janela.
+    /// </summary>
+    private static async Task RecalcularNiveisAsync(IServiceProvider sp, Guid tenantId, ILogger log, CancellationToken ct)
+    {
+        var cliente = sp.GetService<Services.Niveis.INiveisClienteService>();
+        var equipe = sp.GetService<Services.NiveisEquipe.INiveisEquipeService>();
+        if (cliente is null && equipe is null) return;
+
+        try
+        {
+            if (cliente is not null) await cliente.RecalcularAsync(tenantId, DateTime.UtcNow, ct);
+            if (equipe is not null) await equipe.RecalcularAsync(tenantId, ct);
+            if (cliente is not null) await MarcarUmClientePlusAsync(sp, cliente, tenantId, log, ct);
+            log.LogInformation("Seed demo: níveis recalculados.");
+        }
+        catch (Exception ex)
+        {
+            log.LogWarning(ex, "Não foi possível recalcular os níveis do tenant de demonstração.");
+        }
+    }
+
+    /// <summary>
+    /// Marca UM cliente de Cliente+ na demo, pelo caminho real (<c>MarcarVipAsync</c>, com motivo e
+    /// auditoria) — nunca escrevendo <c>is_vip</c> à mão.
+    ///
+    /// Por que isto existe: a escada da demo fica quase toda no degrau base, e **está certa**. Os
+    /// clientes de demonstração têm dois serviços e tíquete de ~R$ 500, então ninguém alcança
+    /// "3 serviços em 12 meses ou R$ 2.000" — o único que tem os três serviços está inadimplente, e a
+    /// regra o recusa de propósito. Sem nenhum selo na tela, quem abre a demo conclui que o módulo
+    /// não funciona.
+    ///
+    /// A marca manual resolve isso sem inventar dado: ela é a decisão HUMANA que a feature existe
+    /// para suportar, e é justamente o que mostra a separação entre degrau e VIP (NIVEIS §2) — um
+    /// cliente no degrau "Cliente" com o selo Cliente+ do lado. Fabricar um "Cliente Ouro" na mão
+    /// mostraria uma tela que o cálculo não produz, que é pior do que mostrar pouco.
+    /// </summary>
+    private static async Task MarcarUmClientePlusAsync(
+        IServiceProvider sp, Services.Niveis.INiveisClienteService servico, Guid tenantId, ILogger log, CancellationToken ct)
+    {
+        var db = sp.GetRequiredService<AppDbContext>();
+
+        var jaTem = await db.CustomerTierStates.IgnoreQueryFilters()
+            .AnyAsync(s => s.TenantId == tenantId && s.IsVip, ct);
+        if (jaTem) return;
+
+        // O cliente com mais serviços entregues: é quem o dono da oficina de verdade escolheria.
+        var escolhido = await db.CustomerTierStates.IgnoreQueryFilters()
+            .Where(s => s.TenantId == tenantId)
+            .OrderByDescending(s => s.ServicesLast12m)
+            .ThenByDescending(s => s.SpentLast12m)
+            .Select(s => s.CustomerId)
+            .FirstOrDefaultAsync(ct);
+
+        if (escolhido == Guid.Empty) return;
+
+        // O serviço grava `ActivityLog` pela sobrecarga que lê o TENANT AMBIENTE — e o seed roda com
+        // ele LIMPO de propósito (`Limpar()` no arranque, para poder tocar qualquer tenant sem o
+        // filtro global atrapalhar). Sem definir aqui, `MarcarVipAsync` lança
+        // "ActivityLogger.Log sem tenant atual" e a marca não acontece. Devolvo ao estado anterior no
+        // fim: o que vier depois no arranque conta com o tenant limpo.
+        var atual = sp.GetRequiredService<Services.Common.CurrentTenant>();
+        atual.Definir(tenantId, nome: "Seed de demonstração");
+
+        try
+        {
+            var r = await servico.MarcarVipAsync(
+                tenantId, escolhido, marcar: true,
+                motivo: "Cliente de casa desde a abertura da oficina (marcado na demonstração).",
+                ate: null, actorId: null, actorNome: "Seed de demonstração", ct);
+
+            if (!r.Ok)
+            {
+                log.LogWarning("Seed demo: não foi possível marcar o Cliente+ ({Erro}).", r.Erro);
+                return;
+            }
+
+            // O serviço NÃO comita (quem comita é o endpoint, para log e mudança caírem na mesma
+            // transação) — então aqui o commit é por conta do seed. Sem ele a marca "funcionava",
+            // não dava erro nenhum e simplesmente não existia no banco.
+            //
+            // O commit também despacha os eventos de domínio, e é por isso que vale dizer: a marca
+            // dispara `customer.vip_granted`, que é MARKETING. Ele só chega ao cliente com
+            // `AnnounceToCustomer` ligado, e o seed o deixa DESLIGADO — aqui sai apenas o sino da
+            // equipe. Numa oficina com a uazapi ligada, inverter isso mandaria WhatsApp de verdade
+            // a partir de um seed.
+            await sp.GetRequiredService<IUnitOfWork>().CommitAsync(ct);
+        }
+        finally
+        {
+            atual.Limpar();
+        }
+    }
     // ───────────────────────── Provisionamento ─────────────────────────
 
     /// <summary>Pedido de nova oficina (API §1, <c>POST /api/admin/tenants</c>). <c>Senha</c> nula = convite ao Owner.</summary>

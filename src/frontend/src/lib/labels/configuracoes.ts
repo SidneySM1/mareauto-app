@@ -41,21 +41,26 @@ export const CFG_MODULO_DESCRICOES: Record<keyof ModulosFlags, string> = {
     pesquisa: "Manda a pesquisa de satisfação depois da entrega e abre a tela com as notas.",
     radar: "Liga a fila de sugestões de contato (Radar) na barra inferior e no menu.",
     filiais: "Permite mais de uma filial, com baias, agenda e OS por filial.",
+    niveis: "Classifica cliente e equipe pelo que o sistema já mede, com benefícios por nível. A marca Cliente+ é separada da escada e pode ser dada na mão.",
+    niveisCliente: "Dentro de Níveis: liga a escada do cliente e a marca Cliente+.",
+    niveisEquipe: "Dentro de Níveis: liga os níveis da equipe, com comissão e autonomia por nível.",
 };
 
 /** O que o dono perde de imediato ao desligar — nenhum dado é apagado, só some da tela. */
 export const CFG_MODULO_AO_DESLIGAR: Record<keyof ModulosFlags, string> = {
     estoque: "A peça volta a ser só linha de preço no orçamento e o pedido de peça vira texto livre para a recepção.",
-    financeiro: "A entrega passa a mostrar só \"Pagamento recebido\" com observação.",
+    financeiro: 'A entrega passa a mostrar só "Pagamento recebido" com observação.',
     comissao: "As comissões param de ser geradas; as que existem ficam guardadas.",
     pesquisa: "A pesquisa deixa de ser enviada e a tela Satisfação some do menu.",
     radar: "O Radar sai da barra inferior e do menu; o lote diário não roda.",
     filiais: "O sistema volta a trabalhar com uma filial só.",
+    niveis: "Os selos somem do cliente e da equipe, e nenhum desconto, prioridade ou comissão por nível é aplicado. As classificações ficam guardadas.",
+    niveisCliente: "Os selos do cliente e a marca Cliente+ somem; os níveis da equipe continuam.",
+    niveisEquipe: "Os níveis da equipe somem; a escada do cliente continua.",
 };
 
 /** Observação fixa da aba: é a pergunta que todo dono faz antes de desligar algo. */
-export const CFG_AVISO_MODULOS =
-    "Desligar um módulo não apaga nada: as telas somem e os dados ficam guardados, prontos para quando você religar.";
+export const CFG_AVISO_MODULOS = "Desligar um módulo não apaga nada: as telas somem e os dados ficam guardados, prontos para quando você religar.";
 
 /** Só o Dono liga e desliga módulos (REQUISITOS §3, `configuracoes.modulos`). */
 export const CFG_AVISO_SO_DONO = "Só o dono da oficina pode ligar e desligar módulos.";
@@ -65,7 +70,7 @@ export const CFG_GRUPOS_DE_PARAMETRO = [
     { id: "orcamento", label: "Orçamento e garantia", descricao: "Validade, lembrete ao cliente e garantia padrão dos serviços." },
     { id: "checkin", label: "Check-in e pronto", descricao: "O que o sistema exige antes de enviar orçamento e antes de marcar pronto." },
     { id: "comercial", label: "Valores e desconto", descricao: "Valor da hora, desconto sem aprovação e sinal para peças." },
-    { id: "manutencao", label: "Manutenção preventiva", descricao: "Quando um item passa a contar como \"vence em breve\"." },
+    { id: "manutencao", label: "Manutenção preventiva", descricao: 'Quando um item passa a contar como "vence em breve".' },
     { id: "mensagens", label: "Janelas de mensagem", descricao: "Horários em que o sistema pode falar com cliente e equipe." },
     { id: "radar", label: "Radar", descricao: "Quantos contatos por dia, carências e cancelamento automático." },
     { id: "operacao", label: "Operação e avisos", descricao: "OS parada, tolerância de prazo, resumos e pós-entrega." },
@@ -117,7 +122,7 @@ export const CFG_PARAMETRO_LABELS: Record<string, string> = {
     weeklySummaryEnabled: "Resumo semanal",
     promisedAtOverdueGraceMinutes: "Tolerância do prazo (minutos)",
     surveyDelayHours: "Pesquisa depois da entrega (horas)",
-    followUpDelayDays: "\"Tudo certo?\" depois da entrega (dias)",
+    followUpDelayDays: '"Tudo certo?" depois da entrega (dias)',
 };
 
 /** Dica curta sob o campo, quando o nome não basta. */
@@ -192,8 +197,7 @@ export const CFG_MAX_CHIPS = 20;
 export const CFG_MAX_TAMANHO_CHIP = 40;
 
 /** Aviso fixo da aba Termos: o termo assinado fica congelado na OS. */
-export const CFG_AVISO_TERMOS =
-    "As OS já assinadas guardam o termo que estava valendo na hora; o texto novo vale para as próximas.";
+export const CFG_AVISO_TERMOS = "As OS já assinadas guardam o termo que estava valendo na hora; o texto novo vale para as próximas.";
 
 /** Explicação de uma aba que depende de módulo que não está no ar. */
 export const CFG_ABA_INDISPONIVEL: Record<string, string> = {
@@ -209,5 +213,4 @@ export const cfgParametroLabel = (chave: string) => CFG_PARAMETRO_LABELS[chave] 
 export const cfgModuloDescricao = (modulo: keyof ModulosFlags) => CFG_MODULO_DESCRICOES[modulo] ?? "";
 
 /** Texto do contador de um campo com limite ("1.234 de 8.000"). */
-export const cfgContador = (atual: number, maximo: number) =>
-    `${atual.toLocaleString("pt-BR")} de ${maximo.toLocaleString("pt-BR")}`;
+export const cfgContador = (atual: number, maximo: number) => `${atual.toLocaleString("pt-BR")} de ${maximo.toLocaleString("pt-BR")}`;

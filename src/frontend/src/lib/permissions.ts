@@ -107,6 +107,15 @@ const MATRIX = {
     "configuracoes.editar": "✓✓------",
     "configuracoes.modulos": "✓-------",
     "auditoria.ver": "✓✓------",
+    // Níveis (NIVEIS.md; flag TiersEnabled governa o módulo inteiro, fora desta matriz).
+    "niveis.ver": "✓✓✓✓✓✓✓L",
+    "niveis.editar": "✓✓------",
+    "niveis.marcar_vip": "✓✓------",
+    // `p`: cada um sempre vê o próprio número; o do outro, só Dono e Gerente (ou mural ligado).
+    "niveis.equipe_ver": "✓✓pppppp",
+    // Biblioteca técnica (só link, nada hospedado): ver é de todos — diagrama na baia é ferramenta.
+    "tecnico.ver": "✓✓✓✓✓✓✓✓",
+    "tecnico.editar": "✓✓✓-✓---",
 } satisfies Record<string, Row>;
 
 export type PermissionKey = keyof typeof MATRIX;

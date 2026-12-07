@@ -49,7 +49,7 @@ public sealed class OficinaParaSalvar
     public string? Cep { get; init; }
 }
 
-/// <summary>Aba Módulos (API §3) — as seis flags de REQUISITOS §1. Nulo = não mexer.</summary>
+/// <summary>Aba Módulos (API §3) — as flags de REQUISITOS §1. Nulo = não mexer.</summary>
 public sealed class ModulosParaSalvar
 {
     public bool? Estoque { get; init; }
@@ -58,6 +58,12 @@ public sealed class ModulosParaSalvar
     public bool? Pesquisa { get; init; }
     public bool? Radar { get; init; }
     public bool? Filiais { get; init; }
+
+    // Níveis (NIVEIS.md): a chave do módulo e as duas que escolhem os lados. Separadas porque a
+    // oficina pode querer só o lado do cliente — o caso comum — e nunca ver nível de equipe.
+    public bool? Niveis { get; init; }
+    public bool? NiveisCliente { get; init; }
+    public bool? NiveisEquipe { get; init; }
 }
 
 /// <summary>

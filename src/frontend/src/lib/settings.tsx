@@ -20,6 +20,9 @@ export const MODULE_FLAG_NAMES: Record<ModuleKey, string> = {
     pesquisa: "SurveyEnabled",
     radar: "RadarEnabled",
     filiais: "MultiBranchEnabled",
+    niveis: "TiersEnabled",
+    niveisCliente: "CustomerTiersEnabled",
+    niveisEquipe: "TeamLevelsEnabled",
 };
 
 export interface SettingsContextValue {

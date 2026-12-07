@@ -12,7 +12,8 @@ public class PermissoesTests
     [Fact]
     public void Matriz_cobre_todas_as_linhas_de_REQUISITOS_3_sem_repetir()
     {
-        Assert.Equal(75, Permissoes.Chaves.Count);
+        // 81 = as 75 originais + 4 de `niveis` (NIVEIS.md) + 2 de `tecnico` (biblioteca técnica).
+        Assert.Equal(81, Permissoes.Chaves.Count);
         Assert.Equal(Permissoes.Chaves.Count, Permissoes.Chaves.Distinct().Count());
         Assert.All(Permissoes.Chaves, c => Assert.Matches("^[a-z]+\\.[a-z_]+$", c));
     }

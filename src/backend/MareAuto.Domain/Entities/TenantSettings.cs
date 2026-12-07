@@ -20,6 +20,25 @@ public class TenantSettings : TenantEntity
     /// <summary>Filiais (P2).</summary>
     public bool MultiBranchEnabled { get; set; } = false;
 
+    // ── Níveis (NIVEIS.md) ──
+    // Três chaves e não uma: a oficina pode querer só o lado do cliente (o caso comum), só o da
+    // equipe, ou nenhum. `TiersEnabled` é a chave geral do módulo; as outras duas escolhem os lados.
+    /// <summary>Módulo `niveis` ligado. Desligado, a palavra "nível" não aparece em lugar nenhum.</summary>
+    public bool TiersEnabled { get; set; } = false;
+
+    /// <summary>Escada do cliente + marca Cliente+ (exige <see cref="TiersEnabled"/>).</summary>
+    public bool CustomerTiersEnabled { get; set; } = true;
+
+    /// <summary>Níveis da equipe (exige <see cref="TiersEnabled"/>).</summary>
+    public bool TeamLevelsEnabled { get; set; } = true;
+
+    /// <summary>
+    /// Mural de ranking da equipe visível a todos. **Opt-in, desligado** (NIVEIS §3.4): ranking
+    /// exposto costuma render mais atrito do que melhoria. Desligado, cada um vê o próprio número e
+    /// só Dono e Gerente veem o dos outros.
+    /// </summary>
+    public bool TeamRankingPublic { get; set; } = false;
+
     // ── Orçamento e garantia ──
     public int QuoteValidityDays { get; set; } = 7;
     /// <summary>Lembrete ao cliente; <c>null</c> = desligado.</summary>

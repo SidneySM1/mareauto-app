@@ -1563,6 +1563,350 @@ namespace MareAuto.Infrastructure.Data.Migrations
                     b.ToTable("customer_contacts", "auto");
                 });
 
+            modelBuilder.Entity("MareAuto.Domain.Entities.CustomerTier", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("BenefitsJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("benefits_json")
+                        .HasAnnotation("MareAuto:Jsonb", true);
+
+                    b.Property<string>("Color")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("color");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<int>("GraceDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("grace_days");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<bool>("IsDefault")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_default");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("name");
+
+                    b.Property<int>("Order")
+                        .HasColumnType("integer")
+                        .HasColumnName("order");
+
+                    b.Property<string>("RulesJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("rules_json")
+                        .HasAnnotation("MareAuto:Jsonb", true);
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "Order")
+                        .IsUnique();
+
+                    b.ToTable("customer_tiers", "auto");
+                });
+
+            modelBuilder.Entity("MareAuto.Domain.Entities.CustomerTierHistory", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("ActorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_id");
+
+                    b.Property<string>("ActorName")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("actor_name");
+
+                    b.Property<bool>("Automatic")
+                        .HasColumnType("boolean")
+                        .HasColumnName("automatic");
+
+                    b.Property<DateTime>("ChangedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("changed_at");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_id");
+
+                    b.Property<Guid?>("FromTierId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("from_tier_id");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(400)
+                        .HasColumnType("character varying(400)")
+                        .HasColumnName("reason");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid?>("ToTierId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("to_tier_id");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<bool?>("VipAfter")
+                        .HasColumnType("boolean")
+                        .HasColumnName("vip_after");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "ChangedAt");
+
+                    b.HasIndex("TenantId", "CustomerId", "ChangedAt");
+
+                    b.ToTable("customer_tier_history", "auto");
+                });
+
+            modelBuilder.Entity("MareAuto.Domain.Entities.CustomerTierState", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int>("ActiveVehicles")
+                        .HasColumnType("integer")
+                        .HasColumnName("active_vehicles");
+
+                    b.Property<DateTime>("CalculatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("calculated_at");
+
+                    b.Property<int>("ConvertedReferrals")
+                        .HasColumnType("integer")
+                        .HasColumnName("converted_referrals");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_id");
+
+                    b.Property<bool>("IsVip")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_vip");
+
+                    b.Property<Guid?>("ManualById")
+                        .HasColumnType("uuid")
+                        .HasColumnName("manual_by_id");
+
+                    b.Property<string>("ManualReason")
+                        .HasMaxLength(400)
+                        .HasColumnType("character varying(400)")
+                        .HasColumnName("manual_reason");
+
+                    b.Property<Guid?>("ManualTierId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("manual_tier_id");
+
+                    b.Property<DateTime?>("ManualUntil")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("manual_until");
+
+                    b.Property<int>("MonthsAsCustomer")
+                        .HasColumnType("integer")
+                        .HasColumnName("months_as_customer");
+
+                    b.Property<decimal?>("NpsAverage")
+                        .HasPrecision(4, 2)
+                        .HasColumnType("numeric(4,2)")
+                        .HasColumnName("nps_average");
+
+                    b.Property<DateTime?>("OutOfRuleSince")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("out_of_rule_since");
+
+                    b.Property<bool>("Overdue")
+                        .HasColumnType("boolean")
+                        .HasColumnName("overdue");
+
+                    b.Property<int?>("PreventiveAdherence")
+                        .HasColumnType("integer")
+                        .HasColumnName("preventive_adherence");
+
+                    b.Property<int>("Score")
+                        .HasColumnType("integer")
+                        .HasColumnName("score");
+
+                    b.Property<int>("ServicesLast12m")
+                        .HasColumnType("integer")
+                        .HasColumnName("services_last12m");
+
+                    b.Property<decimal>("SpentLast12m")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)")
+                        .HasColumnName("spent_last12m");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid?>("TierId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tier_id");
+
+                    b.Property<DateTime?>("TierSince")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("tier_since");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("VipById")
+                        .HasColumnType("uuid")
+                        .HasColumnName("vip_by_id");
+
+                    b.Property<bool?>("VipManual")
+                        .HasColumnType("boolean")
+                        .HasColumnName("vip_manual");
+
+                    b.Property<DateTime?>("VipOutOfRuleSince")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("vip_out_of_rule_since");
+
+                    b.Property<string>("VipReason")
+                        .HasMaxLength(400)
+                        .HasColumnType("character varying(400)")
+                        .HasColumnName("vip_reason");
+
+                    b.Property<DateTime?>("VipSince")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("vip_since");
+
+                    b.Property<DateTime?>("VipUntil")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("vip_until");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "CalculatedAt");
+
+                    b.HasIndex("TenantId", "CustomerId")
+                        .IsUnique();
+
+                    b.HasIndex("TenantId", "IsVip");
+
+                    b.HasIndex("TenantId", "TierId");
+
+                    b.ToTable("customer_tier_states", "auto");
+                });
+
+            modelBuilder.Entity("MareAuto.Domain.Entities.CustomerVipSettings", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("AnnounceToCustomer")
+                        .HasColumnType("boolean")
+                        .HasColumnName("announce_to_customer");
+
+                    b.Property<bool>("AutomaticEnabled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("automatic_enabled");
+
+                    b.Property<string>("BenefitsJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("benefits_json")
+                        .HasAnnotation("MareAuto:Jsonb", true);
+
+                    b.Property<string>("Color")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("color");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<bool>("Enabled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("enabled");
+
+                    b.Property<int>("GraceDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("grace_days");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("RulesJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("rules_json")
+                        .HasAnnotation("MareAuto:Jsonb", true);
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId")
+                        .IsUnique();
+
+                    b.ToTable("customer_vip_settings", "auto");
+                });
+
             modelBuilder.Entity("MareAuto.Domain.Entities.InboundMessage", b =>
                 {
                     b.Property<Guid>("Id")
@@ -5065,6 +5409,333 @@ namespace MareAuto.Infrastructure.Data.Migrations
                     b.ToTable("suppliers", "auto");
                 });
 
+            modelBuilder.Entity("MareAuto.Domain.Entities.TeamLevel", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Color")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("color");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("EffectsJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("effects_json")
+                        .HasAnnotation("MareAuto:Jsonb", true);
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("name");
+
+                    b.Property<int>("Order")
+                        .HasColumnType("integer")
+                        .HasColumnName("order");
+
+                    b.Property<string>("RequirementsJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("requirements_json")
+                        .HasAnnotation("MareAuto:Jsonb", true);
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "IsActive");
+
+                    b.HasIndex("TenantId", "Order");
+
+                    b.ToTable("team_levels", "auto");
+                });
+
+            modelBuilder.Entity("MareAuto.Domain.Entities.TeamLevelHistory", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("ActorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_id");
+
+                    b.Property<string>("ActorName")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("actor_name");
+
+                    b.Property<bool>("Automatic")
+                        .HasColumnType("boolean")
+                        .HasColumnName("automatic");
+
+                    b.Property<DateTime>("ChangedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("changed_at");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("FromLevelId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("from_level_id");
+
+                    b.Property<bool>("IsPromotion")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_promotion");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(400)
+                        .HasColumnType("character varying(400)")
+                        .HasColumnName("reason");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("ToLevelId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("to_level_id");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "UserId", "ChangedAt");
+
+                    b.ToTable("team_level_history", "auto");
+                });
+
+            modelBuilder.Entity("MareAuto.Domain.Entities.TeamMemberProfile", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime?>("CalculatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("calculated_at");
+
+                    b.Property<decimal?>("ChecklistCompletePercent")
+                        .HasPrecision(6, 2)
+                        .HasColumnType("numeric(6,2)")
+                        .HasColumnName("checklist_complete_percent");
+
+                    b.Property<int>("CompletedOrders")
+                        .HasColumnType("integer")
+                        .HasColumnName("completed_orders");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTime?>("LevelSince")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("level_since");
+
+                    b.Property<string>("MetricsJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("metrics_json")
+                        .HasAnnotation("MareAuto:Jsonb", true);
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("notes");
+
+                    b.Property<int>("NpsAnswers")
+                        .HasColumnType("integer")
+                        .HasColumnName("nps_answers");
+
+                    b.Property<decimal?>("NpsAverage")
+                        .HasPrecision(4, 2)
+                        .HasColumnType("numeric(4,2)")
+                        .HasColumnName("nps_average");
+
+                    b.Property<decimal?>("OnTimePercent")
+                        .HasPrecision(6, 2)
+                        .HasColumnType("numeric(6,2)")
+                        .HasColumnName("on_time_percent");
+
+                    b.Property<int>("Points")
+                        .HasColumnType("integer")
+                        .HasColumnName("points");
+
+                    b.Property<DateTime?>("SuggestedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("suggested_at");
+
+                    b.Property<Guid?>("SuggestedLevelId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("suggested_level_id");
+
+                    b.Property<string>("SuggestedReason")
+                        .HasMaxLength(400)
+                        .HasColumnType("character varying(400)")
+                        .HasColumnName("suggested_reason");
+
+                    b.Property<Guid?>("TeamLevelId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("team_level_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<decimal?>("TimeAdherencePercent")
+                        .HasPrecision(6, 2)
+                        .HasColumnType("numeric(6,2)")
+                        .HasColumnName("time_adherence_percent");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<decimal?>("WarrantyReturnPercent")
+                        .HasPrecision(6, 2)
+                        .HasColumnType("numeric(6,2)")
+                        .HasColumnName("warranty_return_percent");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "SuggestedLevelId");
+
+                    b.HasIndex("TenantId", "TeamLevelId");
+
+                    b.HasIndex("TenantId", "UserId")
+                        .IsUnique();
+
+                    b.ToTable("team_member_profiles", "auto");
+                });
+
+            modelBuilder.Entity("MareAuto.Domain.Entities.TechnicalLink", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Brand")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("brand");
+
+                    b.Property<string>("Category")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("category");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_user_id");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("kind");
+
+                    b.Property<DateTime?>("LastUsedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_used_at");
+
+                    b.Property<string>("ModelFamily")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("model_family");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("notes");
+
+                    b.Property<string>("System")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("system");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("character varying(160)")
+                        .HasColumnName("title");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<string>("Url")
+                        .IsRequired()
+                        .HasMaxLength(2048)
+                        .HasColumnType("character varying(2048)")
+                        .HasColumnName("url");
+
+                    b.Property<int>("UsageCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("usage_count");
+
+                    b.Property<int?>("YearFrom")
+                        .HasColumnType("integer")
+                        .HasColumnName("year_from");
+
+                    b.Property<int?>("YearTo")
+                        .HasColumnType("integer")
+                        .HasColumnName("year_to");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "Brand", "ModelFamily")
+                        .HasDatabaseName("ix_technical_links_tenant_marca");
+
+                    b.HasIndex("TenantId", "IsActive", "UsageCount", "CreatedAt")
+                        .HasDatabaseName("ix_technical_links_tenant_uso");
+
+                    b.ToTable("technical_links", "auto");
+                });
+
             modelBuilder.Entity("MareAuto.Domain.Entities.Tenant", b =>
                 {
                     b.Property<Guid>("Id")
@@ -5200,6 +5871,10 @@ namespace MareAuto.Infrastructure.Data.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
+
+                    b.Property<bool>("CustomerTiersEnabled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("customer_tiers_enabled");
 
                     b.Property<bool>("DailySummaryEnabled")
                         .HasColumnType("boolean")
@@ -5392,6 +6067,14 @@ namespace MareAuto.Infrastructure.Data.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("survey_enabled");
 
+                    b.Property<bool>("TeamLevelsEnabled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("team_levels_enabled");
+
+                    b.Property<bool>("TeamRankingPublic")
+                        .HasColumnType("boolean")
+                        .HasColumnName("team_ranking_public");
+
                     b.Property<TimeOnly>("TeamWindowEnd")
                         .HasColumnType("time without time zone")
                         .HasColumnName("team_window_end");
@@ -5403,6 +6086,10 @@ namespace MareAuto.Infrastructure.Data.Migrations
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
+
+                    b.Property<bool>("TiersEnabled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("tiers_enabled");
 
                     b.Property<DateTime?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")

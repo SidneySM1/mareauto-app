@@ -13,14 +13,15 @@
 // O degradê do Radar entra como ACENTO: cabeçalho do deck, headline do cartão, botão de Match e
 // borda do cartão em foco. O corpo fica em tokens semânticos, porque isto é lido no sol do pátio.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronUp, Eye, HelpCircle, List, MagicWand01, RefreshCw01, Rows01, XClose } from "@untitledui/icons";
+import { useNavigate, useSearchParams } from "react-router";
 import { Button } from "@/components/base/buttons/button";
 import { Select } from "@/components/base/select/select";
 import { MatchSheet } from "@/components/features/radar/match-sheet";
 import { NotApplicableSheet } from "@/components/features/radar/not-applicable-sheet";
 import { RadarCard } from "@/components/features/radar/radar-card";
+import { RadarFocusModal } from "@/components/features/radar/radar-focus-modal";
 import { RadarListMode } from "@/components/features/radar/radar-list-mode";
 import { RadarSidePanel } from "@/components/features/radar/radar-side-panel";
 import { ReelsDeck, usePrefersReducedMotion } from "@/components/features/radar/reels-deck";
@@ -36,15 +37,7 @@ import type { RadarPriority } from "@/lib/api/types";
 import { RADAR_PRIORITIES } from "@/lib/api/types";
 import { useAuth } from "@/lib/auth";
 import { radarPriorityLabel } from "@/lib/labels/base";
-import {
-    RADAR_SHORTCUTS,
-    RADAR_SIGNAL_CODES,
-    RADAR_SNOOZE_DAYS,
-    RADAR_TEXTS,
-    type RadarTone,
-    radarSignalLabel,
-    radarSnoozeLabel,
-} from "@/lib/labels/radar";
+import { RADAR_SHORTCUTS, RADAR_SIGNAL_CODES, RADAR_SNOOZE_DAYS, RADAR_TEXTS, type RadarTone, radarSignalLabel, radarSnoozeLabel } from "@/lib/labels/radar";
 import { notify } from "@/lib/notify";
 import { cx } from "@/utils/cx";
 
@@ -72,21 +65,19 @@ export default function RadarPage() {
         }
     });
 
-    const prioridade = (RADAR_PRIORITIES as readonly string[]).includes(params.get("prioridade") ?? "")
-        ? (params.get("prioridade") as RadarPriority)
-        : null;
+    const prioridade = (RADAR_PRIORITIES as readonly string[]).includes(params.get("prioridade") ?? "") ? (params.get("prioridade") as RadarPriority) : null;
     const sinal = RADAR_SIGNAL_CODES.includes(params.get("sinal") ?? "") ? params.get("sinal") : null;
     const incluirPuladas = params.get("puladas") === "true";
 
-    const filtro = useMemo<RadarFiltro>(
-        () => ({ prioridade, sinal, incluirPuladas, limite: 10 }),
-        [prioridade, sinal, incluirPuladas],
-    );
+    const filtro = useMemo<RadarFiltro>(() => ({ prioridade, sinal, incluirPuladas, limite: 10 }), [prioridade, sinal, incluirPuladas]);
 
     const [ativo, setAtivo] = useState(0);
     const [matchDe, setMatchDe] = useState<CartaoDoRadar | null>(null);
     const [naoSeAplicaDe, setNaoSeAplicaDe] = useState<CartaoDoRadar | null>(null);
     const [adiarDe, setAdiarDe] = useState<CartaoDoRadar | null>(null);
+    // Cartão em FOCO (clique no cartão ou no "Ver mais"): o mesmo cartão, com a descrição inteira
+    // e os chips/tarjas nas laterais. Ver `radar-focus-modal.tsx`.
+    const [focoDe, setFocoDe] = useState<CartaoDoRadar | null>(null);
     const [atalhosAbertos, setAtalhosAbertos] = useState(false);
     const [sucessoPorId, setSucessoPorId] = useState<Record<string, string>>({});
 
@@ -147,16 +138,13 @@ export default function RadarPage() {
         onSuccess: (resposta, { id }) => {
             const cartao = cartoes.find((c) => c.id === id);
             const nome = cartao?.cliente?.primeiroNome ?? "o cliente";
-            const texto = resposta.outbox
-                ? `Enviado para ${nome} · OS #${resposta.os.numero} em Contato`
-                : `OS #${resposta.os.numero} aberta em Contato`;
+            const texto = resposta.outbox ? `Enviado para ${nome} · OS #${resposta.os.numero} em Contato` : `OS #${resposta.os.numero} aberta em Contato`;
 
             setSucessoPorId((atual) => ({ ...atual, [id]: texto }));
             setMatchDe(null);
 
             notify.success(texto, "Abrir OS");
-            if (resposta.avisos.includes("sem_consentimento"))
-                notify.warning("Mensagem não enviada", "O cliente não autorizou mensagens de marketing.");
+            if (resposta.avisos.includes("sem_consentimento")) notify.warning("Mensagem não enviada", "O cliente não autorizou mensagens de marketing.");
 
             // Deixa o cartão mostrar o sucesso antes de a fila se refazer sem ele.
             window.setTimeout(() => {
@@ -177,8 +165,7 @@ export default function RadarPage() {
     });
 
     const regenerar = useMutation({
-        mutationFn: ({ id, tom, mensagemAtual }: { id: string; tom: RadarTone; mensagemAtual: string }) =>
-            radarApi.regenerar(id, tom, mensagemAtual),
+        mutationFn: ({ id, tom, mensagemAtual }: { id: string; tom: RadarTone; mensagemAtual: string }) => radarApi.regenerar(id, tom, mensagemAtual),
     });
 
     const pular = useMutation({
@@ -210,10 +197,7 @@ export default function RadarPage() {
             desfazer.current = id;
 
             if (resposta.sinaisParaRevisar?.length)
-                notify.warning(
-                    "Regra do Radar para revisar",
-                    `${radarSignalLabel(resposta.sinaisParaRevisar[0])} foi marcada três vezes seguidas.`,
-                );
+                notify.warning("Regra do Radar para revisar", `${radarSignalLabel(resposta.sinaisParaRevisar[0])} foi marcada três vezes seguidas.`);
 
             if (corpo.motivo === "WrongData") {
                 const cartao = cartoes.find((c) => c.id === id);
@@ -356,14 +340,7 @@ export default function RadarPage() {
             {/* O cabeçalho do deck é uma das superfícies que usam o degradê (como acento, translúcido). */}
             <div className="absolute inset-0 -z-10 bg-radar-soft" aria-hidden="true" />
 
-            <Button
-                color="tertiary"
-                size="lg"
-                className="min-h-11 min-w-11"
-                iconLeading={XClose}
-                aria-label="Sair do Radar"
-                onClick={() => navigate("/")}
-            />
+            <Button color="tertiary" size="lg" className="min-h-11 min-w-11" iconLeading={XClose} aria-label="Sair do Radar" onClick={() => navigate("/")} />
 
             <div className="min-w-0 flex-1 text-center">
                 <p className="text-sm font-semibold text-primary">
@@ -386,13 +363,7 @@ export default function RadarPage() {
                 </Button>
             )}
 
-            <Button
-                color="tertiary"
-                size="sm"
-                className="min-h-11"
-                iconLeading={modoLista ? Rows01 : List}
-                onClick={() => trocarModo(!modoLista)}
-            >
+            <Button color="tertiary" size="sm" className="min-h-11" iconLeading={modoLista ? Rows01 : List} onClick={() => trocarModo(!modoLista)}>
                 {modoLista ? "Deck" : "Lista"}
             </Button>
 
@@ -409,11 +380,8 @@ export default function RadarPage() {
                 `pointer-events-none` porque isto fica POR CIMA da área de rolagem: sem isso o dedo
                 que começasse o gesto em cima da alça não arrastaria nada. */}
             {!modoLista && cartoes.length > 1 && (
-                <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-x-0 -bottom-6 flex flex-col items-center gap-0.5 lg:hidden"
-                >
-                    <span className="bg-radar h-1 w-10 rounded-full opacity-70" />
+                <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 -bottom-6 flex flex-col items-center gap-0.5 lg:hidden">
+                    <span className="h-1 w-10 rounded-full bg-radar opacity-70" />
                     {ativo === 0 && (
                         <span className="flex flex-col items-center gap-0.5 text-quaternary">
                             <ChevronUp className={cx("size-3.5", !reduzirMovimento && "animate-bounce")} />
@@ -456,6 +424,17 @@ export default function RadarPage() {
 
     const sheets = (
         <>
+            <RadarFocusModal
+                cartao={focoDe}
+                enviando={match.isPending && matchDe?.id === focoDe?.id}
+                onClose={() => setFocoDe(null)}
+                onMatch={() => focoDe && setMatchDe(focoDe)}
+                onPular={() => focoDe && pular.mutate(focoDe.id)}
+                onAdiar={() => focoDe && setAdiarDe(focoDe)}
+                onNaoSeAplica={() => focoDe && setNaoSeAplicaDe(focoDe)}
+                onVerVeiculo={() => focoDe && verVeiculo(focoDe)}
+                onAbrirOs={abrirOs}
+            />
             {matchDe && (
                 <MatchSheet
                     open
@@ -560,6 +539,7 @@ export default function RadarPage() {
                             onNaoSeAplica={setNaoSeAplicaDe}
                             onVerVeiculo={verVeiculo}
                             onAbrirOs={abrirOs}
+                            onAbrirFoco={setFocoDe}
                         />
                     )}
                 </div>
@@ -636,9 +616,7 @@ export default function RadarPage() {
                             ativo={ativo}
                             onAtivoChange={setAtivo}
                             onExibido={registrarExibicao}
-                            rodape={
-                                <div className="w-full max-w-100">{vazio}</div>
-                            }
+                            rodape={<div className="w-full max-w-100">{vazio}</div>}
                         >
                             {(cartao, indice) => (
                                 <div className={cx("flex h-dvh items-center justify-center lg:h-full lg:px-6 lg:py-4", reduzirMovimento && "h-auto")}>
@@ -654,6 +632,7 @@ export default function RadarPage() {
                                             onNaoSeAplica={() => setNaoSeAplicaDe(cartao)}
                                             onVerVeiculo={() => verVeiculo(cartao)}
                                             onAbrirOs={abrirOs}
+                                            onAbrirFoco={() => setFocoDe(cartao)}
                                         />
                                     </div>
                                 </div>
@@ -700,10 +679,7 @@ function Filtros({
                 placeholder="Todas"
                 size="sm"
                 className={empilhado ? "w-full" : "w-40"}
-                options={[
-                    { id: "", label: "Todas" },
-                    ...RADAR_PRIORITIES.map((p) => ({ id: p, label: radarPriorityLabel(p) })),
-                ]}
+                options={[{ id: "", label: "Todas" }, ...RADAR_PRIORITIES.map((p) => ({ id: p, label: radarPriorityLabel(p) }))]}
                 value={prioridade ?? ""}
                 onChange={(valor) => onTrocar("prioridade", valor || null)}
             />
@@ -713,10 +689,7 @@ function Filtros({
                 placeholder="Todos"
                 size="sm"
                 className={empilhado ? "w-full" : "w-56"}
-                options={[
-                    { id: "", label: "Todos" },
-                    ...RADAR_SIGNAL_CODES.map((codigo) => ({ id: codigo, label: radarSignalLabel(codigo) })),
-                ]}
+                options={[{ id: "", label: "Todos" }, ...RADAR_SIGNAL_CODES.map((codigo) => ({ id: codigo, label: radarSignalLabel(codigo) }))]}
                 value={sinal ?? ""}
                 onChange={(valor) => onTrocar("sinal", valor || null)}
             />
@@ -734,9 +707,5 @@ function Contador({ rotulo, valor }: { rotulo: string; valor: number }) {
 }
 
 function Banner({ texto }: { texto: string }) {
-    return (
-        <p className="rounded-lg bg-warning-primary px-3 py-2 text-xs text-warning-primary ring-1 ring-warning_subtle ring-inset">
-            {texto}
-        </p>
-    );
+    return <p className="ring-warning_subtle rounded-lg bg-warning-primary px-3 py-2 text-xs text-warning-primary ring-1 ring-inset">{texto}</p>;
 }

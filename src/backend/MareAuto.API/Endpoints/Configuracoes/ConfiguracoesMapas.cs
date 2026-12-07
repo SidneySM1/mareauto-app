@@ -55,7 +55,10 @@ public static class ConfiguracoesMapas
         s.CommissionEnabled,
         s.SurveyEnabled,
         s.RadarEnabled,
-        s.MultiBranchEnabled);
+        s.MultiBranchEnabled,
+        s.TiersEnabled,
+        s.CustomerTiersEnabled,
+        s.TeamLevelsEnabled);
 
     public static ParametrosResponse Parametros(TenantSettings s) => new(
         s.QuoteValidityDays,

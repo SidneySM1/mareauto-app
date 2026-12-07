@@ -27,6 +27,14 @@ public sealed class ConfiguracoesMapasTests
         nameof(TenantSettings.SurveyEnabled),
         nameof(TenantSettings.RadarEnabled),
         nameof(TenantSettings.MultiBranchEnabled),
+        // Níveis (NIVEIS.md): as três primeiras são flags de MÓDULO e vivem no `PUT /configuracoes/modulos`
+        // como as outras seis. `TeamRankingPublic` não é parâmetro geral da oficina: é opção do módulo
+        // `niveis` e tem rota própria (`PUT /api/niveis/equipe/ranking`, API §25.1) — publicá-la aqui
+        // criaria dois lugares para ligar o mesmo mural.
+        nameof(TenantSettings.TiersEnabled),
+        nameof(TenantSettings.CustomerTiersEnabled),
+        nameof(TenantSettings.TeamLevelsEnabled),
+        nameof(TenantSettings.TeamRankingPublic),
         nameof(TenantSettings.DeliveryTermText),
         nameof(TenantSettings.CheckInTermText),
         nameof(TenantSettings.ComplaintChipsJson),
@@ -79,9 +87,14 @@ public sealed class ConfiguracoesMapasTests
         Assert.True(modulos.Pesquisa);     // padrão ligado
         Assert.True(modulos.Radar);        // padrão ligado
         Assert.False(modulos.Filiais);
+        // Níveis: a chave do módulo nasce desligada; os dois lados nascem LIGADOS por baixo, para
+        // quem liga o módulo já ver as duas coisas sem caçar dois toggles escondidos.
+        Assert.False(modulos.Niveis);
+        Assert.True(modulos.NiveisCliente);
+        Assert.True(modulos.NiveisEquipe);
 
-        // As seis chaves de ModulosFlags (types.ts) e nada mais.
-        Assert.Equal(6, typeof(ModulosResponse).GetProperties().Length);
+        // As nove chaves de ModulosFlags (types.ts) e nada mais.
+        Assert.Equal(9, typeof(ModulosResponse).GetProperties().Length);
     }
 
     [Fact]

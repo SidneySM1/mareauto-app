@@ -170,6 +170,33 @@ public static class Permissoes
         public const string Convidar = "equipe.convidar";
     }
 
+
+    /// <summary>
+    /// Módulo `niveis` (NIVEIS.md), flag <c>TiersEnabled</c>. Separado em quatro chaves porque são
+    /// quatro decisões diferentes: ver o selo (quase todos), mexer na régua (dono e gerente),
+    /// marcar alguém de Cliente+ na mão (dono e gerente, e é auditado) e ver o número DO OUTRO na
+    /// equipe — este último `p` para os demais papéis: cada um sempre vê o próprio.
+    /// </summary>
+    public static class Niveis
+    {
+        public const string Ver = "niveis.ver";
+        public const string Editar = "niveis.editar";
+        public const string MarcarVip = "niveis.marcar_vip";
+        public const string EquipeVer = "niveis.equipe_ver";
+    }
+
+    /// <summary>
+    /// Biblioteca técnica (`tecnico`): manual, diagrama e vista explodida — **só LINK**, nada
+    /// hospedado (APIS-EXTERNAS-VERIFICADAS §8). Ver é de todo mundo que põe a mão no carro,
+    /// inclusive Auxiliar e Estoquista: diagrama na baia é ferramenta de trabalho, não informação
+    /// sensível. Guardar link é de quem cuida do acervo (Dono, Gerente, Recepção e Mecânico) —
+    /// quem acha o diagrama certo é quem está com o carro na frente.
+    /// </summary>
+    public static class Tecnico
+    {
+        public const string Ver = "tecnico.ver";
+        public const string Editar = "tecnico.editar";
+    }
     public static class Configuracoes
     {
         public const string Editar = "configuracoes.editar";
@@ -267,6 +294,12 @@ public static class Permissoes
         (Configuracoes.Editar,              "XX------"),
         (Configuracoes.Modulos,             "X-------"),
         (Auditoria.Ver,                     "XX------"),
+        (Niveis.Ver,                        "XXXXXXXL"),
+        (Niveis.Editar,                     "XX------"),
+        (Niveis.MarcarVip,                  "XX------"),
+        (Niveis.EquipeVer,                  "XXpppppp"),
+        (Tecnico.Ver,                       "XXXXXXXX"),
+        (Tecnico.Editar,                    "XXX-X---"),
     ];
 
     /// <summary>Flags (marcador <c>f</c>): chave → papéis afetados e qual campo de <c>TenantSettings</c> decide.</summary>

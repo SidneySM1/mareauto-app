@@ -634,3 +634,21 @@ A integração uazapi está `enabled`/`Ok` no tenant de demonstração. Um `POST
 ### Observado uma vez, sem reprodução: `configuracoes/index.test.tsx`
 
 Numa execução da suíte do front (a que rodou junto com o `prettier --write` no mesmo comando), `"/configuracoes · render das oito abas > a aba oficina renderiza sem lançar"` falhou; a mensagem não foi capturada. Em 4 execuções seguintes, incluindo o arquivo isolado, passou — 645/645. Fica registrado sem causa atribuída: o helper `renderizar()` faz `await import("@/pages/configuracoes/index")` DENTRO do teste, e import frio sob carga é candidato a estourar o timeout de 5 s do vitest. Se voltar, hoistar o import ou subir `testTimeout` — não antes, porque mudar os dois sem evidência só mascara.
+
+### CORREÇÃO: o SQLite dos testes ACEITA `HasFilter` (índice parcial)
+
+Estas notas afirmavam, em vários lugares, que índice parcial não cabe na configuração da entidade porque "o SQLite dos testes não aceita `HasFilter`". **É falso**, e eu repeti isso em quatro prompts de agente hoje. O SQLite tem índice parcial desde a versão 3.8.0.
+
+A prova está na própria base, sem guarda de provedor nenhuma:
+
+- `CustomerConfiguration` → `.HasFilter("document IS NOT NULL")`
+- `NotificationConfiguration` → `.HasFilter("read_at IS NULL")`
+- `OutboxMessageConfiguration` → `.HasFilter("idempotency_key IS NOT NULL")`
+
+Os três são incondicionais, passam pelo `EnsureCreated` das fixtures SQLite e a suíte inteira (2.174 testes) está verde. Se o provedor recusasse, toda fixture que cria `Customer` explodiria no arranque.
+
+**O que a crença custou**, e que vale revisitar quando alguém mexer nesses arquivos: `PaymentChargeConfiguration`, `QuoteConfiguration`, `RadarSuggestionConfiguration` e `ReminderConfiguration` trocaram índice parcial por índice comum ou o escreveram à mão na migration, e `NiveisEquipe/TeamMemberProfileConfiguration` acabou de nascer com o mesmo contorno (índice completo em `suggested_level_id`, que é minoria das linhas). Nenhum está errado — só mais largo que precisava. **Os comentários desses cinco arquivos repetem a afirmação falsa**: quem passar por eles, corrija o comentário junto.
+
+A restrição real do SQLite é outra, e mais estreita: o filtro tem de ser determinístico e só referenciar colunas da própria tabela. `WHERE coluna IS NOT NULL` e `WHERE coluna = 'valor'` cabem. **GIN continua sendo só do PostgreSQL** — essa parte da nota está certa e segue valendo.
+
+Como isto passou tanto tempo: a afirmação nasceu de um erro real de migration gerada à mão (atributo manual, outro problema), foi anotada como se fosse limitação do provedor, e ninguém testou de novo — cada agente novo recebia a nota como fato verificado. Lição que vale além deste caso: **nota sobre limitação de ferramenta precisa de data e de como foi verificada**, senão ela se propaga sozinha.

@@ -66,6 +66,17 @@ public sealed record CartaoDoRadar(
     int? KmEstimado,
     bool KmEhEstimado,
     bool Enviavel,
+    /// <summary>
+    /// POR QUE não dá para mandar: <c>"sem_contato"</c> (cliente sem telefone),
+    /// <c>"sem_whatsapp"</c> (telefone que não é WhatsApp) ou <c>"sem_autorizacao"</c> (o cliente
+    /// PEDIU para não receber). <c>null</c> quando não falta nada.
+    ///
+    /// Existe porque a tela não tem como adivinhar: <c>Customer.PhoneIsWhatsApp</c> nasce
+    /// <c>true</c>, então cliente SEM TELEFONE nenhum chegava no front com "tem WhatsApp" e a badge
+    /// dizia "Não quer mensagens" — acusando o cliente de uma recusa que nunca houve. Quem tem os
+    /// três dados é o servidor; então é o servidor que diz qual deles falta.
+    /// </summary>
+    string? MotivoNaoEnviavel,
     bool IaFallback,
     DateTime ExpiraEm,
     bool PuladaPorMim,

@@ -35,6 +35,8 @@ export * from "./labels/configuracoes";
 export * from "./labels/relatorios";
 export * from "./labels/estoque";
 export * from "./labels/radar";
+export * from "./labels/niveis";
+export * from "./labels/tecnico";
 // Os três usos de IA da OS (IA-01/02/03). Todos os nomes têm prefixo `IA_`/`ia` justamente para não
 // colidir com `URGENCY_*` de `labels/orcamento` — nome repetido aqui não dá erro, deixa o nome
 // INDEFINIDO em quem importa do barril.

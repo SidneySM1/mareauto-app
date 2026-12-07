@@ -17,7 +17,10 @@ using MareAuto.API.Endpoints.Agenda;
 using MareAuto.API.Endpoints.Manutencao;
 using MareAuto.API.Endpoints.Mensagens;
 using MareAuto.API.Endpoints.Orcamento;
+using MareAuto.API.Endpoints.Niveis;
+using MareAuto.API.Endpoints.NiveisEquipe;
 using MareAuto.API.Endpoints.Os;
+using MareAuto.API.Endpoints.Tecnico;
 using MareAuto.API.Endpoints.Pesquisa;
 using MareAuto.API.Endpoints.Radar;
 using MareAuto.API.Endpoints.Relatorios;
@@ -112,6 +115,20 @@ try
     builder.Services.AddRelatorios();
     builder.Services.AddBusca();       // depois de AddClientes: reusa o ICustomerSearchService de lá
     builder.Services.AddAuditoria();
+
+    // Níveis (NIVEIS.md), os dois lados. A ORDEM importa: cada lado registra a porta real
+    // (`ITierReader`, `ITeamLevelReader`) e os consumidores registram a NEUTRA com `TryAdd`. Se a
+    // neutra entrar primeiro, ela ganha e nenhum selo aparece — sem erro nenhum, que é o pior tipo
+    // de falha. Por isso os dois `Add` vêm aqui, antes de qualquer `…Neutro()`.
+    builder.Services.AddNiveisCliente();
+    builder.Services.AddNiveisEquipe();
+
+    // O hook de seed dos níveis é do INTEGRADOR (os dois lados compartilham a ordem: a régua no
+    // provisionamento, o recálculo depois de TUDO), então quem registra é aqui e não o `Add` de um
+    // dos lados — ver SeedData.Niveis.cs.
+    SeedData.RegistrarHooksNiveis();
+
+    builder.Services.AddTecnico();     // biblioteca técnica (só link); sem flag, sem worker
 
     // ── Hospedagem ──
     builder.ConfigurarAutenticacao();

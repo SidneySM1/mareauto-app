@@ -10,9 +10,9 @@
 // MONTA e que o conteúdo que importa aparece no HTML. Qualquer `throw` em tempo de render (slot
 // faltando, `undefined.algo`, hook fora de provider) vira teste vermelho.
 import { StrictMode } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
 import { RadarCard } from "@/components/features/radar/radar-card";
 import { RadarListMode } from "@/components/features/radar/radar-list-mode";
@@ -99,6 +99,7 @@ const cartao: CartaoDoRadar = {
     kmEstimado: 148200,
     kmEhEstimado: true,
     enviavel: true,
+    motivoNaoEnviavel: null,
     iaFallback: true,
     expiraEm: "2026-12-14T03:00:00Z",
     puladaPorMim: false,
@@ -111,13 +112,29 @@ const detalhe: DetalheDoRadar = {
         { id: "o-1", numero: 1180, status: "Delivered", statusRotulo: "Entregue", entregueEm: "2026-03-14", km: 137800, total: 489.9, resumo: "Revisão" },
     ],
     plano: [
-        { id: "p-1", tipo: "Pastilhas de freio", status: "Overdue", statusRotulo: "Vencida", ultimaEm: "2025-11-20", ultimoKm: 137800, proximaEm: null, proximoKm: 147800 },
+        {
+            id: "p-1",
+            tipo: "Pastilhas de freio",
+            status: "Overdue",
+            statusRotulo: "Vencida",
+            ultimaEm: "2025-11-20",
+            ultimoKm: 137800,
+            proximaEm: null,
+            proximoKm: 147800,
+        },
     ],
-    mensagens: [
-        { id: "m-1", evento: "radar.matched", corpo: "Oi Sidney…", status: "Sent", enviadaEm: "2026-10-02T12:00:00Z" },
-    ],
+    mensagens: [{ id: "m-1", evento: "radar.matched", corpo: "Oi Sidney…", status: "Sent", enviadaEm: "2026-10-02T12:00:00Z" }],
     sugestoesAnteriores: [
-        { id: "s-0", prioridade: "Medium", status: "Expired", statusRotulo: "Expirada", headline: "Civic 2008 de Sidney: alinhamento", geradaEm: "2026-09-01T03:00:00Z", decididaEm: null, motivo: null },
+        {
+            id: "s-0",
+            prioridade: "Medium",
+            status: "Expired",
+            statusRotulo: "Expirada",
+            headline: "Civic 2008 de Sidney: alinhamento",
+            geradaEm: "2026-09-01T03:00:00Z",
+            decididaEm: null,
+            motivo: null,
+        },
     ],
 };
 
@@ -172,10 +189,21 @@ describe("RadarCard", () => {
         expect(html).toContain("Sugestão automática");
     });
 
-    // Duas tarjas diferentes, porque mandam a recepção para lugares diferentes: cadastro a arrumar
-    // num caso, vontade do cliente no outro.
-    it("cliente sem WhatsApp vira 'Registrar contato' e a tarja fala do cadastro", () => {
-        const semZap = { ...cartao, enviavel: false, cliente: { ...cartao.cliente!, temWhatsApp: false } };
+    // TRÊS tarjas, porque mandam a recepção para lugares diferentes — e quem decide qual é o
+    // SERVIDOR (`motivoNaoEnviavel`). A tela já decidiu isto sozinha por `temWhatsApp`, que nasce
+    // `true` no cadastro, e acusava cliente sem telefone de "não querer mensagens".
+    it("cliente sem telefone nenhum diz 'Sem contato', não 'Não quer mensagens'", () => {
+        const semContato = { ...cartao, enviavel: false, motivoNaoEnviavel: "sem_contato" as const };
+        const html = render(<RadarCard cartao={semContato} />);
+
+        expect(html).toContain("Registrar contato");
+        expect(html).toContain("Sem contato");
+        // A acusação só aparece quando o cliente de fato recusou.
+        expect(html).not.toContain("Não quer mensagens");
+    });
+
+    it("telefone que não é WhatsApp fala do cadastro", () => {
+        const semZap = { ...cartao, enviavel: false, motivoNaoEnviavel: "sem_whatsapp" as const };
         const html = render(<RadarCard cartao={semZap} />);
 
         expect(html).toContain("Registrar contato");
@@ -183,8 +211,8 @@ describe("RadarCard", () => {
         expect(html).not.toContain(">Match<");
     });
 
-    it("cliente COM WhatsApp que não autorizou marketing tem tarja própria", () => {
-        const semOptIn = { ...cartao, enviavel: false, cliente: { ...cartao.cliente!, temWhatsApp: true } };
+    it("cliente que PEDIU para não receber tem tarja própria", () => {
+        const semOptIn = { ...cartao, enviavel: false, motivoNaoEnviavel: "sem_autorizacao" as const };
         const html = render(<RadarCard cartao={semOptIn} />);
 
         expect(html).toContain("Não quer mensagens");
@@ -192,6 +220,69 @@ describe("RadarCard", () => {
         expect(html).not.toContain("Sem WhatsApp");
     });
 
+    it("sem motivo do servidor, nenhuma tarja é inventada", () => {
+        const html = render(<RadarCard cartao={{ ...cartao, enviavel: false, motivoNaoEnviavel: null }} />);
+
+        expect(html).toContain("Registrar contato");
+        expect(html).not.toContain("Sem contato");
+        expect(html).not.toContain("Não quer mensagens");
+    });
+
+    // ── Descrição de uma linha + foco ──────────────────────────────────────
+    //
+    // O pedido do dono: no deck a descrição disputava altura com os chips e as tarjas e sobrava
+    // cortada. Agora é UMA linha com "Ver mais", e o texto inteiro vive no foco — onde os chips e
+    // as tarjas saem do cartão e vão para as laterais.
+
+    it("no deck a descrição fica em UMA linha, com 'Ver mais'", () => {
+        const html = render(<RadarCard cartao={cartao} onAbrirFoco={() => {}} />);
+
+        expect(html).toContain("line-clamp-1");
+        expect(html).toContain("Ver mais");
+        // Três linhas era o desenho antigo.
+        expect(html).not.toContain("line-clamp-3");
+    });
+
+    /** Só as classes do `<article>` — o `cursor-pointer` dos botões internos não conta. */
+    function classesDoCartao(html: string) {
+        return /<article[^>]*class="([^"]*)"/.exec(html)?.[1] ?? "";
+    }
+
+    it("sem quem abrir o foco, o cartão não finge ser clicável nem oferece 'Ver mais'", () => {
+        const html = render(<RadarCard cartao={cartao} />);
+
+        expect(classesDoCartao(html)).not.toContain("cursor-pointer");
+        expect(html).not.toContain("Ver mais");
+    });
+
+    it("com foco disponível, o cartão inteiro vira alvo de clique", () => {
+        const html = render(<RadarCard cartao={cartao} onAbrirFoco={() => {}} />);
+
+        expect(classesDoCartao(html)).toContain("cursor-pointer");
+    });
+    it("no foco a descrição aparece inteira e os chips/tarjas saem do cartão", () => {
+        const html = render(<RadarCard cartao={cartao} expandido onAbrirFoco={() => {}} />);
+
+        expect(html).toContain(cartao.body);
+        expect(html).not.toContain("line-clamp-1");
+        expect(html).not.toContain("Ver mais");
+        // O chip de evidência e a tarja de "Sugestão automática" são das laterais agora.
+        expect(html).not.toContain("Sugestão automática");
+        // Pelo `aria-label` do chip, e não pelo rótulo dele: o texto "Pastilhas de freio vencidas"
+        // também aparece DENTRO da descrição, então procurar o rótulo testaria a coisa errada.
+        expect(html).not.toContain("Ver de onde veio");
+        // Mas o cartão continua sendo o cartão: foto, headline e as ações.
+        expect(html).toContain(cartao.headline);
+        expect(html).toContain("Pular");
+    });
+
+    it("o rodapé de ações é o mesmo no foco — dá para dar Match de lá", () => {
+        const html = render(<RadarCard cartao={cartao} expandido />);
+
+        expect(html).toContain("Match");
+        expect(html).toContain("Não se aplica");
+        expect(html).toContain("Ver veículo");
+    });
     it("mostra o texto de sucesso no lugar dos botões depois do Match", () => {
         const html = render(<RadarCard cartao={cartao} sucesso="Enviado para Sidney · OS #1234 em Contato" />);
 
@@ -233,14 +324,7 @@ describe("modo lista", () => {
 
     it("lista vazia não quebra", () => {
         const html = render(
-            <RadarListMode
-                cartoes={[]}
-                onMatch={() => {}}
-                onPular={() => {}}
-                onAdiar={() => {}}
-                onNaoSeAplica={() => {}}
-                onVerVeiculo={() => {}}
-            />,
+            <RadarListMode cartoes={[]} onMatch={() => {}} onPular={() => {}} onAdiar={() => {}} onNaoSeAplica={() => {}} onVerVeiculo={() => {}} />,
         );
 
         expect(html).toContain("<ul");

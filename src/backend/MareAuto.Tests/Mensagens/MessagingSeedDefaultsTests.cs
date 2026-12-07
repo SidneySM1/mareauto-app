@@ -7,15 +7,15 @@ using Microsoft.EntityFrameworkCore;
 namespace MareAuto.Tests.Mensagens;
 
 /// <summary>
-/// Catálogo semeado (PLANO §4.1; NOTIFICACOES §3–4): tem de ser exatamente 59 regras, sem chave
+/// Catálogo semeado (PLANO §4.1; NOTIFICACOES §3–4): tem de ser exatamente 63 regras, sem chave
 /// repetida, com template para todo canal que a regra usa e sem variável fora do catálogo de §2.
 /// </summary>
 public sealed class MessagingSeedDefaultsTests : MensagensTestBase
 {
     [Fact]
-    public void O_catalogo_tem_exatamente_59_eventos()
+    public void O_catalogo_tem_exatamente_63_eventos()
     {
-        Assert.Equal(59, MessagingSeedDefaults.TotalDeEventos);
+        Assert.Equal(63, MessagingSeedDefaults.TotalDeEventos);
         Assert.Equal(MessagingSeedDefaults.TotalDeEventos, MessagingSeedDefaults.Eventos.Count);
     }
 
@@ -28,13 +28,13 @@ public sealed class MessagingSeedDefaultsTests : MensagensTestBase
     }
 
     [Fact]
-    public async Task O_seed_cria_59_regras_e_os_templates_no_tenant()
+    public async Task O_seed_cria_63_regras_e_os_templates_no_tenant()
     {
         await using var db = NovoDb();
 
         await SeedData.SeedMensagensAsync(db, TenantId, default);
 
-        Assert.Equal(59, await db.NotificationRules.IgnoreQueryFilters().CountAsync(r => r.TenantId == TenantId));
+        Assert.Equal(63, await db.NotificationRules.IgnoreQueryFilters().CountAsync(r => r.TenantId == TenantId));
         Assert.Equal(MessagingSeedDefaults.TotalDeTemplates,
             await db.MessageTemplates.IgnoreQueryFilters().CountAsync(t => t.TenantId == TenantId));
     }
@@ -58,7 +58,7 @@ public sealed class MessagingSeedDefaultsTests : MensagensTestBase
 
         await SeedData.SeedMensagensAsync(db, TenantId, default);
 
-        Assert.Equal(59, await db.NotificationRules.IgnoreQueryFilters().CountAsync(r => r.TenantId == TenantId));
+        Assert.Equal(63, await db.NotificationRules.IgnoreQueryFilters().CountAsync(r => r.TenantId == TenantId));
         Assert.Equal("Texto da oficina", template.Body);
         Assert.False(regra.Enabled);
     }
@@ -74,7 +74,7 @@ public sealed class MessagingSeedDefaultsTests : MensagensTestBase
     }
 
     [Fact]
-    public void Eventos_de_marketing_sao_exatamente_os_quatro_do_documento()
+    public void Eventos_de_marketing_sao_exatamente_os_do_documento()
     {
         var marketing = MessagingSeedDefaults.Eventos.Where(e => e.Marketing).Select(e => e.Key).OrderBy(k => k, StringComparer.Ordinal);
 

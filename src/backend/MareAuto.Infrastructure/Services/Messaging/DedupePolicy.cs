@@ -21,7 +21,14 @@ public sealed class DedupePolicy
 
     /// <summary>Eventos que somam no teto semanal de marketing (NOTIFICACOES §5 item 3).</summary>
     public static readonly string[] EventosDeMarketing =
-        ["radar.matched", "maintenance.due", "warranty.expiring", "customer.birthday"];
+    [
+        "radar.matched", "maintenance.due", "warranty.expiring", "customer.birthday",
+        // Níveis (NIVEIS.md): "você subiu de nível" e "agora você é Cliente+" são mensagem de
+        // RELACIONAMENTO, não aviso de serviço — então contam no teto semanal junto com as outras.
+        // Deixar de fora faria o cliente que subiu de degrau e fez aniversário na mesma semana
+        // receber quatro mensagens de agrado, que é exatamente o que o teto existe para evitar.
+        "customer.tier_up", "customer.vip_granted",
+    ];
 
     /// <summary>Janela do teto de marketing.</summary>
     public static readonly TimeSpan JanelaDeMarketing = TimeSpan.FromDays(7);

@@ -41,12 +41,31 @@ internal static class RadarMapas
             s.EstimatedKm,
             s.KmEstimated,
             s.Sendable,
+            MotivoNaoEnviavel(cliente),
             s.AiFallback,
             s.ExpiresAt,
             s.PuladaPor(usuarioId),
             s.ShownCount);
     }
 
+
+    /// <summary>
+    /// Qual dado falta para poder mandar WhatsApp (a ordem importa: o que falta PRIMEIRO é o que a
+    /// badge mostra). Espelha <c>RadarContexto.Enviavel</c> — telefone preenchido, telefone que é
+    /// WhatsApp e consentimento de marketing — e é lido do cliente DE AGORA, não do que estava
+    /// gravado quando a sugestão nasceu.
+    ///
+    /// "Não quer mensagens" é acusação séria: só sai quando o cliente tem telefone, tem WhatsApp e
+    /// ainda assim pediu para não receber. Faltando o telefone, o que falta é CONTATO.
+    /// </summary>
+    internal static string? MotivoNaoEnviavel(Customer? c)
+    {
+        if (c is null) return "sem_contato";
+        if (string.IsNullOrWhiteSpace(c.Phone)) return "sem_contato";
+        if (!c.PhoneIsWhatsApp) return "sem_whatsapp";
+        if (!c.WhatsAppMarketingAllowed) return "sem_autorizacao";
+        return null;
+    }
     internal static SinalDoRadar Sinal(RadarSignal sinal) =>
         new(sinal.Code,
             sinal.Priority,

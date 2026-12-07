@@ -61,13 +61,7 @@ export const NOT_APPLICABLE_REASON_EFFECTS: Record<NotApplicableReason, string> 
 };
 
 /** Ordem dos motivos no sheet: do mais comum para o menos (TELAS §5.5). */
-export const NOT_APPLICABLE_REASONS: NotApplicableReason[] = [
-    "DoneElsewhere",
-    "VehicleSold",
-    "WrongData",
-    "CustomerDeclined",
-    "Other",
-];
+export const NOT_APPLICABLE_REASONS: NotApplicableReason[] = ["DoneElsewhere", "VehicleSold", "WrongData", "CustomerDeclined", "Other"];
 
 /** Opções de adiamento (RAD-05); 30 é o padrão. */
 export const RADAR_SNOOZE_DAYS = [7, 30, 90] as const;
@@ -136,8 +130,7 @@ export const RADAR_SOURCE_LABELS: Record<string, string> = {
     Customer: "Cliente",
 };
 
-export const radarSourceLabel = (entidade: string | null | undefined) =>
-    (entidade && RADAR_SOURCE_LABELS[entidade]) || "Histórico";
+export const radarSourceLabel = (entidade: string | null | undefined) => (entidade && RADAR_SOURCE_LABELS[entidade]) || "Histórico";
 
 /** Textos de estado do deck (TELAS §5.6) num lugar só, porque a tela e o modo lista usam os mesmos. */
 export const RADAR_TEXTS = {
@@ -151,10 +144,15 @@ export const RADAR_TEXTS = {
     semWhatsapp: "WhatsApp desconectado: o Match continua e a mensagem fica na fila de envio.",
     semIa: "IA indisponível: os textos saem no modo automático.",
     chipAutomatico: "Sugestão automática",
-    // Duas tarjas, e não uma só, porque mandam a recepção para lugares diferentes: "sem WhatsApp" é
-    // cadastro para arrumar; "não quer mensagens" é vontade do cliente, que ninguém arruma. Dizer
-    // "sem WhatsApp" para quem TEM WhatsApp e só não autorizou faria alguém tentar corrigir o
-    // telefone e descobrir que já estava certo.
+    // TRÊS tarjas, e não duas, porque mandam a recepção para lugares diferentes: "sem contato" é
+    // cadastro vazio, "sem WhatsApp" é telefone que não é WhatsApp (as duas se arrumam no cadastro),
+    // e "não quer mensagens" é vontade do cliente, que ninguém arruma.
+    //
+    // Qual aparece é decisão do SERVIDOR (`motivoNaoEnviavel`), não desta tela. Antes a tela
+    // adivinhava por `temWhatsApp`, que nasce `true` no cadastro: cliente sem telefone nenhum
+    // aparecia como "Não quer mensagens" — acusando de uma recusa que nunca houve, e mandando a
+    // recepção procurar um "não" que não existia.
+    semContato: "Sem contato",
     semWhatsappNoCliente: "Sem WhatsApp",
     semAutorizacao: "Não quer mensagens",
     offline: "Sem conexão. As ações entram na fila e saem quando a internet voltar.",

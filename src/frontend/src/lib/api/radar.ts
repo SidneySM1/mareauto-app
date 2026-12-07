@@ -81,6 +81,9 @@ export interface ServicoDoRadar {
     preco: number;
 }
 
+/** Por que o Match não manda mensagem — quem decide é o servidor (`RadarMapas.MotivoNaoEnviavel`). */
+export type MotivoNaoEnviavel = "sem_contato" | "sem_whatsapp" | "sem_autorizacao";
+
 /** Cartão do deck (item de `GET /api/radar/fila`). */
 export interface CartaoDoRadar {
     id: string;
@@ -98,6 +101,12 @@ export interface CartaoDoRadar {
     kmEhEstimado: boolean;
     /** Falso = cliente sem WhatsApp/consentimento: o Match vira "Registrar contato". */
     enviavel: boolean;
+    /**
+     * QUAL dado falta (decidido no servidor, API §14): `"sem_contato"`, `"sem_whatsapp"` ou
+     * `"sem_autorizacao"`; `null` quando não falta nada. A tela não infere — ela mostrava
+     * "Não quer mensagens" para cliente sem telefone nenhum, porque `temWhatsApp` nasce `true`.
+     */
+    motivoNaoEnviavel: MotivoNaoEnviavel | null;
     /** Texto veio do fallback determinístico — mostra o chip "Sugestão automática". */
     iaFallback: boolean;
     expiraEm: string;
@@ -360,8 +369,7 @@ export const radarApi = {
      * Contador de exibição. O deck junta os eventos e manda de vez em quando: um POST por cartão
      * rolado gastaria dados do mecânico no 4G do pátio por nada.
      */
-    exibida: (id: string, vezes = 1) =>
-        request<void>(`${base}/sugestoes/${id}/exibida`, { method: "POST", body: { vezes } }),
+    exibida: (id: string, vezes = 1) => request<void>(`${base}/sugestoes/${id}/exibida`, { method: "POST", body: { vezes } }),
 
     previa: (id: string) => request<PreviaDoRadar>(`${base}/sugestoes/${id}/previa`),
 
@@ -372,24 +380,20 @@ export const radarApi = {
             body: { tom, mensagemAtual },
         }),
 
-    match: (id: string, corpo: MatchRequest) =>
-        request<MatchResponse>(`${base}/sugestoes/${id}/match`, { method: "POST", body: corpo }),
+    match: (id: string, corpo: MatchRequest) => request<MatchResponse>(`${base}/sugestoes/${id}/match`, { method: "POST", body: corpo }),
 
     pular: (id: string) => request<DecisaoResponse>(`${base}/sugestoes/${id}/pular`, { method: "POST" }),
 
-    adiar: (id: string, dias: number) =>
-        request<DecisaoResponse>(`${base}/sugestoes/${id}/adiar`, { method: "POST", body: { dias } }),
+    adiar: (id: string, dias: number) => request<DecisaoResponse>(`${base}/sugestoes/${id}/adiar`, { method: "POST", body: { dias } }),
 
-    naoSeAplica: (id: string, corpo: NaoSeAplicaRequest) =>
-        request<DecisaoResponse>(`${base}/sugestoes/${id}/nao-se-aplica`, { method: "POST", body: corpo }),
+    naoSeAplica: (id: string, corpo: NaoSeAplicaRequest) => request<DecisaoResponse>(`${base}/sugestoes/${id}/nao-se-aplica`, { method: "POST", body: corpo }),
 
     desfazer: (id: string) => request<DecisaoResponse>(`${base}/sugestoes/${id}/desfazer`, { method: "POST" }),
 
     /** "Gerar mais agora" (Dono/Gerente), até 3×/dia → `429 limite_geracao_diaria`. */
     gerar: () => request<GerarResponse>(`${base}/gerar`, { method: "POST" }),
 
-    metricas: (de?: string, ate?: string) =>
-        request<MetricasDoRadar>(`${base}/metricas`, { query: { de, ate } }),
+    metricas: (de?: string, ate?: string) => request<MetricasDoRadar>(`${base}/metricas`, { query: { de, ate } }),
 
     alertasDeRegra: () => request<AlertaDeRegra[]>(`${base}/regras/alertas`),
 };
@@ -397,13 +401,9 @@ export const radarApi = {
 /** Chaves do TanStack Query: `["radar", tenantId, ...]` (CONTEXTO §5.2). */
 export const radarKeys = {
     todas: (tenantId: string | null | undefined) => ["radar", tenantId ?? null] as const,
-    fila: (tenantId: string | null | undefined, filtro: RadarFiltro) =>
-        ["radar", tenantId ?? null, "fila", filtro] as const,
-    detalhe: (tenantId: string | null | undefined, id: string) =>
-        ["radar", tenantId ?? null, "sugestao", id] as const,
-    previa: (tenantId: string | null | undefined, id: string) =>
-        ["radar", tenantId ?? null, "previa", id] as const,
-    metricas: (tenantId: string | null | undefined, de?: string, ate?: string) =>
-        ["radar", tenantId ?? null, "metricas", de ?? null, ate ?? null] as const,
+    fila: (tenantId: string | null | undefined, filtro: RadarFiltro) => ["radar", tenantId ?? null, "fila", filtro] as const,
+    detalhe: (tenantId: string | null | undefined, id: string) => ["radar", tenantId ?? null, "sugestao", id] as const,
+    previa: (tenantId: string | null | undefined, id: string) => ["radar", tenantId ?? null, "previa", id] as const,
+    metricas: (tenantId: string | null | undefined, de?: string, ate?: string) => ["radar", tenantId ?? null, "metricas", de ?? null, ate ?? null] as const,
     alertas: (tenantId: string | null | undefined) => ["radar", tenantId ?? null, "regras"] as const,
 };

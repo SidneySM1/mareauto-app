@@ -42,6 +42,7 @@ import {
 import { useAuth } from "@/lib/auth";
 import { type AbaDeConfiguracoes, CFG_ABAS } from "@/lib/labels/configuracoes";
 import { notify } from "@/lib/notify";
+import { NiveisAtalho } from "@/pages/niveis/routes";
 
 /** Qual aba cada permissão exige. "modulos" é a única fora de `configuracoes.editar`. */
 function abaPermitida(aba: AbaDeConfiguracoes, podeModulos: boolean) {
@@ -163,14 +164,30 @@ export default function ConfiguracoesPage() {
 
                     {aba === "modulos" &&
                         (podeModulos ? (
-                            <ModulosPanel
-                                dados={dados}
-                                podeEditar={dados.permissoes.modulos}
-                                salvando={modulos.isPending}
-                                avisos={avisos}
-                                erro={erro}
-                                onSalvar={(body) => modulos.mutate(body)}
-                            />
+                            <div className="flex flex-col gap-4">
+                                <ModulosPanel
+                                    dados={dados}
+                                    podeEditar={dados.permissoes.modulos}
+                                    salvando={modulos.isPending}
+                                    avisos={avisos}
+                                    erro={erro}
+                                    onSalvar={(body) => modulos.mutate(body)}
+                                />
+                                {/* Ligar o módulo e não ter onde configurar a régua é meio caminho: o
+                                    atalho aparece aqui, logo abaixo do toggle que acabou de ser ligado.
+                                    A tela é do módulo `niveis`; daqui sai só o atalho. */}
+                                {dados.modulos.niveis && (
+                                    <section className="flex flex-col items-start gap-3 rounded-xl bg-primary p-4 shadow-xs ring-1 ring-secondary lg:p-5">
+                                        <div className="flex flex-col gap-1">
+                                            <h3 className="text-md font-semibold text-primary">Níveis e Cliente+</h3>
+                                            <p className="text-sm text-tertiary">
+                                                A régua do cliente e da equipe: quais degraus existem, a condição de cada um e a marca Cliente+.
+                                            </p>
+                                        </div>
+                                        <NiveisAtalho />
+                                    </section>
+                                )}
+                            </div>
                         ) : (
                             <ErrorState
                                 title="Só o dono mexe nos módulos"

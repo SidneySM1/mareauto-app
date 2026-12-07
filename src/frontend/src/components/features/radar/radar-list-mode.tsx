@@ -20,6 +20,8 @@ export interface RadarListModeProps {
     onNaoSeAplica: (cartao: CartaoDoRadar) => void;
     onVerVeiculo: (cartao: CartaoDoRadar) => void;
     onAbrirOs?: (osId: string) => void;
+    /** Clique no cartão (fora dos botões) abre o foco — mesmo comportamento do deck. */
+    onAbrirFoco?: (cartao: CartaoDoRadar) => void;
 }
 
 export function RadarListMode({
@@ -32,6 +34,7 @@ export function RadarListMode({
     onNaoSeAplica,
     onVerVeiculo,
     onAbrirOs,
+    onAbrirFoco,
 }: RadarListModeProps) {
     return (
         <ul className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
@@ -48,6 +51,7 @@ export function RadarListMode({
                         onNaoSeAplica={() => onNaoSeAplica(cartao)}
                         onVerVeiculo={() => onVerVeiculo(cartao)}
                         onAbrirOs={onAbrirOs}
+                        onAbrirFoco={onAbrirFoco ? () => onAbrirFoco(cartao) : undefined}
                         className="w-full"
                     />
                 </li>

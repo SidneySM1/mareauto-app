@@ -50,7 +50,10 @@ public sealed record ModulosResponse(
     bool Comissao,
     bool Pesquisa,
     bool Radar,
-    bool Filiais);
+    bool Filiais,
+    bool Niveis,
+    bool NiveisCliente,
+    bool NiveisEquipe);
 
 /// <summary>Parâmetros de <c>TenantSettings</c> (DOMINIO §2.2) menos as flags de módulo.</summary>
 public sealed record ParametrosResponse(

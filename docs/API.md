@@ -675,11 +675,12 @@ Opt-out público (`/api/public/optout/{token}`) é do módulo `clientes` — ver
 | 400 | `pagamento_pendente` · `aceite_incompleto` · `km_saida_invalido` | Entrega |
 | 400 | `mensagem_longa` · `variavel_desconhecida` | Templates/mensagens |
 | 400 | `cobranca_nao_emitida` | Cobrança PIX: sem intermediário configurado, credencial recusada, provedor fora do ar ou cliente sem CPF/CNPJ (o Asaas exige). A mensagem é o texto que a recepção lê; `409` com o mesmo code quando a cobrança já não está aberta |
-| 400 | `url_invalida` · `url_bloqueada` · `papel_nao_permitido` · `ultimo_owner` · `admin_key_invalida`(401) | Config/equipe |
+| 400 | `motivo_obrigatorio` · `regra_invalida` · `degrau_base_obrigatorio` | Níveis (§25): mexer na mão sem motivo, regra que o avaliador não entende, tentativa de apagar o degrau de ordem 1 |
+| 400 | `url_invalida` (também na biblioteca técnica, §26: link que não é http/https) · `url_bloqueada` · `papel_nao_permitido` · `ultimo_owner` · `admin_key_invalida`(401) | Config/equipe |
 | 401 | `nao_autenticado` · `credenciais_invalidas` · `token_expirado` | Auth |
 | 403 | `sem_permissao` · `modulo_desligado` · `usuario_inativo` | |
 | 404 | `nao_encontrado` · `placa_nao_encontrada` · `cep_nao_encontrado` · `convite_invalido` · `link_invalido` | |
-| 409 | `cobranca_nao_emitida` (cobrança já fechada) · `conflito_edicao` · `transicao_invalida` · `os_aberta_para_veiculo` · `placa_duplicada` · `documento_duplicado` · `email_ja_cadastrado` · `conflito_agenda` · `estoque_com_reservas` · `sugestao_invalida` · `orcamento_ja_respondido` · `pesquisa_respondida` · `entrega_nao_disponivel` · `entrega_ja_assinada` · `fipe_sem_codigos` | |
+| 409 | `niveis_desligado` (módulo `niveis` desligado) · `degrau_em_uso` (degrau com cliente fixado na mão) · `cobranca_nao_emitida` (cobrança já fechada) · `conflito_edicao` · `transicao_invalida` · `os_aberta_para_veiculo` · `placa_duplicada` · `documento_duplicado` · `email_ja_cadastrado` · `conflito_agenda` · `estoque_com_reservas` · `sugestao_invalida` · `orcamento_ja_respondido` · `pesquisa_respondida` · `entrega_nao_disponivel` · `entrega_ja_assinada` · `fipe_sem_codigos` | |
 | 410 | `convite_expirado` · `link_expirado` · `orcamento_expirado` | |
 | 413 | `arquivo_grande` | |
 | 429 | `muitas_requisicoes` · `limite_geracao_diaria` | |
@@ -693,3 +694,72 @@ Opt-out público (`/api/public/optout/{token}`) é do módulo `clientes` — ver
 | 400 ou 409 | `operacao_invalida` | Ação que o estado atual não permite, fora da máquina de estados da OS. **400 por padrão; 409 quando o conflito é com outro registro** (é o caso da garantia já acionada e do pedido de peça já encerrado). Quem devolve 409 diz no corpo com o que conflita |
 
 Os três códigos do módulo `orcamento` (`desconto_requer_aprovacao`, `orcamento_ja_respondido`, `orcamento_expirado`) já estavam nesta tabela, mas **não existiam em `Erros.Codigos`**, então nasceram como texto solto dentro do módulo. Agora existem como constante. A lição vale para o próximo: esta tabela é o contrato, `Erros.Codigos` é a implementação, e as duas precisam ser conferidas uma contra a outra ao fechar cada onda.
+
+---
+
+## 25. Níveis (`/api/niveis`) — módulo `niveis` (flag `TiersEnabled`)
+
+> Entra depois da §24 de propósito: a §24 é apêndice e já é citada por número em outros documentos. Os códigos de erro novos estão lá dentro, na tabela consolidada.
+
+Três assuntos no mesmo módulo (NIVEIS.md): a **escada do cliente**, a **marca Cliente+ (VIP, separada da escada)** e o **nível da equipe**. Com `TiersEnabled=false` toda rota aqui responde `409 niveis_desligado` — e nenhuma outra tela do sistema muda.
+
+**Dois `config` e não um** (`/cliente/config` e `/equipe/config`): os dois lados ligam e desligam separados (`CustomerTiersEnabled`, `TeamLevelsEnabled`) e cada um é de um dono no código. A tela de Configurações › Níveis chama os dois, uma aba cada.
+
+**O selo NÃO se busca por aqui em lista.** Card do cliente, cabeçalho da OS, card do Radar e resultado da busca recebem o selo **embutido no DTO do próprio módulo** (`{degrau:{nome,cor,ordem}, vip:bool}`), resolvido no servidor pela porta `ITierReader`. Uma chamada por linha de lista seria N+1 no celular da recepção.
+
+### 25.1 Régua (`niveis.editar`)
+
+| Método | Rota | Descrição |
+|---|---|---|
+| GET | `/api/niveis/cliente/config` | `{ligado, degraus:[{id, nome, ordem, cor, regras, beneficios, ativo, clientes}], vip:{ligado, nome, cor, automaticoLigado, regras, beneficios, carenciaDias, avisarCliente, clientes}, metricas:[{campo, rotulo, tipo, unidade}], calculadoEm}`. `metricas` é o catálogo de campos do editor de regra — a tela monta o editor a partir dele, sem lista fixa no front |
+| GET | `/api/niveis/equipe/config` | `{ligado, rankingPublico, niveis:[{id, nome, ordem, cor, requisitos, efeitos, ativo, pessoas}], metricas:[{campo, rotulo, tipo, unidade, alvo, faixa}], calculadoEm}` |
+| PUT | `/api/niveis/cliente/degraus` | A escada INTEIRA de uma vez: `{degraus:[{id?, nome, ordem, cor, regras, beneficios, ativo}]}`. Vem como bloco porque renomear, reordenar e mexer no número é uma edição só. O degrau de ordem 1 é a base, não tem regra e não pode sair |
+| PUT | `/api/niveis/cliente/vip` | `{ligado?, nome?, cor?, automaticoLigado?, regras?, beneficios?, carenciaDias?, avisarCliente?}` |
+| POST | `/api/niveis/cliente/simular` | Mesmo corpo do PUT (escada e/ou VIP), **sem salvar** → `{degraus:[{nome, ordem, clientes, de:[{degrau, quantos}]}], vip:{quantos, ganham, perdem}}`: quantos clientes caem em cada degrau e quem muda. É a exigência de NIVEIS §5.7 — a oficina vê o efeito antes de aplicar |
+| PUT | `/api/niveis/equipe/niveis` | Igual à escada do cliente, com `requisitos` e `efeitos` |
+| PUT | `/api/niveis/equipe/ranking` | `{publico}` — o mural (NIVEIS §3.4, opt-in) |
+| POST | `/api/niveis/recalcular` | Roda o cálculo agora, sem esperar as 02:00. Idempotente |
+
+### 25.2 Cliente (`niveis.ver`; escrever exige `niveis.editar` / `niveis.marcar_vip`)
+
+| Método | Rota | Descrição |
+|---|---|---|
+| GET | `/api/niveis/clientes/{clienteId}` | `{degrau:{id, nome, cor, ordem}, manual:{degrauId, ate, motivo}?, vip:{marcado, desde, manual, ate, motivo}, beneficios:[{chave, rotulo, valor, fonte:"degrau"\|"vip"}], metricas:{…}, score, calculadoEm, historico:[{de, para, motivo, automatico, por, em}]}`. `beneficios` já vem **resolvido pelo melhor-dos-dois** (NIVEIS §2.4) e cada linha diz de onde veio |
+| POST | `/api/niveis/clientes/{clienteId}/degrau` | `{degrauId, motivo, ate?}` — fixa o degrau na mão (`niveis.editar`). Motivo obrigatório |
+| DELETE | `/api/niveis/clientes/{clienteId}/degrau` | Devolve o cliente ao cálculo automático |
+| POST | `/api/niveis/clientes/{clienteId}/vip` | `{marcar, motivo, ate?}` (`niveis.marcar_vip`). `marcar: false` **desmarca e mantém desmarcado** mesmo que a regra automática bata: a decisão humana fica gravada, não só a marca |
+
+### 25.3 Equipe (`niveis.equipe_ver`)
+
+| Método | Rota | Descrição |
+|---|---|---|
+| GET | `/api/niveis/equipe` | Lista. Papel sem `Total` (modo `p`) recebe **só a própria linha**, a não ser que `TeamRankingPublic` esteja ligado |
+| GET | `/api/niveis/equipe/{userId}` | `{nivel, pontos, nivelDesde, metricas:[{campo, rotulo, valor, alvo, faixa, peso, conta}], historico:[…]}`. `conta` é a conta aberta de como o número saiu — cada um sempre vê a sua |
+| GET | `/api/niveis/equipe/pendentes` | `niveis.editar`. Quedas que o worker SUGERIU e esperam confirmação humana (NIVEIS §3.4: o worker sugere, o gerente aplica) |
+| POST | `/api/niveis/equipe/{userId}/nivel` | `niveis.editar`. `{nivelId, motivo}` — aplica subida ou confirma queda. Motivo obrigatório, sempre auditado |
+
+**Aderência ao tempo padrão é FAIXA, não corrida** (NIVEIS §3.2): a métrica devolve `alvo` e `faixa`, e a tela mostra a faixa saudável. Premiar "quanto menor, melhor" paga serviço mal feito.
+
+---
+
+## 26. Biblioteca técnica (`/api/tecnico`) — módulo `tecnico`, **só link**
+
+Manual, diagrama elétrico, vista explodida, tabela de torque. **Nada é hospedado** (APIS-EXTERNAS-VERIFICADAS §8): esse conteúdo é licenciado, e guardar cópia põe a oficina em risco de direito autoral. O módulo faz duas coisas, as duas sem hospedar nada:
+
+1. **Buscas prontas** — monta a URL que cai no lugar certo a partir do veículo que já está na tela. Diagrama vai para a **aba de imagens** do buscador (diagrama é imagem) e vídeo vai para o YouTube. O ganho sobre buscar à mão é não ter de digitar "Honda CG 160 Fan 2018" com a chave de roda na outra mão.
+2. **Acervo de links da oficina** — o que ela achou e quer achar de novo, classificado por marca/família/ano/categoria/sistema. Só URL, título e observação.
+
+Sem flag de módulo: não custa nada ligado e não há o que configurar.
+
+| Método | Rota | Permissão | Descrição |
+|---|---|---|---|
+| GET | `/api/tecnico/buscas?veiculoId=&sistema=&buscador=` | `tecnico.ver` | `{veiculo:{marca, familia, ano, categoria}, sistemas:[…], buscas:[{tipo, rotulo, termo, url}]}`. Sem `veiculoId`, aceita `marca`/`familia`/`ano`/`categoria` soltos (veículo que ainda não existe). **Veículo sem nenhum dado devolve `buscas: []`** — botão que leva a uma busca vazia queima a confiança na tela |
+| GET | `/api/tecnico/links?veiculoId=&marca=&familia=&ano=&sistema=&tipo=&q=&page=&pageSize=` | `tecnico.ver` | Links do acervo que **servem para aquele veículo**: campo nulo no link = "serve para qualquer um". Ordem: mais usados primeiro, depois mais recentes — o acervo se organiza pelo uso |
+| POST | `/api/tecnico/links` | `tecnico.editar` | `{titulo, url, tipo, marca?, familia?, anoDe?, anoAte?, categoria?, sistema?, observacao?}` → `400 url_invalida` para o que não é `http(s)` |
+| PUT | `/api/tecnico/links/{id}` | `tecnico.editar` | Mesmos campos |
+| DELETE | `/api/tecnico/links/{id}` | `tecnico.editar` | Inativa (o link pode estar citado numa OS antiga) |
+| POST | `/api/tecnico/links/{id}/usei` | `tecnico.ver` | Conta um uso e marca a data. É o que faz o link bom subir na lista — e `tecnico.ver` de propósito: quem usa é o mecânico, que não edita o acervo |
+
+**Tipos de link**: `manual`, `diagrama`, `vista_explodida`, `torque`, `boletim`, `procedimento_proprio`, `video`, `outro`. `procedimento_proprio` é o que com o tempo vira o acervo da casa — e o único que a oficina de fato produz.
+
+**Integração paga opcional (futuro)**: se o dono assinar um fornecedor (Autodata, Alldata, TecDoc), ele entra na tela de Integrações como o provedor de placa, e `GET /api/tecnico/buscas` passa a consultá-lo antes dos buscadores. Sem assinatura, o módulo funciona com o acervo da própria oficina — que é o caso de hoje.

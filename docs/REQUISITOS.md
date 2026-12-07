@@ -38,7 +38,7 @@
 | `configuracoes` | Oficina, módulos, parâmetros, termos, chips de queixa, baias/horários, checklists, intervalos (abas de Configurações) | não | — | — | — |
 | `auditoria` | Tela de auditoria sobre `ActivityLog` (filtros, diff, CSV) | não | — | — | — |
 | `filiais` | Multi-filial | sim (P2) | `MultiBranchEnabled` | desligado | Uma filial implícita (`Branch.IsDefault`) |
-| `niveis` | Níveis de cliente ("Cliente+") e níveis da equipe — classificação automática, benefícios e efeitos | sim (P2) | `TiersEnabled` (+ `CustomerTiersEnabled` e `TeamLevelsEnabled`) | desligado | Nenhum selo, desconto por nível, prioridade ou comissão por nível; tudo segue como hoje. Especificação em `NIVEIS.md` |
+| `niveis` | Escada de nível do cliente, **marca Cliente+ (VIP, separada da escada)** e níveis da equipe — classificação automática, benefícios e efeitos | sim (P2) | `TiersEnabled` (+ `CustomerTiersEnabled`, `TeamLevelsEnabled` e `TeamRankingPublic`) | desligado | Nenhum selo, desconto por nível, prioridade ou comissão por nível; tudo segue como hoje. Especificação em `NIVEIS.md` |
 
 ## 2. Requisitos por módulo
 
@@ -309,6 +309,21 @@
 | TST-05 | xUnit: cálculo do plano preventivo (km projetado, DueSoon/Overdue, correção de km ignorada). | P0 |
 | TST-06 | vitest: máscaras (placa, telefone, dinheiro, km, CPF/CNPJ), `labels.ts` cobre todos os status/enums, `permissions.ts` espelha a matriz. | P0 |
 
+
+### 2.25 NIV · Níveis e Cliente+ (opcional, desligado) — `NIVEIS.md`
+
+| ID | Título | Prio | Critérios de aceite | Eventos |
+|---|---|---|---|---|
+| NIV-01 | Escada do cliente | P2 | `CustomerTier` com ordem, nome, cor, regra e benefícios; degrau de ordem 1 é a base ("todo mundo"), sem regra e não removível. Métricas de janela móvel de 12 meses recalculadas todo dia, todas vindas de dado que já existe (NIVEIS §1.2). Queda com carência de 60 dias. Override manual com motivo obrigatório e validade, auditado. | `customer.tier_up`, `customer.tier_down` (só interno) |
+| NIV-02 | **Cliente+ é marca VIP, separada do nível** | P2 | `CustomerVipSettings` (uma linha por oficina) com nome, cor, condição configurável e benefícios próprios. **Convive com qualquer degrau**: dá para ser base e Cliente+, ou Ouro sem ser Cliente+. Nasce com o automático DESLIGADO — por padrão é marca na mão. Marca posta na mão nenhum worker tira; desmarcar na mão também fica gravado como decisão humana. | `customer.vip_granted`, `customer.vip_removed` (só interno) |
+| NIV-03 | Benefício de duas fontes | P2 | Degrau e Cliente+ concedem benefícios ao mesmo tempo; o efetivo é **o melhor dos dois, benefício por benefício, nunca a soma**. Desconto: o maior percentual (e o manual da OS, maior ainda, continua vencendo). Cortesias: união. A ficha do cliente mostra de qual fonte veio cada benefício. | — |
+| NIV-04 | Simular antes de salvar | P2 | `POST /api/niveis/cliente/simular` com a régua da tela, **sem gravar**, devolve quantos clientes cairiam em cada degrau e quantos ganham/perdem a marca. A oficina não descobre o efeito depois de aplicar. | — |
+| NIV-05 | Níveis da equipe | P2 | `TeamLevel` com requisitos e efeitos (comissão, sugestão de atribuição, limite de desconto, marcar "Pronto" sem conferência). Janela de 90 dias, **só métricas que a pessoa controla** (peça atrasada, cliente que sumiu e orçamento recusado ficam fora); prazo cumprido desconta o tempo em "aguardando peças"; aderência ao tempo padrão é **faixa saudável, não corrida**. | — |
+| NIV-06 | Queda da equipe é decisão humana | P2 | O job SUGERE a queda e ela espera em `GET /api/niveis/equipe/pendentes`; quem aplica é Dono ou Gerente, com motivo. Subida pode ser automática. | — |
+| NIV-07 | Privacidade do número da equipe | P2 | Cada um sempre vê o próprio número com a conta aberta de como saiu; o do outro, só Dono e Gerente — a não ser que `TeamRankingPublic` (opt-in, desligado) esteja ligado. | — |
+| NIV-08 | Nível não vaza para o cliente | P2 | Selo nunca aparece em página pública (`/p/*`). A única comunicação ao cliente é a SUBIDA de degrau ou o ganho da marca, só com consentimento de marketing e só se a oficina ligou o aviso. Queda e perda nunca são comunicadas. | — |
+| NIV-09 | Selo embutido, não consultado em lista | P2 | Card do cliente, cabeçalho da OS, card do Radar e resultado da busca recebem `{degrau, vip}` **dentro do DTO do próprio módulo**, resolvido no servidor pela porta `ITierReader`. Uma chamada por linha seria N+1 no celular da recepção. | — |
+| NIV-10 | Desligado é invisível | P2 | Com `TiersEnabled=false`, toda rota de `/api/niveis` responde `409 niveis_desligado`, nenhum selo aparece, nenhum desconto/prioridade/comissão por nível é aplicado, e **nada no resto do sistema muda de comportamento**. | — |
 ## 3. Matriz de permissões (papel × ação)
 
 Chaves de `Permissoes` (constantes aninhadas por módulo em `API/Common/Permissoes.cs`, arquivo único da fundação). ✓ = permitido; `f` = depende de flag em `TenantSettings`; `p` = só o próprio (OS atribuída / próprio perfil); `L` = leitura.
@@ -382,6 +397,11 @@ Chaves de `Permissoes` (constantes aninhadas por módulo em `API/Common/Permisso
 | `configuracoes.editar` | ✓ | ✓ | — | — | — | — | — | — |
 | `configuracoes.modulos` | ✓ | — | — | — | — | — | — | — |
 | `auditoria.ver` | ✓ | ✓ | — | — | — | — | — | — |
+| `niveis.ver` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | L |
+| `niveis.editar` / `niveis.marcar_vip` | ✓ | ✓ | — | — | — | — | — | — |
+| `niveis.equipe_ver` | ✓ | ✓ | p | p | p | p | p | p |
+| `tecnico.ver` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `tecnico.editar` | ✓ | ✓ | ✓ | — | ✓ | — | — | — |
 | `admin.tenants` | header `X-Admin-Key` (fora de papel) | | | | | | | |
 
 Regras adicionais: Mecânico não vê custo de peça nem comissão alheia; Auxiliar nunca envia orçamento nem marca Pronto; Financeiro e Estoquista têm leitura de OS; `MechanicAssistant` só aponta tempo nos itens atribuídos a ele ou à OS do seu mecânico.

@@ -13,7 +13,7 @@
 //
 // 3. OS ALVOS DO RODAPÉ SÃO GRANDES (Pular 56 px, Match 64 px) e ficam LONGE um do outro: a ação
 //    que manda mensagem para um cliente não pode estar a um polegar de distância da que descarta.
-import { type FC, useEffect, useState } from "react";
+import { type FC, type MouseEvent as ReactMouseEvent, useEffect, useState } from "react";
 import { Calendar, Car01, Clock, Heart, SkipForward, XClose, Zap } from "@untitledui/icons";
 import { Button } from "@/components/base/buttons/button";
 import { EvidenceChip } from "@/components/features/radar/evidence-chip";
@@ -30,6 +30,13 @@ export interface RadarCardProps {
     variante?: "deck" | "lista";
     /** Cartão em foco no deck: ganha a borda no degradê e o brilho. */
     ativo?: boolean;
+    /**
+     * Modo FOCO (dentro do `RadarFocusModal`): a descrição aparece inteira e os chips/tarjas saem
+     * do cartão — lá eles ficam nas laterais. O formato do cartão é o mesmo; só o miolo respira.
+     */
+    expandido?: boolean;
+    /** Abre o foco. Chamado pelo "Ver mais" e pelo clique no cartão fora dos botões. */
+    onAbrirFoco?: () => void;
     enviando?: boolean;
     /** Texto de sucesso depois do Match ("Enviado para Sidney · OS #1234 em Contato"). */
     sucesso?: string | null;
@@ -77,8 +84,10 @@ export function RadarCard({
     cartao,
     variante = "deck",
     ativo = false,
+    expandido = false,
     enviando = false,
     sucesso = null,
+    onAbrirFoco,
     onMatch,
     onPular,
     onAdiar,
@@ -93,7 +102,24 @@ export function RadarCard({
     const [imagemOk, setImagemOk] = useState<"carregando" | "ok" | "falhou">(veiculo?.imagemUrl ? "carregando" : "falhou");
     // Imagem quase quadrada é logo da marca, não foto do carro — ver o onLoad abaixo.
     const [quadrada, setQuadrada] = useState(false);
-    const [corpoAberto, setCorpoAberto] = useState(false);
+
+    const abrirFoco = onAbrirFoco ?? (() => {});
+
+    /**
+     * Clique no cartão abre o foco — MENOS em cima de botão, link ou qualquer coisa clicável.
+     * Sem este `closest`, tocar em "Pular" abriria o foco junto, e tocar num chip de evidência
+     * abriria a OS E o foco.
+     *
+     * O `<article>` continua sendo `<article>`, sem `role="button"`: ele tem botões dentro, e
+     * elemento clicável dentro de elemento clicável é armadilha de leitor de tela. O clique no
+     * cartão é conveniência de mouse/dedo; quem navega por teclado chega pelo "Ver mais", que é um
+     * botão de verdade.
+     */
+    function cliqueNoCartao(e: ReactMouseEvent<HTMLElement>) {
+        if (!onAbrirFoco || expandido) return;
+        if ((e.target as HTMLElement).closest("button, a, input, select, textarea, [role='button']")) return;
+        onAbrirFoco();
+    }
 
     useEffect(() => {
         setImagemOk(veiculo?.imagemUrl ? "carregando" : "falhou");
@@ -118,23 +144,23 @@ export function RadarCard({
         <article
             data-sugestao={cartao.id}
             aria-label={cartao.headline}
+            onClick={cliqueNoCartao}
             className={cx(
                 "relative flex flex-col overflow-hidden bg-primary",
-                deck
-                    ? // h-dvh + snap-start: uma sugestão por tela, rolagem com encaixe (TELAS §5.1).
-                      "h-dvh w-full snap-start snap-always lg:h-auto lg:max-h-[85vh] lg:rounded-2xl lg:shadow-xl"
-                    : "h-full rounded-2xl ring-1 ring-secondary ring-inset",
-                deck && ativo && "lg:ring-radar lg:glow-radar",
+                expandido
+                    ? // No foco quem manda na altura é o modal: o cartão ocupa o que recebeu.
+                      "h-full max-h-[85dvh] rounded-2xl shadow-xl"
+                    : deck
+                      ? // h-dvh + snap-start: uma sugestão por tela, rolagem com encaixe (TELAS §5.1).
+                        "h-dvh w-full snap-start snap-always lg:h-auto lg:max-h-[85vh] lg:rounded-2xl lg:shadow-xl"
+                      : "h-full rounded-2xl ring-1 ring-secondary ring-inset",
+                deck && ativo && !expandido && "lg:ring-radar lg:glow-radar",
+                onAbrirFoco && !expandido && "cursor-pointer",
                 className,
             )}
         >
             {/* ── Metade superior: a foto do modelo ───────────────────────── */}
-            <div
-                className={cx(
-                    "relative shrink-0 overflow-hidden bg-secondary",
-                    deck ? "h-[42dvh] min-h-45 lg:h-64" : "h-36",
-                )}
-            >
+            <div className={cx("relative shrink-0 overflow-hidden bg-secondary", deck ? "h-[42dvh] min-h-45 lg:h-64" : "h-36")}>
                 {veiculo?.imagemUrl && imagemOk !== "falhou" && (
                     <img
                         src={veiculo.imagemUrl}
@@ -193,9 +219,7 @@ export function RadarCard({
             {/* ── Corpo ──────────────────────────────────────────────────── */}
             <div className={cx("flex min-h-0 flex-1 flex-col gap-2.5 px-4", deck ? "pt-1 pb-2" : "py-3")}>
                 {/* `text-radar` recorta o degradê no texto: é o único lugar do corpo com cor de marca. */}
-                <h2 className={cx("text-radar font-semibold", deck ? "text-xl lg:text-2xl" : "text-md")}>
-                    {cartao.headline}
-                </h2>
+                <h2 className={cx("text-radar font-semibold", deck ? "text-xl lg:text-2xl" : "text-md")}>{cartao.headline}</h2>
 
                 <p className="text-sm text-tertiary">{linhaDoVeiculo}</p>
 
@@ -211,52 +235,55 @@ export function RadarCard({
                     </p>
                 )}
 
-                <div className={cx("min-h-0", deck && "overflow-y-auto")}>
-                    <p
-                        className={cx(
-                            "text-md whitespace-pre-line text-secondary",
-                            !corpoAberto && deck && "line-clamp-3",
-                            !corpoAberto && !deck && "line-clamp-2",
+                {/* ── Descrição: UMA linha, e o resto no foco ──────────────
+                    Antes eram 3 linhas com "ver mais" que expandia aqui dentro, e aí a descrição
+                    disputava altura com os chips e as tarjas no mesmo cartão. Uma linha + "Ver mais"
+                    devolve o espaço para o que identifica o veículo, e o texto inteiro ganha uma
+                    tela só dele. */}
+                {expandido ? (
+                    <div className="min-h-0 flex-1 overflow-y-auto">
+                        <p className="text-md whitespace-pre-line text-secondary">{cartao.body}</p>
+                    </div>
+                ) : (
+                    <div className="flex items-baseline gap-1.5">
+                        <p className="line-clamp-1 min-w-0 flex-1 text-md text-secondary">{cartao.body}</p>
+                        {/* "Ver mais" só existe se houver foco para abrir: botão que não faz nada é
+                            pior que texto cortado. Sem ele, a linha única continua valendo — o resto
+                            da descrição aparece na ficha do veículo. */}
+                        {onAbrirFoco && (
+                            <button
+                                type="button"
+                                onClick={abrirFoco}
+                                className="shrink-0 text-sm font-medium text-brand-secondary outline-focus-ring focus-visible:outline-2"
+                            >
+                                Ver mais
+                            </button>
                         )}
-                    >
-                        {cartao.body}
-                    </p>
-                    {cartao.body.length > 150 && (
-                        <button
-                            type="button"
-                            onClick={() => setCorpoAberto((v) => !v)}
-                            className="mt-0.5 text-sm font-medium text-brand-secondary outline-focus-ring focus-visible:outline-2"
-                        >
-                            {corpoAberto ? "ver menos" : "ver mais"}
-                        </button>
-                    )}
-                </div>
+                    </div>
+                )}
 
-                {/* Chips de evidência: roláveis, para o quarto não sumir em 390 px. */}
-                {chips.length > 0 && (
-                    <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 scrollbar-hide!">
+                {/* Chips de evidência e tarjas SAEM no modo foco: lá eles ficam nas laterais, para a
+                    descrição ter a tela. Ver `radar-focus-modal.tsx`. */}
+                {!expandido && chips.length > 0 && (
+                    <div className="-mx-4 scrollbar-hide! flex gap-2 overflow-x-auto px-4 pb-1">
                         {chips.map((sinal) => (
                             <EvidenceChip key={`${sinal.code}-${sinal.sourceEntityId ?? ""}`} sinal={sinal} onAbrirOs={onAbrirOs} />
                         ))}
                     </div>
                 )}
 
-                <div className="flex flex-wrap items-center gap-2">
-                    {cartao.iaFallback && <Selo icone={Clock} texto={RADAR_TEXTS.chipAutomatico} />}
-                    {!cartao.enviavel && (
-                        <Selo
-                            icone={XClose}
-                            texto={cliente?.temWhatsApp ? RADAR_TEXTS.semAutorizacao : RADAR_TEXTS.semWhatsappNoCliente}
-                            tom="aviso"
-                        />
-                    )}
-                    {cartao.servicosSugeridos.length > 0 && (
-                        <Selo
-                            icone={Car01}
-                            texto={`${cartao.servicosSugeridos.length} ${cartao.servicosSugeridos.length === 1 ? "serviço sugerido" : "serviços sugeridos"}`}
-                        />
-                    )}
-                </div>
+                {!expandido && (
+                    <div className="flex flex-wrap items-center gap-2">
+                        {cartao.iaFallback && <Selo icone={Clock} texto={RADAR_TEXTS.chipAutomatico} />}
+                        <SeloDeContato cartao={cartao} />
+                        {cartao.servicosSugeridos.length > 0 && (
+                            <Selo
+                                icone={Car01}
+                                texto={`${cartao.servicosSugeridos.length} ${cartao.servicosSugeridos.length === 1 ? "serviço sugerido" : "serviços sugeridos"}`}
+                            />
+                        )}
+                    </div>
+                )}
             </div>
 
             {/* ── Rodapé de ações ────────────────────────────────────────── */}
@@ -313,12 +340,37 @@ export function RadarCard({
     );
 }
 
-function Selo({ icone: Icone, texto, tom = "neutro" }: { icone: FC<{ className?: string }>; texto: string; tom?: "neutro" | "aviso" }) {
+/**
+ * A tarja de por que o Match não manda mensagem — e o TEXTO vem do servidor (`motivoNaoEnviavel`),
+ * não de dedução aqui.
+ *
+ * Isto já esteve errado e de um jeito que ofende o cliente: a tela decidia por `temWhatsApp`, que
+ * nasce `true` no cadastro, então quem não tinha telefone NENHUM aparecia como "Não quer mensagens".
+ * A recepção ia procurar uma recusa que nunca houve. "Não quer mensagens" só sai quando o cliente
+ * tem telefone, tem WhatsApp e ainda assim pediu para não receber — as outras duas são cadastro
+ * para alguém completar.
+ *
+ * Exportado porque o modo foco mostra a mesma tarja na lateral.
+ */
+export function SeloDeContato({ cartao }: { cartao: CartaoDoRadar }) {
+    if (cartao.enviavel || !cartao.motivoNaoEnviavel) return null;
+
+    const texto =
+        cartao.motivoNaoEnviavel === "sem_contato"
+            ? RADAR_TEXTS.semContato
+            : cartao.motivoNaoEnviavel === "sem_whatsapp"
+              ? RADAR_TEXTS.semWhatsappNoCliente
+              : RADAR_TEXTS.semAutorizacao;
+
+    return <Selo icone={XClose} texto={texto} tom="aviso" />;
+}
+
+export function Selo({ icone: Icone, texto, tom = "neutro" }: { icone: FC<{ className?: string }>; texto: string; tom?: "neutro" | "aviso" }) {
     return (
         <span
             className={cx(
                 "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset",
-                tom === "aviso" ? "bg-warning-primary text-warning-primary ring-warning_subtle" : "bg-secondary text-tertiary ring-secondary",
+                tom === "aviso" ? "ring-warning_subtle bg-warning-primary text-warning-primary" : "bg-secondary text-tertiary ring-secondary",
             )}
         >
             <Icone className="size-3" />

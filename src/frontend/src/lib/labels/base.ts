@@ -52,6 +52,9 @@ export const MODULE_LABELS: Record<keyof ModulosFlags, string> = {
     pesquisa: "Satisfação",
     radar: "Radar",
     filiais: "Filiais",
+    niveis: "Níveis e Cliente+",
+    niveisCliente: "Níveis do cliente",
+    niveisEquipe: "Níveis da equipe",
 };
 
 export const URGENCY_LABELS: Record<Urgency, string> = {

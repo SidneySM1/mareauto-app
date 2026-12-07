@@ -243,6 +243,10 @@ export interface ModulosFlags {
     pesquisa: boolean;
     radar: boolean;
     filiais: boolean;
+    /** Módulo `niveis` (NIVEIS.md). `niveis` é a chave geral; as outras duas escolhem os lados. */
+    niveis: boolean;
+    niveisCliente: boolean;
+    niveisEquipe: boolean;
 }
 
 export type MeUsuario = UsuarioResumo & { email?: string | null };
@@ -387,6 +391,9 @@ export const DEFAULT_MODULOS: ModulosFlags = {
     pesquisa: true,
     radar: true,
     filiais: false,
+    niveis: false,
+    niveisCliente: true,
+    niveisEquipe: true,
 };
 
 export interface TermosConfig {

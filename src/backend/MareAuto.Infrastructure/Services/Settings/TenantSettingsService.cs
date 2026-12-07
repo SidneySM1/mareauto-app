@@ -177,6 +177,9 @@ public sealed class TenantSettingsService : ITenantSettingsService
         Flag(mudancas, "pesquisa", s.SurveyEnabled, p.Pesquisa, v => s.SurveyEnabled = v);
         Flag(mudancas, "radar", s.RadarEnabled, p.Radar, v => s.RadarEnabled = v);
         Flag(mudancas, "filiais", s.MultiBranchEnabled, p.Filiais, v => s.MultiBranchEnabled = v);
+        Flag(mudancas, "niveis", s.TiersEnabled, p.Niveis, v => s.TiersEnabled = v);
+        Flag(mudancas, "niveis_cliente", s.CustomerTiersEnabled, p.NiveisCliente, v => s.CustomerTiersEnabled = v);
+        Flag(mudancas, "niveis_equipe", s.TeamLevelsEnabled, p.NiveisEquipe, v => s.TeamLevelsEnabled = v);
 
         // Desligar o Financeiro desliga a Comissão junto: é o par coerente, e deixar CommissionEnabled
         // ligado por baixo faria a comissão voltar sozinha quando o Financeiro voltasse.

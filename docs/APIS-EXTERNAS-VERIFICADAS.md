@@ -82,3 +82,30 @@ Header `token: <token da instância>` (NÃO `Authorization`). Base URL por ofici
 ## 7. KyLLM — resumo do contrato (detalhes em `neohub/KyLLM-Guia.md`)
 
 `POST {BaseUrl}/chat/completions`, `Authorization: Bearer <chave>`, body OpenAI: `{ "model": "kyllm-rapido", "messages": [...], "response_format": {"type":"json_object"}, "temperature": 0.4, "max_tokens": 4000 }`. Não mandar `max_tokens` baixo (o raciocínio conta). Resposta: `choices[0].message.content` (string; quando `json_object`, é JSON em texto). Erros: `{ "error": { "code": "...", "message": "..." } }`. Retentar só `429 limite_gateway` (2 s, 4 s, 8 s) e 5xx; `402 creditos_esgotados` → marcar integração como "sem crédito" e avisar o dono no sino; `401` → marcar "chave inválida". Chave de teste `kyllm_test_…` devolve resposta fixa (serve para o botão Testar sem gastar crédito).
+
+## 8. Manual e diagrama técnico (pedido do dono em 07/12/2026) — **não existe API aberta**
+
+Verificado em 07/12/2026. O pedido foi "buscar manual, os diagramas de motos, e coisas do tipo do carro".
+
+**Não há fonte gratuita e legal para manual de serviço, diagrama elétrico ou vista explodida.** Esse material é produto comercial licenciado: Autodata, Alldata, Mitchell1, HaynesPro, TecDoc/TecAlliance (o padrão de catálogo de peças com vista explodida usado no Brasil) e Cesvi. Catálogo de peças de moto com vista explodida é da própria montadora/concessionária. Baixar e servir esse conteúdo dentro do sistema é violação de direito autoral — risco para a oficina, não só para nós.
+
+**Manual do proprietário** (diferente do de serviço) várias montadoras publicam aberto no site brasileiro, mas como página/PDF por modelo, sem API nem padrão de URL: dá para GUARDAR O LINK, não para consultar programaticamente.
+
+### 8.1 O que foi verificado e funciona: NHTSA vPIC (decodificar VIN) · sem chave · grátis
+
+```
+GET https://vpic.nhtsa.dot.gov/api/vehicles/decodevinvalues/{vin}?format=json   → 200
+GET https://vpic.nhtsa.dot.gov/api/vehicles/getallmakes?format=json             → 200
+```
+
+Para VIN brasileiro o retorno é POBRE, e isso foi medido, não suposto. Com `9BWZZZ377VT004251` (VW, Brasil) voltou `Make: VOLKSWAGEN`, `ModelYear: 1997`, `VehicleType: PASSENGER CAR` e `ErrorText: "8 - No detailed data available currently"` — `Model`, `DisplacementL`, `EngineCylinders`, `FuelTypePrimary` e `BodyClass` todos vazios. É banco americano: serve de APOIO para preencher marca/ano a partir do chassi, nunca de base para escolher diagrama.
+
+### 8.2 O desenho que resolve o problema sem conteúdo pirata
+
+A oficina **já tem** esse material — PDF no computador, foto de página de manual, print de diagrama, tabela de torque que circula no WhatsApp. O que falta não é a fonte: é um lugar organizado e achável no celular, dentro da OS, em vez de "pergunta pro Zé que ele tem no pen drive".
+
+Módulo `tecnico` (biblioteca técnica da oficina), a construir:
+- Documento = arquivo (o `IStorageService` e `/api/arquivos` já existem) **ou** link externo, com marca, modelo/família, ano de/até, motorização, categoria de veículo (pega moto) e **sistema** (freios, suspensão, elétrica, motor, injeção, transmissão).
+- Busca por placa/modelo e **anexável à OS**: o mecânico abre o diagrama na baia, no celular, a partir da OS que ele já tem aberta.
+- Tipos: manual de serviço, diagrama elétrico, vista explodida, tabela de torque, boletim técnico, procedimento próprio da oficina (este último é o que vira acervo da casa).
+- **Integração paga opcional**, na tela de Integrações igual ao provedor de placa: se o dono assinar um fornecedor, plugamos o provedor e a busca passa a consultá-lo. Sem assinatura, o módulo funciona com o acervo da própria oficina — que é o caso de hoje.

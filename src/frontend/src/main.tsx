@@ -31,11 +31,13 @@ import { lembretesRoutes } from "@/pages/lembretes/routes";
 import { manutencaoRoutes } from "@/pages/manutencao/routes";
 import { mensagensRoutes } from "@/pages/mensagens/routes";
 import NaoEncontradoPage from "@/pages/nao-encontrado";
+import { niveisRoutes } from "@/pages/niveis/routes";
 import { orcamentoPublicRoutes, orcamentoRoutes } from "@/pages/orcamento/routes";
 import { osPublicRoutes, osRoutes } from "@/pages/os/routes";
 import { execucaoRoutes } from "@/pages/patio/routes";
 import { pesquisaPublicRoutes, pesquisaRoutes } from "@/pages/pesquisas/routes";
 import { radarRoutes } from "@/pages/radar/routes";
+import { tecnicoRoutes } from "@/pages/tecnico/routes";
 import { relatoriosRoutes } from "@/pages/relatorios/routes";
 import SemAcessoPage from "@/pages/sem-acesso";
 import { veiculosRoutes } from "@/pages/veiculos/routes";
@@ -95,6 +97,8 @@ const MODULE_ROUTES: RouteObject[] = [
     ...relatoriosRoutes,
     ...estoqueRoutes,
     ...radarRoutes,
+    ...niveisRoutes,
+    ...tecnicoRoutes,
 ];
 
 // Públicas dos módulos: ficam FORA do AppLayout (sem sessão, sem menu).

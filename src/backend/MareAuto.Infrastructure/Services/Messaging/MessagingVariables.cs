@@ -102,6 +102,16 @@ public static class MessagingVariables
         // {{#link.agenda}}…{{/link.agenda}} para a frase sair inteira junto com ele.
         new("link.agenda", "Links", "Link público de agendamento (vazio se não publicado)", "https://app.mareauto.local/p/agendar/exemplo"),
 
+
+        // Níveis (NIVEIS.md). `nivel.cor` e `vip.cor` são hexadecimais, para o selo da mensagem de
+        // e-mail; em WhatsApp não servem de nada e ninguém deve pôr no template.
+        new("nivel.de", "Níveis", "Degrau anterior", "Cliente"),
+        new("nivel.para", "Níveis", "Degrau novo", "Cliente Ouro"),
+        new("nivel.cor", "Níveis", "Cor do degrau (hexadecimal)", "#f59e0b"),
+        new("nivel.motivo", "Níveis", "Por que mudou, em texto", "6 serviços em 12 meses e NPS ≥ 9"),
+        new("vip.nome", "Níveis", "Nome da marca VIP como a oficina chamou", "Cliente+"),
+        new("vip.cor", "Níveis", "Cor da marca (hexadecimal)", "#7c3aed"),
+        new("vip.motivo", "Níveis", "Por que ganhou ou perdeu a marca", "marcado por Dona Maré"),
         new("resumo.data", "Resumos", "Data do resumo", "06/12/2026"),
         new("resumo.periodo", "Resumos", "Período do resumo semanal", "30/11 a 06/12"),
         new("resumo.recebido", "Resumos", "Recebido no dia", 4820.00m),

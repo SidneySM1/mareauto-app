@@ -27,7 +27,7 @@ public static class MessagingSeedDefaults
     /// Quantas regras o catálogo tem — conferido por teste (NOTIFICACOES §3). Era 58 até o link
     /// público de agendamento (AGE-06) acrescentar <c>appointment.public_requested</c>.
     /// </summary>
-    public const int TotalDeEventos = 59;
+    public const int TotalDeEventos = 63;
 
     public const string GrupoCliente = "Cliente";
     public const string GrupoEquipe = "Equipe";
@@ -320,6 +320,37 @@ public static class MessagingSeedDefaults
             [Cliente("Oi {{cliente.primeiroNome}}! 🔧 Pelo nosso registro, o {{veiculo.modelo}} ({{veiculo.placa}}) está chegando na hora da {{manutencao.item}} ({{manutencao.previsao}}). Quer agendar? Responda aqui{{#link.agenda}} ou escolha um horário: {{link.agenda}}{{/link.agenda}} 🗓️ Para não receber lembretes: {{link.optout}}"),
              Sino("Lembretes de manutenção do dia", "{{resumo.qtdLembretes}} lembretes enviados hoje.")]),
 
+
+        // ── Níveis (NIVEIS.md) ────────────────────────────────────────────
+        // Quatro eventos, e a assimetria entre eles é a decisão: SUBIR é comemorativo e pode chegar
+        // ao cliente; CAIR e PERDER a marca são só internos. Avisar alguém de que foi rebaixado não
+        // ajuda ninguém e estraga a relação que o nível existe para cuidar (NIVEIS §1.6 e §2.6).
+        //
+        // `tier_up` e `vip_granted` nascem como MARKETING: é mensagem de relacionamento, exige
+        // opt-in e conta no teto semanal. Quem decide se o cliente recebe não é esta regra — é o
+        // benefício "avisar subida" do degrau e o `AnnounceToCustomer` da marca; sem eles o evento
+        // sai sem `CustomerId` e só acende o sino da equipe.
+        new("customer.tier_up", "Cliente subiu de nível", GrupoCliente,
+            "Cálculo diário promoveu o cliente. Marketing: exige opt-in e conta no teto semanal.",
+            [WC, IA], [Recepcao, Comercial], null, JC, null, 0, true, Info,
+            [Cliente("{{cliente.primeiroNome}}, você subiu para {{nivel.para}}! 🏆 Obrigado por confiar na {{oficina.nome}} — a partir de agora você tem as vantagens desse nível. Para não receber mensagens assim: {{link.optout}}"),
+             Sino("Cliente subiu de nível", "{{cliente.nome}} passou de {{nivel.de}} para {{nivel.para}} ({{nivel.motivo}}).")]),
+
+        new("customer.tier_down", "Cliente caiu de nível", GrupoEquipe,
+            "Cálculo diário rebaixou o cliente depois da carência. NUNCA vai ao cliente.",
+            [IA], [Dono, Gerente], null, JN, null, 0, false, Info,
+            [Sino("Cliente caiu de nível", "{{cliente.nome}} passou de {{nivel.de}} para {{nivel.para}} ({{nivel.motivo}}).")]),
+
+        new("customer.vip_granted", "Cliente+ concedido", GrupoCliente,
+            "Ganhou a marca Cliente+ (na mão ou pela regra). Ao cliente só se a oficina ligou o aviso.",
+            [WC, IA], [Recepcao, Comercial], null, JC, null, 0, true, Info,
+            [Cliente("{{cliente.primeiroNome}}, agora você é {{vip.nome}} na {{oficina.nome}}! ⭐ É o nosso jeito de agradecer quem é de casa. Para não receber mensagens assim: {{link.optout}}"),
+             Sino("Cliente+ concedido", "{{cliente.nome}} agora é {{vip.nome}} ({{vip.motivo}}).")]),
+
+        new("customer.vip_removed", "Cliente+ removido", GrupoEquipe,
+            "Perdeu a marca Cliente+. NUNCA vai ao cliente — perder a marca não é notícia que se dá.",
+            [IA], [Dono, Gerente], null, JN, null, 0, false, Info,
+            [Sino("Cliente+ removido", "{{cliente.nome}} deixou de ser {{vip.nome}} ({{vip.motivo}}).")]),
         new("warranty.expiring", "Garantia vencendo", GrupoCliente,
             "Garantia vence em até 15 dias. Marketing.",
             [WC, IA], [Comercial], null, JC, null, 0, true, Info,
