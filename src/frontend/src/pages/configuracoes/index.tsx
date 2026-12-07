@@ -12,11 +12,10 @@
 // A aba vive na URL (`?aba=modulos`) para o deep link de `plan-table.tsx`
 // (`/configuracoes?aba=manutencao`) e do alerta de regra do Radar cair na aba certa.
 import { useCallback, useState } from "react";
-import { useSearchParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useSearchParams } from "react-router";
 import { ButtonTab, ButtonTabs } from "@/components/application/tabs/button-tabs";
-import { ErrorState } from "@/components/shared/error-state";
-import { SkeletonList } from "@/components/shared/skeleton-list";
+import { LinkPublicoAtalho } from "@/components/features/agenda/link-publico-panel";
 import { AbaIndisponivel } from "@/components/features/configuracoes/aba-indisponivel";
 import { BaiasEHorariosPanel } from "@/components/features/configuracoes/baias-horarios-panel";
 import { ChecklistsPanel } from "@/components/features/configuracoes/checklists-panel";
@@ -26,6 +25,8 @@ import { OficinaForm } from "@/components/features/configuracoes/oficina-form";
 import { ParametrosForm } from "@/components/features/configuracoes/parametros-form";
 import { TermosEditor } from "@/components/features/configuracoes/termos-editor";
 import { MaintenanceTypesPanel } from "@/components/features/manutencao/maintenance-types-panel";
+import { ErrorState } from "@/components/shared/error-state";
+import { SkeletonList } from "@/components/shared/skeleton-list";
 import { errorMessage } from "@/lib/api";
 import {
     type ChipsBody,
@@ -39,7 +40,7 @@ import {
     configuracoesKeys,
 } from "@/lib/api/configuracoes";
 import { useAuth } from "@/lib/auth";
-import { CFG_ABAS, type AbaDeConfiguracoes } from "@/lib/labels/configuracoes";
+import { type AbaDeConfiguracoes, CFG_ABAS } from "@/lib/labels/configuracoes";
 import { notify } from "@/lib/notify";
 
 /** Qual aba cada permissão exige. "modulos" é a única fora de `configuracoes.editar`. */
@@ -146,9 +147,7 @@ export default function ConfiguracoesPage() {
 
             {consulta.isLoading && <SkeletonList count={3} variant="row" />}
 
-            {consulta.isError && (
-                <ErrorState error={consulta.error} onRetry={() => consulta.refetch()} isRetrying={consulta.isFetching} />
-            )}
+            {consulta.isError && <ErrorState error={consulta.error} onRetry={() => consulta.refetch()} isRetrying={consulta.isFetching} />}
 
             {dados && (
                 <>
@@ -213,19 +212,34 @@ export default function ConfiguracoesPage() {
                     )}
 
                     {aba === "agenda" &&
-                        (dados.disponibilidade.baias ? <BaiasEHorariosPanel podeEditar={podeEditar} /> : <AbaIndisponivel aba="agenda" />)}
+                        (dados.disponibilidade.baias ? (
+                            <div className="flex flex-col gap-4">
+                                <BaiasEHorariosPanel podeEditar={podeEditar} />
+                                {/* O link público (AGE-06) é configuração de agenda e a rota vive sob
+                                    /configuracoes — quem abre esta aba procura por ele aqui. A tela é
+                                    do módulo `agenda`; daqui sai só o atalho. */}
+                                {podeEditar && (
+                                    <section className="flex flex-col items-start gap-3 rounded-xl bg-primary p-4 shadow-xs ring-1 ring-secondary lg:p-5">
+                                        <div className="flex flex-col gap-1">
+                                            <h3 className="text-md font-semibold text-primary">Link de agendamento</h3>
+                                            <p className="text-sm text-tertiary">
+                                                O link que você divulga para o cliente marcar horário sozinho, sem precisar falar com a recepção.
+                                            </p>
+                                        </div>
+                                        <LinkPublicoAtalho />
+                                    </section>
+                                )}
+                            </div>
+                        ) : (
+                            <AbaIndisponivel aba="agenda" />
+                        ))}
 
                     {aba === "checklists" &&
-                        (dados.disponibilidade.checklists ? (
-                            <ChecklistsPanel podeEditar={podeEditar} />
-                        ) : (
-                            <AbaIndisponivel aba="checklists" />
-                        ))}
+                        (dados.disponibilidade.checklists ? <ChecklistsPanel podeEditar={podeEditar} /> : <AbaIndisponivel aba="checklists" />)}
 
                     {/* Aba Manutenção: o painel é do módulo `manutencao` (PLANO §3.10) e fala com
                         `/api/manutencao/tipos`. Esta tela só o hospeda. */}
-                    {aba === "manutencao" &&
-                        (dados.disponibilidade.manutencao ? <MaintenanceTypesPanel /> : <AbaIndisponivel aba="manutencao" />)}
+                    {aba === "manutencao" && (dados.disponibilidade.manutencao ? <MaintenanceTypesPanel /> : <AbaIndisponivel aba="manutencao" />)}
                 </>
             )}
         </div>
