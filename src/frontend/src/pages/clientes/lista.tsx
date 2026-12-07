@@ -16,6 +16,7 @@ import { CustomerFormSheet } from "@/components/features/clientes/customer-form-
 import { ImportWizard } from "@/components/features/clientes/import-wizard";
 import { EmptyState, NoResults } from "@/components/shared/empty-state";
 import { ErrorState } from "@/components/shared/error-state";
+import { CustomerAvatar } from "@/components/shared/customer-avatar";
 import { FilterBar } from "@/components/shared/filter-bar";
 import { SkeletonList } from "@/components/shared/skeleton-list";
 import { Can } from "@/components/shared/role-gate";
@@ -24,6 +25,7 @@ import type { CustomerType } from "@/lib/api/types";
 import { useAuth } from "@/lib/auth";
 import { CUSTOMER_TYPE_SHORT_LABELS } from "@/lib/labels/clientes";
 import { useSettings } from "@/lib/settings";
+import { formatPhone } from "@/utils/phone";
 
 type TipoFiltro = "todos" | CustomerType | "sem-visita";
 
@@ -168,14 +170,22 @@ export default function ClientesListaPage() {
                                 {(cliente: ClienteLista) => (
                                     <Table.Row id={cliente.id} className="cursor-pointer">
                                         <Table.Cell>
-                                            <div className="flex flex-col">
-                                                <span className="font-medium text-primary">{cliente.nomeFantasia || cliente.nome}</span>
-                                                {cliente.nomeFantasia && <span className="text-xs text-quaternary">{cliente.nome}</span>}
+                                            <div className="flex items-center gap-3">
+                                                <CustomerAvatar nome={cliente.nome} tipo={cliente.tipo} className="shrink-0" />
+                                                <div className="flex min-w-0 flex-col">
+                                                    <span className="truncate font-medium text-primary">{cliente.nomeFantasia || cliente.nome}</span>
+                                                    {cliente.nomeFantasia && <span className="truncate text-xs text-quaternary">{cliente.nome}</span>}
+                                                </div>
                                             </div>
                                         </Table.Cell>
                                         <Table.Cell>
-                                            <span className="flex items-center gap-1.5 tabular-nums">
-                                                {cliente.telefone ?? cliente.telefoneMascarado ?? "—"}
+                                            {/* Formatado: a coluna saía em E.164 cru ("5585910032003"), que ninguém lê
+                                                nem dita ao telefone. O mascarado já vem pronto do backend. */}
+                                            {/* `whitespace-nowrap`: com a máscara, "(85) 91003-2003" cabia em três
+                                                linhas nesta coluna e o telefone virava um bloco de texto. Número
+                                                quebrado no meio ninguém lê nem dita. */}
+                                            <span className="flex items-center gap-1.5 whitespace-nowrap tabular-nums">
+                                                {cliente.telefone ? formatPhone(cliente.telefone) : (cliente.telefoneMascarado ?? "—")}
                                                 {cliente.temWhatsApp && (
                                                     <MessageChatCircle className="size-4 text-fg-success-primary" aria-label="Recebe WhatsApp" />
                                                 )}

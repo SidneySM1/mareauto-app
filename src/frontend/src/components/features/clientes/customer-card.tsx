@@ -2,12 +2,14 @@
 // resumido. Mostra só o que decide uma ação: nome, telefone com selo de WhatsApp, tipo, cidade,
 // última visita e um aviso quando o cliente está fora das mensagens de marketing.
 import type { ReactNode } from "react";
-import { Building02, MessageChatCircle, User01 } from "@untitledui/icons";
+import { MessageChatCircle } from "@untitledui/icons";
 import { Badge } from "@/components/base/badges/badges";
 import { ContactActions } from "@/components/shared/contact-actions";
+import { CustomerAvatar } from "@/components/shared/customer-avatar";
 import type { ClienteLista } from "@/lib/api/clientes";
 import { CUSTOMER_TYPE_SHORT_LABELS } from "@/lib/labels/clientes";
 import { cx } from "@/utils/cx";
+import { formatPhone } from "@/utils/phone";
 
 export interface CustomerCardProps {
     cliente: ClienteLista;
@@ -27,17 +29,18 @@ function formatarData(iso: string | null) {
 }
 
 export function CustomerCard({ cliente, onOpen, hideActions, footer, compact, className }: CustomerCardProps) {
-    const telefone = cliente.telefone ?? cliente.telefoneMascarado;
-    const Icone = cliente.tipo === "Company" ? Building02 : User01;
+    // Formatado: o completo vem em E.164 do backend, e "5585910032003" ninguém lê nem dita.
+    // O mascarado já chega pronto, então passa direto.
+    const telefone = cliente.telefone ? formatPhone(cliente.telefone) : cliente.telefoneMascarado;
     // Só oferece ligar/WhatsApp com o número completo: o mascarado não disca.
     const podeContatar = !hideActions && !!cliente.telefone;
     const ultimaVisita = formatarData(cliente.ultimaVisita);
 
     const conteudo = (
         <div className="flex min-w-0 flex-1 items-start gap-3 text-left">
-            <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-full bg-brand-primary text-fg-brand-primary">
-                <Icone className="size-4.5" />
-            </span>
+            {/* Mesmo avatar da tabela do desktop: iniciais para pessoa, prédio para empresa. Era um
+                ícone de pessoa igual em todo card, que numa lista vira ruído com cara de informação. */}
+            <CustomerAvatar nome={cliente.nome} tipo={cliente.tipo} className="mt-0.5 shrink-0" />
             <div className="flex min-w-0 flex-col gap-1">
                 <div className="flex min-w-0 flex-wrap items-center gap-2">
                     <span className="truncate font-semibold text-primary">{cliente.nomeFantasia || cliente.nome}</span>
