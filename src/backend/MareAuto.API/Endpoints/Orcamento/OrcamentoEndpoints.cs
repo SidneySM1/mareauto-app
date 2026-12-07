@@ -53,9 +53,6 @@ public sealed class OrcamentoEndpoints : IEndpointModule
         g.MapPost("/aprovacao-manual", AprovacaoManual);
         g.MapPost("/aprovar-no-balcao", AprovarNoBalcao);
         g.MapPost("/estimativa/confirmar", ConfirmarEstimativa);
-
-        g.MapPost("/sugerir-itens", SugerirItens)
-            .RequireRateLimiting(LimiteDeRequisicoes.Ia);
     }
 
     // ═════════════════════════════ leitura ═════════════════════════════
@@ -468,19 +465,6 @@ public sealed class OrcamentoEndpoints : IEndpointModule
             itens.Select(i => OrcamentoMapas.Item(i, verCusto)).ToList(),
             OrcamentoMapas.Totais(QuoteTotals.Somar(itens), r.Quote!.ApprovedTotal, settings.MaxDiscountPercentWithoutApproval),
             r.Os!.Status, Rotulos.Status(r.Os!.Status), r.Transicao, r.Quote!.AcceptanceRecordId, null, r.Eventos));
-    }
-
-    // ═════════════════════════════ IA-02 ═════════════════════════════
-
-    private static async Task<IResult> SugerirItens(Guid osId, AppDbContext db, QuoteSuggestionService sugestoes,
-        HttpContext ctx, CancellationToken ct)
-    {
-        if (await ExigirEdicaoAsync(db, osId, ctx, ct) is { } erro) return erro;
-        var tenantId = Usuario.Tenant(ctx);
-
-        var r = await sugestoes.SugerirAsync(tenantId, osId, ct);
-        return Results.Ok(new SugestaoResposta(
-            r.Itens.Select(OrcamentoMapas.Sugestao).ToList(), r.Observacoes, r.Fallback, r.Motivo));
     }
 
     // ═════════════════════════════ apoio ═════════════════════════════

@@ -106,9 +106,8 @@ public sealed record AvulsaRequest(Guid? ClienteId, string? Telefone, string Tex
 
 public sealed record AvulsaResponse(Guid Id, string Status, DateTime AgendadaPara, string Destino);
 
-public sealed record RedigirRequest(string Objetivo, Guid? OsId, string? Contexto, string? ClienteNome);
-
-public sealed record RedigirResponse(string Mensagem, string Tom, bool Fallback);
+// "Redigir com IA" (IA-03) vive em `/api/ia/os/{osId}/mensagem` (API §14.1), que valida a resposta
+// do modelo. A rota que existia aqui devolvia o texto cru.
 
 // ── §15.3 Sino ──
 

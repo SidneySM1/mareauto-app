@@ -1,15 +1,6 @@
 // Chamadas HTTP do módulo `mensagens` (API §15). Só este arquivo fala com /api/mensagens,
 // /api/notificacoes e /api/mensagens/fila. O INTEGRADOR registra `mensagensApi` em src/lib/api/index.ts.
-import type {
-    Audience,
-    NotificationChannel,
-    NotificationSeverity,
-    OutboxChannel,
-    OutboxStatus,
-    TemplateChannel,
-    UserRole,
-    WindowKind,
-} from "@/lib/api/types";
+import type { Audience, NotificationChannel, NotificationSeverity, OutboxChannel, OutboxStatus, TemplateChannel, UserRole, WindowKind } from "@/lib/api/types";
 import { request } from "./client";
 
 // ── §15.1 Regras e modelos ─────────────────────────────────────────────────
@@ -166,19 +157,8 @@ export interface AvulsaPayload {
     midiaNome?: string;
 }
 
-export interface RedigirPayload {
-    objetivo: string;
-    osId?: string;
-    contexto?: string;
-    clienteNome?: string;
-}
-
-export interface RedigirResultado {
-    mensagem: string;
-    tom: string;
-    /** `true` = veio do modelo (sem IA configurada ou IA indisponível). */
-    fallback: boolean;
-}
+// "Redigir com IA" (IA-03) vive em `iaApi.mensagem` (API §14.1), que valida a resposta do modelo.
+// A rota que existia aqui devolvia o texto cru — um link inventado chegava direto na prévia.
 
 // ── §15.3 Sino ─────────────────────────────────────────────────────────────
 
@@ -218,22 +198,17 @@ export const mensagensApi = {
         request<RegraMensagem>(`/mensagens/eventos/${encodeURIComponent(eventKey)}/regra`, { method: "PUT", body: payload }),
 
     salvarModelo: (eventKey: string, canal: TemplateChannel, audiencia: Audience, body: { corpo: string; assunto?: string | null }) =>
-        request<{ template: ModeloMensagem; avisos: string[] }>(
-            `/mensagens/eventos/${encodeURIComponent(eventKey)}/templates/${canal}/${audiencia}`,
-            { method: "PUT", body },
-        ),
+        request<{ template: ModeloMensagem; avisos: string[] }>(`/mensagens/eventos/${encodeURIComponent(eventKey)}/templates/${canal}/${audiencia}`, {
+            method: "PUT",
+            body,
+        }),
 
     restaurarModelo: (eventKey: string, canal: TemplateChannel, audiencia: Audience) =>
-        request<ModeloMensagem>(
-            `/mensagens/eventos/${encodeURIComponent(eventKey)}/templates/${canal}/${audiencia}/restaurar`,
-            { method: "POST" },
-        ),
+        request<ModeloMensagem>(`/mensagens/eventos/${encodeURIComponent(eventKey)}/templates/${canal}/${audiencia}/restaurar`, { method: "POST" }),
 
-    previa: (corpo: string, eventKey?: string) =>
-        request<PreviaResultado>("/mensagens/previa", { method: "POST", body: { corpo, eventKey } }),
+    previa: (corpo: string, eventKey?: string) => request<PreviaResultado>("/mensagens/previa", { method: "POST", body: { corpo, eventKey } }),
 
-    enviarTeste: (eventKey: string, canal?: TemplateChannel) =>
-        request<EnvioResultado>("/mensagens/teste", { method: "POST", body: { eventKey, canal } }),
+    enviarTeste: (eventKey: string, canal?: TemplateChannel) => request<EnvioResultado>("/mensagens/teste", { method: "POST", body: { eventKey, canal } }),
 
     variaveis: () => request<VariavelMensagem[]>("/mensagens/variaveis"),
 
@@ -269,8 +244,6 @@ export const mensagensApi = {
             headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
         }),
 
-    redigir: (payload: RedigirPayload) => request<RedigirResultado>("/mensagens/redigir", { method: "POST", body: payload }),
-
     // §15.3
     notificacoes: (params: { naoLidas?: boolean; eventKey?: string; page?: number; pageSize?: number } = {}) =>
         request<NotificacoesResposta>("/notificacoes", {
@@ -295,7 +268,6 @@ export const mensagensKeys = {
     variaveis: (tenantId: string | null) => ["mensagens", tenantId, "variaveis"] as const,
     fila: (tenantId: string | null, filtros: FilaFiltros) => ["mensagens", tenantId, "fila", filtros] as const,
     filaItem: (tenantId: string | null, id: string) => ["mensagens", tenantId, "fila", id] as const,
-    notificacoes: (tenantId: string | null, filtros: { naoLidas?: boolean; eventKey?: string; page?: number }) =>
-        ["notificacoes", tenantId, filtros] as const,
+    notificacoes: (tenantId: string | null, filtros: { naoLidas?: boolean; eventKey?: string; page?: number }) => ["notificacoes", tenantId, filtros] as const,
     contador: (tenantId: string | null) => ["notificacoes", tenantId, "contador"] as const,
 };

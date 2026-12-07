@@ -49,14 +49,6 @@ public static class OrcamentoModule
 
         services.AddScoped<EstimateService>();
 
-        // IKyLlmClient e IAiCallLogger são do módulo `integracoes`: sem eles a IA-02 cai no
-        // fallback textual do catálogo (IA.md §5), nunca em erro.
-        services.AddScoped(sp => new QuoteSuggestionService(
-            sp.GetRequiredService<AppDbContext>(),
-            sp.GetRequiredService<ILogger<QuoteSuggestionService>>(),
-            sp.GetService<IKyLlmClient>(),
-            sp.GetService<IAiCallLogger>()));
-
         // Jobs de tempo (IScheduledJob) — executados pelo SchedulerWorker da fundação, tick de 1 min.
         services.AddScoped<IScheduledJob, QuoteExpirationJob>();
         services.AddScoped<IScheduledJob, QuoteReminderJob>();

@@ -58,8 +58,6 @@ public sealed class OsEndpoints : IEndpointModule
         g.MapPost("/{id:guid}/checkin/aceite", AceiteDeCheckIn);
 
         g.MapPost("/{id:guid}/diagnostico", SalvarDiagnostico);
-        g.MapPost("/{id:guid}/diagnostico/estruturar", EstruturarQueixa)
-            .RequireRateLimiting(LimiteDeRequisicoes.Ia);
 
         g.MapGet("/{id:guid}/notas", ListarNotas);
         g.MapPost("/{id:guid}/notas", CriarNota);
@@ -611,63 +609,6 @@ public sealed class OsEndpoints : IEndpointModule
 
         await uow.CommitAsync(ct);
         return Results.Ok(await ResumoAsync(db, tenantId, os, ctx, ct, servico));
-    }
-
-    /// <summary>
-    /// IA-01 — estrutura a queixa do cliente em sintomas, sistemas prováveis, hipóteses e verificações.
-    /// Sem chave do KyLLM (ou com a IA fora) devolve <c>fallback:true</c> e um recorte determinístico
-    /// da própria queixa: a tela continua útil sem IA (IA.md §1).
-    /// </summary>
-    private static async Task<IResult> EstruturarQueixa(Guid id, EstruturarQueixaRequest? req, AppDbContext db,
-        IKyLlmClient? ia, HttpContext ctx, CancellationToken ct)
-    {
-        if (Permissoes.Exigir(ctx, Permissoes.Os.Diagnosticar) is { } erro) return erro;
-        var tenantId = Usuario.Tenant(ctx);
-
-        var os = await db.ServiceOrders.AsNoTracking().FirstOrDefaultAsync(o => o.Id == id && o.TenantId == tenantId, ct);
-        if (os is null) return Erros.NotFound("OS não encontrada.");
-
-        var texto = string.IsNullOrWhiteSpace(req?.Texto) ? os.CustomerComplaint : req!.Texto!;
-        if (string.IsNullOrWhiteSpace(texto))
-            return Erros.BadRequest("Sem queixa para estruturar. Escreva o relato do cliente primeiro.");
-
-        if (ia is null || !ia.IsConfigured(tenantId))
-            return Results.Ok(FallbackDaQueixa(texto));
-
-        var veiculo = await db.Vehicles.AsNoTracking().FirstOrDefaultAsync(v => v.Id == os.VehicleId, ct);
-        var fatos = JsonSerializer.Serialize(new
-        {
-            queixa = texto,
-            veiculo = new { veiculo?.Brand, modelo = veiculo?.ModelFamily, ano = veiculo?.ModelYear, km = veiculo?.CurrentMileage },
-            dtc = os.DtcCodes,
-        });
-
-        var resultado = await ia.CompleteJsonAsync(tenantId, AiUseCase.Diagnosis,
-            "Você é um mecânico experiente no Brasil. Responda SOMENTE JSON com as chaves " +
-            "sintomas[], sistemasProvaveis[], hipoteses[], verificacoes[], urgencia (Safety|Recommended|Optional), perguntas[]. " +
-            "Use português do Brasil, linguagem de oficina, sem inventar peça que o relato não sugere.",
-            fatos, new KyLlmOptions(Temperature: 0.3), ct);
-
-        if (!resultado.Ok || resultado.Json is null)
-            return Results.Ok(FallbackDaQueixa(texto));
-
-        try
-        {
-            var raiz = resultado.Json.RootElement;
-            return Results.Ok(new QueixaEstruturada(
-                Lista(raiz, "sintomas"),
-                Lista(raiz, "sistemasProvaveis"),
-                Lista(raiz, "hipoteses"),
-                Lista(raiz, "verificacoes"),
-                raiz.TryGetProperty("urgencia", out var u) && u.ValueKind == JsonValueKind.String
-                    ? u.GetString() ?? "Recommended"
-                    : "Recommended",
-                Lista(raiz, "perguntas")));
-        }
-        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
-        {
-            return Results.Ok(FallbackDaQueixa(texto));
-        }
     }
 
     // ═════════════════════════════ notas e contatos ═════════════════════════════
@@ -1356,21 +1297,6 @@ public sealed class OsEndpoints : IEndpointModule
         _ => AttachmentKind.Other,
     };
 
-    private static QueixaEstruturada FallbackDaQueixa(string texto)
-    {
-        // Determinístico: quebra o relato em frases e oferece as verificações básicas. É o "caminho
-        // sem IA" que IA.md §1 exige — a tela nunca fica vazia por falta de chave.
-        var frases = texto.Split(['.', ';', '\n', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Where(f => f.Length > 2).Take(6).ToList();
-        return new QueixaEstruturada(
-            frases.Count > 0 ? frases : [texto.Trim()],
-            [],
-            [],
-            ["Teste em via pública", "Inspeção visual do item relatado", "Leitura de códigos de falha"],
-            "Recommended",
-            ["Quando o problema aparece?", "Acontece com o motor frio ou quente?", "Piora em alguma velocidade?"],
-            Fallback: true);
-    }
 
     private static IReadOnlyList<string> Lista(JsonElement raiz, string nome) =>
         raiz.TryGetProperty(nome, out var v) && v.ValueKind == JsonValueKind.Array

@@ -137,13 +137,9 @@ public sealed record DecisaoResposta(
     string? Hash,
     IReadOnlyList<string> Eventos);
 
-/// <summary>Sugestão da IA (IA-02). <c>fallback</c> avisa que a lista veio do catálogo, não da IA.</summary>
-public sealed record SugestaoResposta(IReadOnlyList<ItemSugeridoResposta> Itens, string? Observacoes,
-    bool Fallback, string? Motivo);
-
-public sealed record ItemSugeridoResposta(string Tipo, string Descricao, Guid? CatalogoId, string? Codigo,
-    decimal Quantidade, decimal? PrecoUnitario, int? Minutos, Urgency Urgencia, string UrgenciaRotulo,
-    string? Justificativa);
+// IA-02 vive em `/api/ia/os/{osId}/itens-de-orcamento` (API §14.1). A rota que existia aqui gravava
+// `AiCallLog` uma segunda vez por cima do log do próprio cliente do KyLLM — dobrando a estatística
+// de uso do painel — e não conferia o toggle do caso de uso antes de chamar.
 
 // ═══════════════════════════════ requisições ═══════════════════════════════
 

@@ -14,7 +14,9 @@ namespace MareAuto.API.Endpoints.Mensagens;
 
 /// <summary>
 /// <c>/api/mensagens</c> (API §15.1 e §15.2): catálogo de eventos, regras, modelos com prévia,
-/// fila de saída (reenviar/cancelar), envio avulso e "Redigir com IA".
+/// fila de saída (reenviar/cancelar) e envio avulso. "Redigir com IA" (IA-03) vive em
+/// `/api/ia/os/{osId}/mensagem` (API §14.1), que VALIDA a resposta do modelo; a versão que existia
+/// aqui devolvia o texto cru e um link ou preço inventado chegava direto na prévia de quem envia.
 /// NENHUMA rota aqui fala com a uazapi: envio é sempre via <c>OutboxMessage</c> + <c>OutboxWorker</c>.
 /// </summary>
 public sealed class MensagensEndpoints : IEndpointModule
@@ -38,7 +40,6 @@ public sealed class MensagensEndpoints : IEndpointModule
         g.MapPost("/fila/{id:guid}/reenviar", Reenviar);
         g.MapPost("/fila/{id:guid}/cancelar", Cancelar);
         g.MapPost("/avulsa", Avulsa);
-        g.MapPost("/redigir", Redigir).RequireRateLimiting(LimiteDeRequisicoes.Ia);
     }
 
     // ───────────────────────── §15.1 catálogo ─────────────────────────
@@ -464,85 +465,6 @@ public sealed class MensagensEndpoints : IEndpointModule
             : Results.Ok(new AvulsaResponse(criada.Id, criada.Status.ToString(), criada.ScheduledFor, Mascarar(criada.Destination, false)));
     }
 
-    /// <summary>
-    /// "Redigir com IA" (IA-03; MSG-12): devolve TEXTO para a pessoa revisar. Nada é enviado aqui.
-    /// Sem IA configurada (ou com erro), cai no modelo do evento mais próximo do objetivo.
-    /// </summary>
-    private static async Task<IResult> Redigir(RedigirRequest req, HttpContext ctx, AppDbContext db,
-        IKyLlmClient ia, ITemplateRenderer renderer, IMessagingLookup lookup, CancellationToken ct)
-    {
-        if (Permissoes.Exigir(ctx, Permissoes.Mensagens.EnviarAvulsa) is { } erro) return erro;
-        var tenantId = Usuario.Tenant(ctx);
-
-        var objetivo = (req.Objetivo ?? "livre").Trim().ToLowerInvariant();
-        var tenant = await db.Tenants.AsNoTracking().FirstOrDefaultAsync(t => t.Id == tenantId, ct);
-        var oficina = tenant?.NomeExibicao ?? "a oficina";
-
-        var os = req.OsId is Guid osId ? await lookup.OsAsync(tenantId, osId, ct) : null;
-        var cliente = os is not null ? await lookup.ClienteAsync(tenantId, os.CustomerId, ct) : null;
-        var primeiroNome = cliente?.PrimeiroNome ?? ClienteMensagens.PrimeiroNomeDe(req.ClienteNome);
-
-        if (ia.IsConfigured(tenantId))
-        {
-            var system =
-                $"Escreva uma mensagem de WhatsApp em português do Brasil, em nome da oficina {oficina}, para o cliente {primeiroNome}, " +
-                "com o objetivo informado. Até 4 linhas, cordial, direta, sem jargão técnico sem explicação, no máximo 1 emoji, " +
-                "sem promessas de prazo ou preço que não estejam no contexto. Termine com uma pergunta ou próximo passo claro. " +
-                "Responda SOMENTE JSON {\"mensagem\": string, \"tom\": string}.";
-
-            var user = JsonSerializer.Serialize(new
-            {
-                objetivo,
-                instrucaoLivre = req.Contexto,
-                contexto = new
-                {
-                    os = os is null ? null : new { numero = os.Numero, status = os.Status },
-                    cliente = new { primeiroNome },
-                },
-            });
-
-            var resultado = await ia.CompleteJsonAsync(tenantId, AiUseCase.MessageDraft, system, user,
-                new KyLlmOptions(Temperature: 0.7, Timeout: TimeSpan.FromSeconds(15)), ct);
-
-            if (resultado is { Ok: true, Json: not null }
-                && resultado.Json.RootElement.TryGetProperty("mensagem", out var mensagem)
-                && mensagem.GetString() is { Length: > 0 } texto)
-            {
-                var tom = resultado.Json.RootElement.TryGetProperty("tom", out var t) ? t.GetString() ?? "cordial" : "cordial";
-                return Results.Ok(new RedigirResponse(Encurtar(texto), tom, Fallback: false));
-            }
-        }
-
-        // Fallback determinístico: o modelo do evento mais próximo, renderizado com o que sabemos.
-        var eventoBase = EventoDoObjetivo(objetivo);
-        var vars = new Dictionary<string, object?>(MessagingVariables.Exemplo(), StringComparer.Ordinal)
-        {
-            ["cliente.primeiroNome"] = primeiroNome,
-            ["oficina.nome"] = oficina,
-        };
-        if (os is not null) vars["os.numero"] = os.Numero;
-
-        var template = await db.MessageTemplates.AsNoTracking().FirstOrDefaultAsync(
-            x => x.TenantId == tenantId && x.EventKey == eventoBase && x.Channel == TemplateChannel.WhatsApp && x.Audience == Audience.Customer, ct);
-        var corpo = template?.Body
-            ?? MessagingSeedDefaults.Buscar(eventoBase)?.Templates.FirstOrDefault(t => t.Audiencia == Audience.Customer)?.Corpo
-            ?? $"Olá {{{{cliente.primeiroNome}}}}! Aqui é a {{{{oficina.nome}}}}. Podemos falar sobre o seu veículo?";
-
-        return Results.Ok(new RedigirResponse(Encurtar(renderer.Render(corpo, vars).Text), "cordial", Fallback: true));
-    }
-
-    /// <summary>Objetivo de IA-03 → evento cujo modelo serve de rascunho sem IA.</summary>
-    private static string EventoDoObjetivo(string objetivo) => objetivo switch
-    {
-        "avisar_atraso" => "service_order.eta_changed",
-        "explicar_orcamento" => "quote.sent",
-        "pedir_autorizacao_item" => "quote.additional_authorization",
-        "cobrar_com_delicadeza" => "receivable.overdue",
-        "agradecer" => "service_order.delivered",
-        "confirmar_agendamento" => "appointment.created",
-        _ => "post_delivery.follow_up",
-    };
-
     // ───────────────────────── mapeamento ─────────────────────────
 
     private static RegraDto Mapear(NotificationRule r) => new(
@@ -636,7 +558,4 @@ public sealed class MensagensEndpoints : IEndpointModule
         }
         return papeis;
     }
-
-    private static string Encurtar(string texto) =>
-        texto.Length <= MessageTemplate.TamanhoMaximo ? texto.Trim() : texto[..MessageTemplate.TamanhoMaximo].Trim();
 }

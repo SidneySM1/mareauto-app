@@ -47,10 +47,6 @@ public static class OrcamentoMapas
             aprovado, totais.Bruto, totais.PercentualDeDesconto, limitePercent,
             QuoteTotals.DescontoAcimaDoLimite(totais, limitePercent));
 
-    public static ItemSugeridoResposta Sugestao(QuoteSuggestionService.ItemSugerido s) =>
-        new(s.Tipo, s.Descricao, s.CatalogoId, s.Codigo, s.Quantidade, s.PrecoUnitario, s.Minutos,
-            s.Urgencia, Rotulos.Urgencia(s.Urgencia), s.Justificativa);
-
     // ───────────────────────── público (API §8.1) ─────────────────────────
 
     /// <summary>

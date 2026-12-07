@@ -282,17 +282,10 @@ public sealed record CheckInAceiteRequest(
 
 public sealed record DiagnosticoRequest(string Texto, string[]? Dtc = null, string? DiagnosticoJson = null, uint? RowVersion = null);
 
-public sealed record EstruturarQueixaRequest(string? Texto = null);
-
-/// <summary>IA-01: queixa estruturada; <c>fallback:true</c> quando a IA não está disponível.</summary>
-public sealed record QueixaEstruturada(
-    IReadOnlyList<string> Sintomas,
-    IReadOnlyList<string> SistemasProvaveis,
-    IReadOnlyList<string> Hipoteses,
-    IReadOnlyList<string> Verificacoes,
-    string Urgencia,
-    IReadOnlyList<string> Perguntas,
-    bool Fallback = false);
+// IA-01 vive em `/api/ia/os/{osId}/diagnostico` (API §14.1). Havia aqui um `POST
+// /diagnostico/estruturar` com prompt inventado e contrato divergente do IA.md — removido na
+// integração: duas implementações do mesmo uso de IA são duas verdades, e a desta não tinha nem
+// teste de LGPD nem as listas fechadas de §4.
 
 public sealed record NotaRequest(string Texto, NoteVisibility Visibilidade = NoteVisibility.Internal);
 

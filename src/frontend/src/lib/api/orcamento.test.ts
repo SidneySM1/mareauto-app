@@ -105,11 +105,7 @@ describe("rotas internas (API §8)", () => {
         expect(ultima().path).toBe(`/os/${OS}/orcamento/estimativa/confirmar`);
     });
 
-    it("pede as sugestões da IA (IA-02)", async () => {
-        await orcamentoApi.sugerirItens(OS);
-        expect(ultima().path).toBe(`/os/${OS}/orcamento/sugerir-itens`);
-        expect(ultima().opts?.method).toBe("POST");
-    });
+    // IA-02 saiu daqui: vive em `iaApi.itensDeOrcamento` e tem teste em `lib/api/ia.test.ts`.
 });
 
 describe("rotas públicas (API §8.1)", () => {

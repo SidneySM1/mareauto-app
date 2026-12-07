@@ -15,6 +15,7 @@ import { Select } from "@/components/base/select/select";
 import { BottomSheet } from "@/components/shared/bottom-sheet";
 import { MessagePreview } from "@/components/shared/message-preview";
 import { errorMessage } from "@/lib/api";
+import { type ObjetivoDeMensagem, iaApi } from "@/lib/api/ia";
 import { mensagensApi } from "@/lib/api/mensagens";
 import { useAuth } from "@/lib/auth";
 import { AI_DRAFT_GOALS } from "@/lib/labels/mensagens";
@@ -45,16 +46,7 @@ export interface SendMessageSheetProps {
     onEnviada?: (id: string) => void;
 }
 
-export function SendMessageSheet({
-    open,
-    onClose,
-    clienteId,
-    destinatario,
-    contatos,
-    osId,
-    textoInicial,
-    onEnviada,
-}: SendMessageSheetProps) {
+export function SendMessageSheet({ open, onClose, clienteId, destinatario, contatos, osId, textoInicial, onEnviada }: SendMessageSheetProps) {
     const { tenant, can } = useAuth();
     const queryClient = useQueryClient();
 
@@ -83,7 +75,7 @@ export function SendMessageSheet({
         [destinatario, contatos],
     );
 
-    const escolhido = paraId === "principal" ? destinatario : (contatos ?? []).find((c, i) => (c.contatoId ?? `contato-${i}`) === paraId) ?? destinatario;
+    const escolhido = paraId === "principal" ? destinatario : ((contatos ?? []).find((c, i) => (c.contatoId ?? `contato-${i}`) === paraId) ?? destinatario);
     const podeEnviar = can("mensagens.enviar_avulsa");
     const excedeu = texto.length > MAX;
 
@@ -91,7 +83,15 @@ export function SendMessageSheet({
         setRedigindo(true);
         setErro(null);
         try {
-            const r = await mensagensApi.redigir({ objetivo, osId, clienteNome: destinatario.nome, contexto: texto.trim() || undefined });
+            // `iaApi.mensagem` (IA-03, API §14.1) e não a rota antiga de `mensagens`: esta VALIDA a
+            // resposta do modelo (sem link, sem preço, no máximo 2 emojis, com o primeiro nome) e
+            // cai num texto determinístico quando a validação falha. A antiga devolvia o texto cru,
+            // e um link inventado chegava aqui — nesta prévia, a um clique de ser enviado.
+            if (!osId) return;
+            const r = await iaApi.mensagem(osId, {
+                objetivo: objetivo as ObjetivoDeMensagem,
+                instrucao: texto.trim() || undefined,
+            });
             setTexto(r.mensagem);
             if (r.fallback) notify.warning("Rascunho pelo modelo", "A IA não está disponível agora. Revise o texto antes de enviar.");
             else notify.success("Rascunho pronto", "Revise e ajuste antes de enviar.");
@@ -138,13 +138,7 @@ export function SendMessageSheet({
                     <Button color="secondary" size="lg" onClick={onClose} isDisabled={enviando} className="flex-1">
                         Cancelar
                     </Button>
-                    <Button
-                        size="lg"
-                        onClick={enviar}
-                        isLoading={enviando}
-                        isDisabled={!podeEnviar || texto.trim().length === 0 || excedeu}
-                        className="flex-1"
-                    >
+                    <Button size="lg" onClick={enviar} isLoading={enviando} isDisabled={!podeEnviar || texto.trim().length === 0 || excedeu} className="flex-1">
                         Enviar
                     </Button>
                 </div>
@@ -160,14 +154,19 @@ export function SendMessageSheet({
                     </div>
                 )}
 
-                <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
-                    <div className="flex-1">
-                        <Select label="Objetivo" options={AI_DRAFT_GOALS} value={objetivo} onChange={setObjetivo} size="sm" />
+                {/* A IA escreve a partir do contexto da OS (veículo, status, itens do orçamento).
+                    Sem OS não há do que escrever, então o bloco sai inteiro em vez de oferecer um
+                    botão que devolveria texto genérico. */}
+                {osId && (
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+                        <div className="flex-1">
+                            <Select label="Objetivo" options={AI_DRAFT_GOALS} value={objetivo} onChange={setObjetivo} size="sm" />
+                        </div>
+                        <Button color="secondary" size="md" iconLeading={Stars01} onClick={redigir} isLoading={redigindo}>
+                            Redigir com IA
+                        </Button>
                     </div>
-                    <Button color="secondary" size="md" iconLeading={Stars01} onClick={redigir} isLoading={redigindo}>
-                        Redigir com IA
-                    </Button>
-                </div>
+                )}
 
                 <MessagePreview
                     label="Mensagem"
@@ -180,9 +179,7 @@ export function SendMessageSheet({
                     hint={excedeu ? `Passou de ${MAX} caracteres. Encurte o texto.` : "Revise antes de enviar: nada sai sem o seu clique."}
                 />
 
-                {!podeEnviar && (
-                    <p className="text-sm text-tertiary">Você não tem permissão para enviar mensagens avulsas.</p>
-                )}
+                {!podeEnviar && <p className="text-sm text-tertiary">Você não tem permissão para enviar mensagens avulsas.</p>}
 
                 {erro && (
                     <p role="alert" className="text-sm text-error-primary">

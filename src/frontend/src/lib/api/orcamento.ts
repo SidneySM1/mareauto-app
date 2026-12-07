@@ -376,10 +376,8 @@ export interface DecidirPublicoResposta {
 export const orcamentoKeys = {
     todos: (tenantId: string | null | undefined) => ["orcamento", tenantId ?? null] as const,
     daOs: (tenantId: string | null | undefined, osId: string) => ["orcamento", tenantId ?? null, osId] as const,
-    versao: (tenantId: string | null | undefined, osId: string, versao: number) =>
-        ["orcamento", tenantId ?? null, osId, "versao", versao] as const,
-    sugestoes: (tenantId: string | null | undefined, osId: string) =>
-        ["orcamento", tenantId ?? null, osId, "sugestoes"] as const,
+    versao: (tenantId: string | null | undefined, osId: string, versao: number) => ["orcamento", tenantId ?? null, osId, "versao", versao] as const,
+    sugestoes: (tenantId: string | null | undefined, osId: string) => ["orcamento", tenantId ?? null, osId, "sugestoes"] as const,
     /** Rota pública: a chave não tem tenant (não há sessão). */
     publico: (token: string) => ["orcamento", "publico", token] as const,
 };
@@ -393,12 +391,10 @@ export const orcamentoApi = {
 
     obterVersao: (osId: string, versao: number) => request<OrcamentoResposta>(`${base(osId)}/versoes/${versao}`),
 
-    criar: (osId: string, estimativa = false) =>
-        request<OrcamentoDaOs>(base(osId), { method: "POST", body: { estimativa } }),
+    criar: (osId: string, estimativa = false) => request<OrcamentoDaOs>(base(osId), { method: "POST", body: { estimativa } }),
 
     itens: {
-        adicionar: (osId: string, body: NovoItemInput) =>
-            request<ItensCriadosResposta>(`${base(osId)}/itens`, { method: "POST", body }),
+        adicionar: (osId: string, body: NovoItemInput) => request<ItensCriadosResposta>(`${base(osId)}/itens`, { method: "POST", body }),
         atualizar: (osId: string, itemId: string, body: EditarItemInput) =>
             request<ItensCriadosResposta>(`${base(osId)}/itens/${itemId}`, { method: "PUT", body }),
         remover: (osId: string, itemId: string, rowVersion?: number | null) =>
@@ -407,45 +403,36 @@ export const orcamentoApi = {
                 query: { rowVersion: rowVersion ?? undefined },
             }),
         /** ORC-06: "Retornou do terceiro" — o item vai a Feito e desbloqueia. */
-        terceiroRetornou: (osId: string, itemId: string) =>
-            request<ItemDoOrcamento>(`${base(osId)}/itens/${itemId}/terceiro/retornou`, { method: "POST" }),
+        terceiroRetornou: (osId: string, itemId: string) => request<ItemDoOrcamento>(`${base(osId)}/itens/${itemId}/terceiro/retornou`, { method: "POST" }),
     },
 
-    desconto: (osId: string, body: DescontoInput) =>
-        request<ItensCriadosResposta>(`${base(osId)}/desconto`, { method: "PUT", body }),
+    desconto: (osId: string, body: DescontoInput) => request<ItensCriadosResposta>(`${base(osId)}/desconto`, { method: "PUT", body }),
 
-    enviar: (osId: string, body: EnviarInput) =>
-        request<EnvioResposta>(`${base(osId)}/enviar`, { method: "POST", body }),
+    enviar: (osId: string, body: EnviarInput) => request<EnvioResposta>(`${base(osId)}/enviar`, { method: "POST", body }),
 
     /** RN-14: manda ao cliente os itens pendentes do round atual, pelo mesmo link. */
-    enviarRound: (osId: string, body: EnviarInput = {}) =>
-        request<EnvioResposta>(`${base(osId)}/round/enviar`, { method: "POST", body }),
+    enviarRound: (osId: string, body: EnviarInput = {}) => request<EnvioResposta>(`${base(osId)}/round/enviar`, { method: "POST", body }),
 
-    novaVersao: (osId: string, rowVersion?: number | null) =>
-        request<OrcamentoDaOs>(`${base(osId)}/nova-versao`, { method: "POST", body: { rowVersion } }),
+    novaVersao: (osId: string, rowVersion?: number | null) => request<OrcamentoDaOs>(`${base(osId)}/nova-versao`, { method: "POST", body: { rowVersion } }),
 
     renovarValidade: (osId: string, dias: number, rowVersion?: number | null) =>
         request<OrcamentoDaOs>(`${base(osId)}/renovar-validade`, { method: "POST", body: { dias, rowVersion } }),
 
-    aprovacaoManual: (osId: string, body: AprovacaoManualInput) =>
-        request<DecisaoResposta>(`${base(osId)}/aprovacao-manual`, { method: "POST", body }),
+    aprovacaoManual: (osId: string, body: AprovacaoManualInput) => request<DecisaoResposta>(`${base(osId)}/aprovacao-manual`, { method: "POST", body }),
 
-    aprovarNoBalcao: (osId: string, body: AprovacaoNoBalcaoInput) =>
-        request<DecisaoResposta>(`${base(osId)}/aprovar-no-balcao`, { method: "POST", body }),
+    aprovarNoBalcao: (osId: string, body: AprovacaoNoBalcaoInput) => request<DecisaoResposta>(`${base(osId)}/aprovar-no-balcao`, { method: "POST", body }),
 
     /** T09: estimativa pré-aprovada confirmada na entrada do veículo (ORC-05). */
     confirmarEstimativa: (osId: string, rowVersion?: number | null) =>
         request<DecisaoResposta>(`${base(osId)}/estimativa/confirmar`, { method: "POST", body: { rowVersion } }),
 
-    /** IA-02: sugestões para o usuário marcar; nada é gravado até ele inserir. */
-    sugerirItens: (osId: string) => request<SugestaoResposta>(`${base(osId)}/sugerir-itens`, { method: "POST" }),
+    // IA-02 vive em `iaApi.itensDeOrcamento` (API §14.1), que confere o `catalogoId` contra o
+    // catálogo do tenant. A rota que existia aqui gravava `AiCallLog` duas vezes.
 
     publico: {
-        obter: (token: string, signal?: AbortSignal) =>
-            request<OrcamentoPublico>(`/public/os/${token}/orcamento`, { signal }),
+        obter: (token: string, signal?: AbortSignal) => request<OrcamentoPublico>(`/public/os/${token}/orcamento`, { signal }),
         decidir: (token: string, body: DecidirPublicoInput) =>
             request<DecidirPublicoResposta>(`/public/os/${token}/orcamento/decidir`, { method: "POST", body }),
-        pedirAtualizacao: (token: string) =>
-            request<{ ok: boolean; mensagem: string }>(`/public/os/${token}/orcamento/pedir-atualizacao`, { method: "POST" }),
+        pedirAtualizacao: (token: string) => request<{ ok: boolean; mensagem: string }>(`/public/os/${token}/orcamento/pedir-atualizacao`, { method: "POST" }),
     },
 };

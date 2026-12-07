@@ -296,12 +296,10 @@ public sealed class OrcamentoBanco : IDisposable
         var quotes = new QuoteService(db, uow, log, os, links, NullLogger<QuoteService>.Instance, catalogo);
         var aprovacao = new QuoteApprovalService(db, uow, log, os, quotes, aceites, links);
         var estimativas = new EstimateService(db, uow, log, os, quotes);
-        var sugestoes = new QuoteSuggestionService(db, NullLogger<QuoteSuggestionService>.Instance);
-
         var expiracao = new QuoteExpirationJob(db, uow, log, os, quotes, NullLogger<QuoteExpirationJob>.Instance);
         var lembrete = new QuoteReminderJob(db, uow, log, os, quotes, NullLogger<QuoteReminderJob>.Instance);
 
-        return new Servicos(db, uow, despachante, os, quotes, aprovacao, estimativas, sugestoes, expiracao,
+        return new Servicos(db, uow, despachante, os, quotes, aprovacao, estimativas, expiracao,
             lembrete, links, ponte, tokens, aceites);
     }
 
@@ -314,7 +312,6 @@ public sealed class OrcamentoBanco : IDisposable
         QuoteService Quotes,
         QuoteApprovalService Aprovacao,
         EstimateService Estimativas,
-        QuoteSuggestionService Sugestoes,
         QuoteExpirationJob Expiracao,
         QuoteReminderJob Lembrete,
         OsLinks Links,

@@ -923,8 +923,7 @@ export const osApi = {
     aceiteCheckin: (id: string, body: CheckInAceitePayload) => request<AceiteOs>(`/os/${id}/checkin/aceite`, { method: "POST", body }),
 
     diagnostico: (id: string, body: DiagnosticoPayload) => request<OsCompleta>(`/os/${id}/diagnostico`, { method: "POST", body }),
-    estruturarDiagnostico: (id: string, texto: string) =>
-        request<DiagnosticoEstruturado>(`/os/${id}/diagnostico/estruturar`, { method: "POST", body: { texto } }),
+    // IA-01 vive em `iaApi.diagnostico` (API §14.1), conforme as listas fechadas do IA.md §4.
 
     notas: (id: string) => request<NotaOs[]>(`/os/${id}/notas`),
     criarNota: (id: string, body: NotaPayload) => request<NotaOs>(`/os/${id}/notas`, { method: "POST", body }),
