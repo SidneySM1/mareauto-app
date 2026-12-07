@@ -163,10 +163,12 @@ export function ManuaisPanel({ veiculoId, veiculo, sistemaInicial }: ManuaisPane
             {/* ── Sistema ───────────────────────────────────────────────── */}
             <section className="flex flex-col gap-3">
                 <h3 className="text-sm font-semibold text-primary">Qual sistema?</h3>
+                {/* Quebra com expansor: são 12 sistemas + "Outro", e numa fila rolável de 390 px
+                        a mecânica via quatro — justamente na tela que ela abre com o celular na baia. */}
                 {sistemas.length > 0 ? (
                     <ChipGroup
                         aria-label="Sistema do veículo"
-                        scroll
+                        maxVisible={8}
                         options={[...sistemas.map((s) => ({ id: s, label: sistemaRotulo(s) ?? s })), { id: SISTEMA_LIVRE, label: "Outro" }]}
                         value={sistema}
                         onChange={setSistema}

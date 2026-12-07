@@ -34,6 +34,12 @@ export function PassoQueixa({ estado, aplicar, ultimoKm }: PassoQueixaProps) {
             {chipsQueixa.length > 0 && (
                 <div className="flex flex-col gap-2">
                     <span className="text-sm font-medium text-secondary">Queixas comuns</span>
+                    {/* QUEBRA em linhas, com expansor. Era uma fila rolável e os 16 chips padrão (até
+                        20 configuráveis) ficavam escondidos atrás da borda em 390 px: a recepção via
+                        quatro e achava que eram quatro. Quebrar os 16 inteiros daria umas seis linhas
+                        e empurraria o campo obrigatório para fora da tela, então mostra 8 e o resto
+                        vem num toque. Encolher o chip não serve: abaixo de 44 px o alvo fica pequeno
+                        para quem está com a mão suja. */}
                     <ChipGroup
                         aria-label="Queixas comuns"
                         options={chipsQueixa.map((c) => ({ id: c, label: c }))}
@@ -42,7 +48,7 @@ export function PassoQueixa({ estado, aplicar, ultimoKm }: PassoQueixaProps) {
                             if (id) inserirChip(id);
                         }}
                         allowEmpty
-                        scroll
+                        maxVisible={8}
                     />
                 </div>
             )}
@@ -96,8 +102,7 @@ export function PassoQueixa({ estado, aplicar, ultimoKm }: PassoQueixaProps) {
 
             {estado.clienteAguardando && (
                 <p className="flex items-center gap-2 rounded-lg bg-warning-primary px-3 py-2 text-sm text-warning-primary">
-                    <Clock className="size-4 shrink-0" />
-                    O prazo passa a valer em horas. Combine no passo 5.
+                    <Clock className="size-4 shrink-0" />O prazo passa a valer em horas. Combine no passo 5.
                 </p>
             )}
         </div>

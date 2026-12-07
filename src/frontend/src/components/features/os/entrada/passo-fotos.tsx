@@ -40,10 +40,9 @@ export function PassoFotos({ fotos, onAdicionar, onRemover, onTentarDeNovo }: Pa
                 na porta, então a oficina decide em Configurações (`RequireCheckInPhotos`). */}
             <div className="flex flex-col gap-1 rounded-xl bg-secondary p-3">
                 <p className="text-sm font-medium text-primary">Sugestão: dê uma volta no carro, 4 fotos</p>
-                <p className="text-sm text-tertiary">
-                    Os quatro cantos em diagonal — dianteira esquerda, dianteira direita, traseira direita, traseira esquerda — pegam os quatro lados e as duas
-                    pontas. Depois o painel, para registrar o km. Nenhuma é obrigatória: dá para pular e completar no check-in.
-                </p>
+                {/* Enxuto porque os próprios slots da grade já dizem QUAL canto — repetir os quatro
+                    nomes aqui era ler duas vezes a mesma coisa. */}
+                <p className="text-sm text-tertiary">Os quatro cantos em diagonal. Depois o painel, para registrar o km (ajuda nas automações). Opcional</p>
             </div>
 
             <PhotoGrid

@@ -15,22 +15,15 @@ import { Button } from "@/components/base/buttons/button";
 import { Input } from "@/components/base/input/input";
 import { Select } from "@/components/base/select/select";
 import { Toggle } from "@/components/base/toggle/toggle";
-import { CustomerLookup, type ClienteSelecionado } from "@/components/features/clientes/customer-lookup";
+import { type ClienteSelecionado, CustomerLookup } from "@/components/features/clientes/customer-lookup";
 import { BottomSheet } from "@/components/shared/bottom-sheet";
 import { ChipGroup } from "@/components/shared/chip-group";
 import { DateChips } from "@/components/shared/date-chips";
 import { PlateBadge } from "@/components/shared/plate-badge";
 import { ApiError, errorMessage } from "@/lib/api";
-import {
-    type AcaoDaAgenda,
-    type Agendamento,
-    type NovoAgendamentoBody,
-    type OpcoesDaAgenda,
-    agendaApi,
-    agendaKeys,
-} from "@/lib/api/agenda";
-import { veiculosApi, veiculosKeys } from "@/lib/api/veiculos";
+import { type AcaoDaAgenda, type Agendamento, type NovoAgendamentoBody, type OpcoesDaAgenda, agendaApi, agendaKeys } from "@/lib/api/agenda";
 import type { VeiculoResumo } from "@/lib/api/types";
+import { veiculosApi, veiculosKeys } from "@/lib/api/veiculos";
 import { useAuth } from "@/lib/auth";
 import { APPOINTMENT_SOURCE_LABELS, durationLabel } from "@/lib/labels/agenda";
 import { notify } from "@/lib/notify";
@@ -142,9 +135,7 @@ export function AppointmentSlideout({ open, onClose, opcoes, agendamento, inicia
 
     const duracaoDosServicos = useMemo(() => {
         const passo = opcoes?.passoMinutos ?? 30;
-        const soma = (opcoes?.servicos ?? [])
-            .filter((s) => form.servicoIds.includes(s.id))
-            .reduce((total, s) => total + s.minutos, 0);
+        const soma = (opcoes?.servicos ?? []).filter((s) => form.servicoIds.includes(s.id)).reduce((total, s) => total + s.minutos, 0);
         if (soma <= 0) return null;
         return Math.ceil(soma / passo) * passo;
     }, [form.servicoIds, opcoes]);
@@ -159,8 +150,7 @@ export function AppointmentSlideout({ open, onClose, opcoes, agendamento, inicia
             baiaId: form.baiaId,
             mecanicoId: form.mecanicoId,
         }),
-        queryFn: () =>
-            agendaApi.disponibilidade({ data: form.data!, minutos, baiaId: form.baiaId, mecanicoId: form.mecanicoId }),
+        queryFn: () => agendaApi.disponibilidade({ data: form.data!, minutos, baiaId: form.baiaId, mecanicoId: form.mecanicoId }),
         enabled: open && !!form.data,
         staleTime: 15_000,
     });
@@ -203,10 +193,7 @@ export function AppointmentSlideout({ open, onClose, opcoes, agendamento, inicia
         onSuccess: (resultado) => {
             queryClient.invalidateQueries({ queryKey: agendaKeys.todos(tenant?.id) });
             if (resultado.avisos.length > 0) {
-                notify.warning(
-                    editando ? "Agendamento remarcado com conflito" : "Agendamento criado com conflito",
-                    resultado.avisos.join(" "),
-                );
+                notify.warning(editando ? "Agendamento remarcado com conflito" : "Agendamento criado com conflito", resultado.avisos.join(" "));
             } else {
                 notify.success(
                     editando ? "Agendamento remarcado" : "Agendamento criado",
@@ -380,9 +367,7 @@ export function AppointmentSlideout({ open, onClose, opcoes, agendamento, inicia
                                         }))}
                                     />
                                 )}
-                                {veiculoEscolhido?.placa && (
-                                    <PlateBadge plate={veiculoEscolhido.placa} format={veiculoEscolhido.formatoPlaca} size="sm" />
-                                )}
+                                {veiculoEscolhido?.placa && <PlateBadge plate={veiculoEscolhido.placa} format={veiculoEscolhido.formatoPlaca} size="sm" />}
                             </div>
                         )}
                     </section>
@@ -395,6 +380,10 @@ export function AppointmentSlideout({ open, onClose, opcoes, agendamento, inicia
                         <p className="text-xs text-tertiary">Duração: {durationLabel(minutos)}</p>
                     </div>
 
+                    {/* Quebra com expansor em vez de rolar: até 24 serviços numa fila rolável
+                            deixam a maioria escondida atrás da borda, e aqui a escolha é MÚLTIPLA —
+                            quem não vê a opção não marca o serviço, e a duração do agendamento sai
+                            errada por causa disso. */}
                     {(opcoes?.servicos?.length ?? 0) > 0 && (
                         <ChipGroup
                             multiple
@@ -406,7 +395,7 @@ export function AppointmentSlideout({ open, onClose, opcoes, agendamento, inicia
                                 set("minutos", null);
                             }}
                             options={(opcoes?.servicos ?? []).slice(0, 24).map((s) => ({ id: s.id, label: s.nome }))}
-                            scroll
+                            maxVisible={8}
                         />
                     )}
 
@@ -432,14 +421,7 @@ export function AppointmentSlideout({ open, onClose, opcoes, agendamento, inicia
                     />
                     {erros.data && <p className="text-sm text-error-primary">{erros.data}</p>}
 
-                    <Input
-                        label="Hora"
-                        type="time"
-                        value={form.inicio}
-                        onChange={(v) => set("inicio", v)}
-                        isInvalid={!!erros.inicio}
-                        hint={erros.inicio}
-                    />
+                    <Input label="Hora" type="time" value={form.inicio} onChange={(v) => set("inicio", v)} isInvalid={!!erros.inicio} hint={erros.inicio} />
 
                     {form.data && (
                         <div className="flex flex-col gap-2">
@@ -519,12 +501,7 @@ export function AppointmentSlideout({ open, onClose, opcoes, agendamento, inicia
                         />
                     )}
 
-                    <Input
-                        label="Observação"
-                        value={form.observacao}
-                        onChange={(v) => set("observacao", v)}
-                        placeholder="Cliente pediu para ligar antes"
-                    />
+                    <Input label="Observação" value={form.observacao} onChange={(v) => set("observacao", v)} placeholder="Cliente pediu para ligar antes" />
 
                     {!editando && (
                         <Toggle
@@ -550,12 +527,7 @@ export function AppointmentSlideout({ open, onClose, opcoes, agendamento, inicia
                                 </ul>
                             </div>
                         </div>
-                        <Button
-                            size="sm"
-                            color="primary-warning"
-                            isLoading={salvar.isPending}
-                            onClick={() => salvar.mutate({ forcar: true })}
-                        >
+                        <Button size="sm" color="primary-warning" isLoading={salvar.isPending} onClick={() => salvar.mutate({ forcar: true })}>
                             Agendar mesmo assim
                         </Button>
                     </div>
