@@ -243,7 +243,13 @@ export function RadarCard({
 
                 <div className="flex flex-wrap items-center gap-2">
                     {cartao.iaFallback && <Selo icone={Clock} texto={RADAR_TEXTS.chipAutomatico} />}
-                    {!cartao.enviavel && <Selo icone={XClose} texto={RADAR_TEXTS.semAutorizacao} tom="aviso" />}
+                    {!cartao.enviavel && (
+                        <Selo
+                            icone={XClose}
+                            texto={cliente?.temWhatsApp ? RADAR_TEXTS.semAutorizacao : RADAR_TEXTS.semWhatsappNoCliente}
+                            tom="aviso"
+                        />
+                    )}
                     {cartao.servicosSugeridos.length > 0 && (
                         <Selo
                             icone={Car01}

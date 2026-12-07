@@ -151,7 +151,12 @@ export const RADAR_TEXTS = {
     semWhatsapp: "WhatsApp desconectado: o Match continua e a mensagem fica na fila de envio.",
     semIa: "IA indisponível: os textos saem no modo automático.",
     chipAutomatico: "Sugestão automática",
-    semAutorizacao: "Sem autorização para WhatsApp",
+    // Duas tarjas, e não uma só, porque mandam a recepção para lugares diferentes: "sem WhatsApp" é
+    // cadastro para arrumar; "não quer mensagens" é vontade do cliente, que ninguém arruma. Dizer
+    // "sem WhatsApp" para quem TEM WhatsApp e só não autorizou faria alguém tentar corrigir o
+    // telefone e descobrir que já estava certo.
+    semWhatsappNoCliente: "Sem WhatsApp",
+    semAutorizacao: "Não quer mensagens",
     offline: "Sem conexão. As ações entram na fila e saem quando a internet voltar.",
 } as const;
 

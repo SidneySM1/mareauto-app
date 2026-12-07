@@ -172,12 +172,24 @@ describe("RadarCard", () => {
         expect(html).toContain("Sugestão automática");
     });
 
-    it("cliente sem WhatsApp vira 'Registrar contato', com o selo de autorização", () => {
-        const html = render(<RadarCard cartao={{ ...cartao, enviavel: false }} />);
+    // Duas tarjas diferentes, porque mandam a recepção para lugares diferentes: cadastro a arrumar
+    // num caso, vontade do cliente no outro.
+    it("cliente sem WhatsApp vira 'Registrar contato' e a tarja fala do cadastro", () => {
+        const semZap = { ...cartao, enviavel: false, cliente: { ...cartao.cliente!, temWhatsApp: false } };
+        const html = render(<RadarCard cartao={semZap} />);
 
         expect(html).toContain("Registrar contato");
-        expect(html).toContain("Sem autorização para WhatsApp");
+        expect(html).toContain("Sem WhatsApp");
         expect(html).not.toContain(">Match<");
+    });
+
+    it("cliente COM WhatsApp que não autorizou marketing tem tarja própria", () => {
+        const semOptIn = { ...cartao, enviavel: false, cliente: { ...cartao.cliente!, temWhatsApp: true } };
+        const html = render(<RadarCard cartao={semOptIn} />);
+
+        expect(html).toContain("Não quer mensagens");
+        // Dizer "sem WhatsApp" aqui mandaria alguém corrigir um telefone que já está certo.
+        expect(html).not.toContain("Sem WhatsApp");
     });
 
     it("mostra o texto de sucesso no lugar dos botões depois do Match", () => {
