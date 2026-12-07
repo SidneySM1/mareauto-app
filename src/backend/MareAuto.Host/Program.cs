@@ -10,6 +10,7 @@ using MareAuto.API.Endpoints.Estoque;
 using MareAuto.API.Endpoints.Execucao;
 using MareAuto.API.Endpoints.Financeiro;
 using MareAuto.API.Endpoints.Garantia;
+using MareAuto.API.Endpoints.Ia;
 using MareAuto.API.Endpoints.Integracoes;
 using MareAuto.API.Endpoints.Lembretes;
 using MareAuto.API.Endpoints.Agenda;
@@ -106,6 +107,7 @@ try
     // Onda 2d. `configuracoes` e `estoque` consomem serviços da `execucao`; `radar` consome a OS,
     // os veículos e o KyLLM; `relatorios` lê de todo mundo, então vem por último.
     builder.Services.AddConfiguracoes();
+    builder.Services.AddIa();          // IA-01/02/03 sobre a OS; depende só de AddIntegracoes()
     builder.Services.AddRadar();
     builder.Services.AddRelatorios();
     builder.Services.AddBusca();       // depois de AddClientes: reusa o ICustomerSearchService de lá

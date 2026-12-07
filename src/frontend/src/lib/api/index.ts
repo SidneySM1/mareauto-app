@@ -5,15 +5,16 @@
 import { agendaApi } from "./agenda";
 import { auditoriaApi } from "./auditoria";
 import { authApi } from "./auth";
+import { buscaApi } from "./busca";
 import { catalogoApi } from "./catalogo";
 import { clientesApi } from "./clientes";
+import { configuracoesApi } from "./configuracoes";
 import { equipeApi } from "./equipe";
 import { estoqueApi } from "./estoque";
 import { execucaoApi } from "./execucao";
 import { financeiroApi } from "./financeiro";
 import { garantiaApi } from "./garantia";
-import { buscaApi } from "./busca";
-import { configuracoesApi } from "./configuracoes";
+import { iaApi } from "./ia";
 import { integracoesApi } from "./integracoes";
 import { lembretesApi } from "./lembretes";
 import { manutencaoApi } from "./manutencao";
@@ -53,6 +54,7 @@ export const api = {
     relatorios: relatoriosApi,
     estoque: estoqueApi,
     radar: radarApi,
+    ia: iaApi,
 };
 
 export type Api = typeof api;

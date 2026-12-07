@@ -7,12 +7,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { MessageChatCircle, Send01 } from "@untitledui/icons";
 import { Badge } from "@/components/base/badges/badges";
 import { Button } from "@/components/base/buttons/button";
+import { RedigirComIa } from "@/components/features/ia/redigir-com-ia";
 import { BottomSheet } from "@/components/shared/bottom-sheet";
 import { EmptyState } from "@/components/shared/empty-state";
 import { ErrorState } from "@/components/shared/error-state";
 import { MessagePreview } from "@/components/shared/message-preview";
-import { SkeletonList } from "@/components/shared/skeleton-list";
 import { Can } from "@/components/shared/role-gate";
+import { SkeletonList } from "@/components/shared/skeleton-list";
 import { errorMessage } from "@/lib/api";
 import { type OsDetalhe, osApi, osKeys } from "@/lib/api/os";
 import { useAuth } from "@/lib/auth";
@@ -128,15 +129,20 @@ function EnviarMensagemSheet({ open, onClose, detalhe }: { open: boolean; onClos
                 </div>
             }
         >
-            <MessagePreview
-                value={texto}
-                onChange={setTexto}
-                maxLength={1000}
-                autoFocus
-                recipient={detalhe.os.cliente.nome}
-                placeholder="Escreva como você falaria no balcão."
-                footer="Vai pelo WhatsApp da oficina, respeitando a janela de envio."
-            />
+            <div className="flex flex-col gap-4">
+                {/* IA-03 (IA.md §6): escolhe o objetivo, a IA redige e o texto CAI NA PRÉVIA abaixo
+                    para a pessoa revisar. Nada sai sem o clique em Enviar. */}
+                <RedigirComIa osId={detalhe.os.id} onTexto={setTexto} isDisabled={enviar.isPending} />
+
+                <MessagePreview
+                    value={texto}
+                    onChange={setTexto}
+                    maxLength={1000}
+                    recipient={detalhe.os.cliente.nome}
+                    placeholder="Escreva como você falaria no balcão."
+                    footer="Vai pelo WhatsApp da oficina, respeitando a janela de envio."
+                />
+            </div>
         </BottomSheet>
     );
 }

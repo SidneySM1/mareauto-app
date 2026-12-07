@@ -458,6 +458,27 @@ A listagem devolve também `contadores` (`vigentes`, `expirando`, `acionadas`, `
 // 400 { "error": "Mensagem com mais de 1000 caracteres.", "code": "mensagem_longa" }
 ```
 
+## 14.1 IA na OS (`/api/ia`) — módulo `ia` (IA-01, IA-02, IA-03)
+
+Os três usos de IA que não são do Radar. Grupo próprio, e não rotas penduradas em `os`/`orcamento`/`mensagens`, por dois motivos: a política de limite `ia` fica num lugar só, e vale para todas a mesma regra — **nada aqui grava nada**. Toda resposta é sugestão para alguém confirmar.
+
+| Método | Rota | Permissão | Descrição |
+|---|---|---|---|
+| GET | `/api/ia/estado` | `os.ver` | `{disponivel, diagnostico, orcamento, mensagens, modelo, motivo}` — os três booleanos são os toggles `KyLlmUsos`. É o que faz a tela esconder o botão em vez de oferecer algo que vai falhar |
+| POST | `/api/ia/os/{osId}/diagnostico` | `os.diagnosticar` | **IA-01.** `{texto?}` (relato ainda não salvo; vazio usa `CustomerComplaint`) → sintomas, sistemas provaveis, hipóteses com probabilidade, verificações, urgência, perguntas ao cliente. Mecânico em modo "próprio" só na OS dele |
+| POST | `/api/ia/os/{osId}/itens-de-orcamento` | `orcamento.editar` | **IA-02.** Sem corpo → até 12 itens com `catalogoId` **sempre existente no catálogo do tenant** (id inventado é zerado e a linha vira item livre), preço e minutos vindos do catálogo |
+| POST | `/api/ia/os/{osId}/mensagem` | `mensagens.enviar_avulsa` | **IA-03.** `{objetivo?, instrucao?}` → `{mensagem, tom, fallback, motivo, limiteDeCaracteres}` para a prévia editável. Nada é enviado por esta rota |
+
+**Falha de IA nunca é erro HTTP.** Desligada por toggle, sem chave, sem crédito, fora do ar ou devolvendo resposta inválida → `200` com `fallback: true` e `motivo`, e um texto determinístico no lugar. A tela segue funcionando sem a sugestão; `429 limite_geracao_diaria` e `429 muitas_requisicoes` continuam sendo erro de verdade.
+
+**Garantias do servidor na IA-03** (as mesmas de `RadarTextService.MensagemValida`, literalmente a mesma função): sem URL, sem `R$`/" reais"/centavos, no máximo 2 emojis, com o primeiro nome do cliente, ≤ 400 caracteres. Resposta que viola cai no fallback — o modelo não entrega texto direto na prévia de quem vai enviar.
+
+**LGPD (IA.md §0).** IA-01 e IA-02 não levam cliente nenhum, nem placa parcial: diagnóstico e orçamento são técnicos. Só a IA-03 leva primeiro nome e placa parcial. Nenhum dos três leva telefone, CPF/CNPJ, e-mail, endereço, nome completo, VIN ou RENAVAM, e há teste de regressão sobre os três prompts (`IaFactsBuilderTests`) com um cliente fictício que tem todos esses campos preenchidos.
+
+**Dinheiro fora do prompt da IA-03**: `IA.md` §6 lista `os.total` no contexto, mas a validação obrigatória recusa "R$" — mandar o total faria o modelo citá-lo e a mensagem cairia no fallback **sempre**. Vão número, status, previsão, veículo e descrições/urgências dos itens; valor, nunca.
+
+**Opções do KyLLM** (IA.md §1): diagnóstico 0,3/20 s · orçamento 0,2/25 s · mensagem 0,7/15 s, sem `max_tokens` nos três (o raciocínio conta no teto).
+
 ## 15. Mensagens, notificações e webhooks — módulo `mensagens`
 
 ### 15.1 Regras e templates (`/api/mensagens`)

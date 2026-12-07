@@ -2,27 +2,21 @@
 // com copiar/rotacionar, nota fiscal e tentativas de contato com "Registrar contato".
 import type { ReactNode } from "react";
 import { useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Copy01, Phone, RefreshCw02 } from "@untitledui/icons";
 import { Badge } from "@/components/base/badges/badges";
 import { Button } from "@/components/base/buttons/button";
+import { DiagnosticoIaCard } from "@/components/features/ia/diagnostico-ia-card";
 import { BottomSheet } from "@/components/shared/bottom-sheet";
 import { ChipGroup } from "@/components/shared/chip-group";
 import { Can } from "@/components/shared/role-gate";
+import { errorMessage } from "@/lib/api";
+import { iaApi, iaKeys } from "@/lib/api/ia";
 import { type OsDetalhe, osApi, osKeys } from "@/lib/api/os";
 import type { ContactChannel, ContactResult } from "@/lib/api/types";
 import { useAuth } from "@/lib/auth";
 import { SERVICE_ORDER_ORIGIN_LABELS, SERVICE_ORDER_PRIORITY_LABELS } from "@/lib/labels/base";
-import {
-    CONTACT_CHANNEL_LABELS,
-    CONTACT_RESULT_LABELS,
-    FISCAL_DOCUMENT_TYPE_LABELS,
-    dataHora,
-    fuelLevelLabel,
-    kmLabel,
-    prazoRelativo,
-} from "@/lib/labels/os";
-import { errorMessage } from "@/lib/api";
+import { CONTACT_CHANNEL_LABELS, CONTACT_RESULT_LABELS, FISCAL_DOCUMENT_TYPE_LABELS, dataHora, fuelLevelLabel, kmLabel, prazoRelativo } from "@/lib/labels/os";
 import { notify } from "@/lib/notify";
 
 const CANAIS: ContactChannel[] = ["Phone", "WhatsApp", "InPerson"];
@@ -33,6 +27,15 @@ export function AbaResumo({ detalhe }: { detalhe: OsDetalhe }) {
     const queryClient = useQueryClient();
     const { tenant } = useAuth();
     const [contatoAberto, setContatoAberto] = useState(false);
+
+    // Estado da IA (IA.md §0) buscado UMA vez por detalhe de OS: é ele que diz à sugestão de
+    // diagnóstico por que a IA pode não responder (sem chave, sem crédito, uso desligado no card).
+    // `retry: false` porque isto é informativo: se não vier, o bloco mostra o texto neutro.
+    const estadoDaIa = useQuery({
+        queryKey: iaKeys.estado(tenant?.id),
+        queryFn: ({ signal }) => iaApi.estado(signal),
+        retry: false,
+    });
 
     const rotacionar = useMutation({
         mutationFn: () => osApi.rotacionarLink(os.id),
@@ -74,6 +77,12 @@ export function AbaResumo({ detalhe }: { detalhe: OsDetalhe }) {
                 </Bloco>
             )}
 
+            {/* IA-01 (IA.md §4): apoio ao diagnóstico, logo depois da queixa e do diagnóstico, que é
+                onde o mecânico está olhando. Só para quem diagnostica. */}
+            <Can permission="os.diagnosticar">
+                <DiagnosticoIaCard osId={os.id} queixa={os.queixa} motivoDaIa={estadoDaIa.data?.motivo ?? null} />
+            </Can>
+
             <Bloco titulo="Dados da entrada">
                 <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3">
                     <Dado rotulo="Km de entrada" valor={kmLabel(os.kmEntrada ?? checkin?.km ?? null)} />
@@ -87,9 +96,7 @@ export function AbaResumo({ detalhe }: { detalhe: OsDetalhe }) {
                     {os.itensDeixados && <Dado rotulo="Deixado no carro" valor={os.itensDeixados} />}
                 </dl>
                 {os.garantiaDeOsNumero && (
-                    <p className="rounded-lg bg-brand-primary px-3 py-2 text-sm text-primary">
-                        Retorno em garantia da OS #{os.garantiaDeOsNumero}.
-                    </p>
+                    <p className="rounded-lg bg-brand-primary px-3 py-2 text-sm text-primary">Retorno em garantia da OS #{os.garantiaDeOsNumero}.</p>
                 )}
             </Bloco>
 
@@ -161,9 +168,7 @@ export function AbaResumo({ detalhe }: { detalhe: OsDetalhe }) {
                                 <span className="font-medium text-primary">{CONTACT_RESULT_LABELS[c.resultado]}</span>
                                 <span className="text-xs text-quaternary tabular-nums">{dataHora(c.em)}</span>
                                 {c.nota && <span className="w-full text-xs text-tertiary">{c.nota}</span>}
-                                {c.proximaTentativa && (
-                                    <span className="w-full text-xs text-tertiary">Voltar a tentar: {dataHora(c.proximaTentativa)}</span>
-                                )}
+                                {c.proximaTentativa && <span className="w-full text-xs text-tertiary">Voltar a tentar: {dataHora(c.proximaTentativa)}</span>}
                             </li>
                         ))}
                     </ul>
@@ -187,10 +192,7 @@ function RegistrarContatoSheet({ open, onClose, osId }: { open: boolean; onClose
         onSuccess: (resposta) => {
             queryClient.invalidateQueries({ queryKey: osKeys.detalhe(tenant?.id, osId) });
             queryClient.invalidateQueries({ queryKey: osKeys.timeline(tenant?.id, osId) });
-            notify.success(
-                "Contato registrado",
-                resposta.sugestao === "agendar" ? "O cliente quer agendar — abra a Agenda." : "Fica no histórico da OS.",
-            );
+            notify.success("Contato registrado", resposta.sugestao === "agendar" ? "O cliente quer agendar — abra a Agenda." : "Fica no histórico da OS.");
             setResultado(null);
             setNota("");
             onClose();
@@ -206,13 +208,7 @@ function RegistrarContatoSheet({ open, onClose, osId }: { open: boolean; onClose
             description="O que aconteceu na conversa com o cliente?"
             footer={
                 <div className="flex flex-col gap-2 sm:flex-row-reverse">
-                    <Button
-                        size="lg"
-                        className="min-h-12 sm:w-44"
-                        isDisabled={!resultado}
-                        isLoading={registrar.isPending}
-                        onClick={() => registrar.mutate()}
-                    >
+                    <Button size="lg" className="min-h-12 sm:w-44" isDisabled={!resultado} isLoading={registrar.isPending} onClick={() => registrar.mutate()}>
                         Registrar
                     </Button>
                     <Button size="lg" color="secondary" className="min-h-12 sm:w-32" onClick={onClose}>

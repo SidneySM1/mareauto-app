@@ -1,11 +1,17 @@
-// "Sugerir itens" (IA-02; ORC-08; IA.md §5). Pede as sugestões ao backend (que chama o KyLLM), abre
-// a lista para o usuário MARCAR o que fica e só então insere no orçamento com `origem: "Ai"`.
+// "Sugerir itens" (IA-02; ORC-08; IA.md §5). Pede as sugestões a `POST /api/ia/os/{id}/itens-de-orcamento`
+// (que chama o KyLLM), abre a lista para o usuário MARCAR o que fica e só então insere no orçamento
+// com `origem: "Ai"`.
 //
 // Nada entra no orçamento do cliente sem alguém ter olhado — é o que mantém o `Source=Ai` dos itens
 // verdadeiro e evita que a IA "venda" serviço que o mecânico não conferiu.
 //
-// Sem IA configurada ou com a IA fora do ar, o backend devolve `fallback: true` com os itens que a
-// busca do catálogo achou pelas palavras da queixa: o botão continua útil e a tela diz de onde veio.
+// Duas garantias vêm do SERVIDOR, e por isso esta tela não precisa se defender delas:
+//   · `catalogoId` sempre existe no catálogo do tenant (id inventado pela IA é descartado lá);
+//   · `precoUnitario` sai do catálogo, nunca da resposta da IA.
+//
+// Sem IA configurada, com o uso desligado no card ou com a IA fora do ar, o backend devolve
+// `fallback: true` com os itens que a busca do catálogo achou pelas palavras da queixa: o botão
+// continua útil e a tela diz de onde veio.
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { AlertCircle, Stars02 } from "@untitledui/icons";
@@ -15,7 +21,8 @@ import { Checkbox } from "@/components/base/checkbox/checkbox";
 import { BottomSheet } from "@/components/shared/bottom-sheet";
 import { SkeletonList } from "@/components/shared/skeleton-list";
 import { errorMessage } from "@/lib/api";
-import { type ItemSugerido, type NovoItemInput, orcamentoApi } from "@/lib/api/orcamento";
+import { type ItemSugeridoPelaIa, iaApi } from "@/lib/api/ia";
+import type { NovoItemInput } from "@/lib/api/orcamento";
 import { URGENCY_COLORS } from "@/lib/labels/orcamento";
 import { notify } from "@/lib/notify";
 import { formatMoney } from "@/utils/money";
@@ -33,7 +40,7 @@ export function AiSuggestButton({ osId, isDisabled, onInsert }: AiSuggestButtonP
     const [inserindo, setInserindo] = useState(false);
 
     const sugerir = useMutation({
-        mutationFn: () => orcamentoApi.sugerirItens(osId),
+        mutationFn: () => iaApi.itensDeOrcamento(osId),
         onSuccess: (resposta) => {
             // Tudo marcado por padrão: o caminho comum é aceitar e tirar o que não serve.
             setMarcados(new Set(resposta.itens.map((_, i) => i)));
@@ -93,14 +100,7 @@ export function AiSuggestButton({ osId, isDisabled, onInsert }: AiSuggestButtonP
                         <Button color="secondary" size="lg" isDisabled={inserindo} onClick={() => setAberto(false)} className="sm:order-1">
                             Fechar
                         </Button>
-                        <Button
-                            size="lg"
-                            isDisabled={marcados.size === 0}
-                            isLoading={inserindo}
-                            showTextWhileLoading
-                            onClick={inserir}
-                            className="sm:order-2"
-                        >
+                        <Button size="lg" isDisabled={marcados.size === 0} isLoading={inserindo} showTextWhileLoading onClick={inserir} className="sm:order-2">
                             Adicionar {marcados.size} item(ns)
                         </Button>
                     </div>
@@ -118,9 +118,7 @@ export function AiSuggestButton({ osId, isDisabled, onInsert }: AiSuggestButtonP
                         )}
 
                         {sugestao.itens.length === 0 && (
-                            <p className="text-md text-tertiary">
-                                Nenhuma sugestão agora. Escreva a queixa e o diagnóstico com mais detalhe e tente de novo.
-                            </p>
+                            <p className="text-md text-tertiary">Nenhuma sugestão agora. Escreva a queixa e o diagnóstico com mais detalhe e tente de novo.</p>
                         )}
 
                         <ul className="flex flex-col gap-2">
@@ -163,7 +161,7 @@ export function AiSuggestButton({ osId, isDisabled, onInsert }: AiSuggestButtonP
 }
 
 /** Sugestão → corpo do `POST …/itens`. Item de catálogo vai pelo id; item livre, pela descrição. */
-function paraEntrada(item: ItemSugerido): NovoItemInput {
+function paraEntrada(item: ItemSugeridoPelaIa): NovoItemInput {
     const base: NovoItemInput = {
         quantidade: item.quantidade,
         urgencia: item.urgencia,
