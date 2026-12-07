@@ -713,6 +713,47 @@ PO: `Number` int (`UX`); `SupplierId`; `Status` PurchaseOrderStatus (`Draft`, `S
 #### ScheduledReportRun → `scheduled_report_runs` (P2)
 `ReportKey` string(30) (`daily_owner`, `weekly`, `agenda_today`, `yard_stale`); `RunDate` DateOnly; `SentAt`; `Destination` string(160); `SummaryJson` jsonb. `UX(TenantId, ReportKey, RunDate)`.
 
+
+### 2.20 Níveis e Cliente+ (opcional, desligado) — `NIVEIS.md`
+
+Quatro tabelas do lado cliente e três do lado equipe. Entidades PRÓPRIAS, e não colunas em `Customer`/`AppUser`: essas duas são de outros módulos (`clientes` e a fundação), e módulo não edita entidade de outro dono.
+
+`Order` sai como coluna **`order`**, palavra reservada no PostgreSQL. O EF sempre delimita, então funciona; SQL escrito à mão precisa de `"order"`. Vale para `CustomerTier` e `TeamLevel` — se um dia virar `sort_order`, muda nos dois juntos.
+
+#### CustomerTier → `customer_tiers`
+`Name` string(40); `Order` int; `Color` string(20); `IsDefault` bool; `RulesJson` jsonb; `BenefitsJson` jsonb; `GraceDays` int; `IsActive` bool. **`UX(TenantId, Order)`**.
+O degrau de ordem 1 é a base ("todo mundo"), não tem regra e não pode ser removido.
+
+#### CustomerTierState → `customer_tier_states` (1:1 com o cliente)
+`CustomerId`; `TierId?`; `ManualTierId?`; `ManualUntil?`; `ManualReason` string(400)?; `ManualById?`; `TierSince?`; `OutOfRuleSince?`; `IsVip` bool; `VipSince?`; **`VipManual` bool? (TRÊS estados: nulo = ninguém decidiu, true = marcado na mão, false = DESMARCADO na mão)**; `VipUntil?`; `VipReason` string(400)?; `VipById?`; `VipOutOfRuleSince?`; métricas congeladas (`SpentLast12m` decimal(12,2), `ServicesLast12m`, `MonthsAsCustomer`, `ActiveVehicles`, `PreventiveAdherence?`, `NpsAverage` decimal(4,2)?, `ConvertedReferrals`, `Overdue` bool); `Score` int; `CalculatedAt`.
+**`UX(TenantId, CustomerId)`** (é o que garante o 1:1 no banco) · `IX(TenantId, TierId)` · `IX(TenantId, IsVip)` · `IX(TenantId, CalculatedAt)`.
+`VipManual` com três estados existe porque NIVEIS §2.3 exige que a decisão humana seja gravada, e não só a marca: desmarcar na mão quem a regra marcaria tem de ficar desmarcado.
+
+#### CustomerTierHistory → `customer_tier_history`
+`CustomerId`; `Kind` string(10) (`Degrau`/`Vip`); `FromTierId?`; `ToTierId?`; `VipAfter` bool?; `Reason` string(400); `Automatic` bool; `ActorId?`; `ActorName` string(120)?; `ChangedAt`. `IX(TenantId, CustomerId, ChangedAt)` · `IX(TenantId, ChangedAt)`.
+O motivo é guardado em **TEXTO** de propósito: a régua muda com o tempo, e só o id do degrau deixaria o histórico sem sentido depois que a oficina reescrevesse a regra. É por isso que `from_tier_id`/`to_tier_id` **não** têm FK — apagar um degrau é permitido, e o histórico continua legível.
+
+#### CustomerVipSettings → `customer_vip_settings` (uma linha por oficina)
+`Enabled` bool; `Name` string(40); `Color` string(20); `AutomaticEnabled` bool (**nasce `false`**); `RulesJson` jsonb; `BenefitsJson` jsonb; `GraceDays` int; `AnnounceToCustomer` bool. **`UX(TenantId)`**.
+
+#### TeamLevel → `team_levels`
+`Name` string(60); `Order` int; `Color` string(20); `RequirementsJson` jsonb; `EffectsJson` jsonb; `IsActive` bool. `IX(TenantId, Order)` · `IX(TenantId, IsActive)` — **nenhum único**: a escada é salva inteira e trocar dois degraus de posição é um swap, que quebraria no meio do `SaveChanges`.
+
+#### TeamMemberProfile → `team_member_profiles` (1:1 com o usuário)
+`UserId`; `TeamLevelId?`; `Points` int; `LevelSince?`; `Notes` string(500)?; métricas congeladas (`CompletedOrders`, `TimeAdherencePercent` decimal(6,2)?, `WarrantyReturnPercent`?, `ChecklistCompletePercent`?, `NpsAverage` decimal(4,2)?, `NpsAnswers`, `OnTimePercent`?); `MetricsJson` jsonb; `CalculatedAt?`; `SuggestedLevelId?`; `SuggestedReason` string(400)?; `SuggestedAt?`.
+**`UX(TenantId, UserId)`** · `IX(TenantId, TeamLevelId)` · `IX(TenantId, SuggestedLevelId)`.
+Os três campos `Suggested*` são a QUEDA que o job sugeriu e espera confirmação humana (NIVEIS §3.4): o worker nunca rebaixa sozinho.
+
+#### TeamLevelHistory → `team_level_history`
+`UserId`; `FromLevelId?`; `ToLevelId`; `Reason` string(400); `Automatic` bool; `ActorId?`; `ActorName` string(120); `ChangedAt`; `IsPromotion` bool. `IX(TenantId, UserId, ChangedAt)`. Sem FK para `team_levels`, pelo mesmo motivo do histórico do cliente.
+
+### 2.21 Biblioteca técnica — `API.md` §26
+
+#### TechnicalLink → `technical_links`
+`Title` string(160); `Url` string(2048); `Kind` TechnicalLinkKind (string); `Brand` string(60)?; `ModelFamily` string(80)?; `YearFrom` int?; `YearTo` int?; `Category` VehicleCategory?; `System` string(40)?; `Notes` string(500)?; `UsageCount` int; `LastUsedAt?`; `CreatedByUserId?`; `IsActive` bool.
+`IX(TenantId, IsActive, UsageCount, CreatedAt)` (o `WHERE`+`ORDER BY` da gaveta) · `IX(TenantId, Brand, ModelFamily)`. **Nenhum único** — e em especial **não** em `(TenantId, Url)`: a mesma página com recortes diferentes é caso legítimo, e o duplicado real (mesma URL + mesmo recorte) é recusado pelo serviço com `409`.
+
+**Só LINK, nada hospedado.** Manual de serviço, diagrama elétrico e vista explodida são conteúdo licenciado (APIS-EXTERNAS-VERIFICADAS §8); guardar cópia põe a oficina em risco de direito autoral. **Campo nulo = "serve para qualquer veículo"**: link sem marca vale para todos, com marca e sem família vale para a marca inteira, `YearFrom`/`YearTo` nulos são intervalo aberto.
 ## 3. Máquina de estados da OS
 
 Papéis: **O** Owner · **G** Manager · **R** Receptionist · **C** Sales · **M** Mechanic · **A** MechanicAssistant · **F** Finance · **E** Stock · **S** sistema · **Pub** cliente via link. `M*` = Mechanic só com `MechanicCanSendQuote`. "Resp." = mecânico responsável (`LeadMechanicId`) ou executor de item.
@@ -922,6 +963,7 @@ Regras do seed: `IsSystemDefault=true`, editável por oficina (intervalos e ativ
 `AcceptanceKind`: CheckIn, QuoteApproval, Delivery · `AcceptanceMethod`: ScreenSignature, PublicLink, ManualEvidence, ThirdParty, Refused ·
 `ContactChannel`: Phone, WhatsApp, InPerson · `ContactResult`: NoAnswer, WillThink, WantsSchedule, NotInterested, Other ·
 `DamageType`: Scratch, Dent, Crack, Paint, Missing, Wear · `DamageSeverity`: Light, Medium, Severe ·
+`TechnicalLinkKind`: Manual, Diagrama, VistaExplodida, Torque, Boletim, ProcedimentoProprio, Video, Outro (biblioteca técnica, API §26; `procedimento_proprio` é o único conteúdo que a oficina de fato produz, e com o tempo vira o acervo da casa) ·
 `AttachmentKind`: Photo, Video, Document, Signature, ApprovalEvidence, Invoice, Other · `AttachmentStage`: CheckIn, Diagnosis, Execution, Delivery, Other · `PhotoSlot`: **FrontLeft, FrontRight, RearRight, RearLeft** (os quatro cantos em três quartos — são os slots-guia do wizard, nesta ordem, que é a volta ao redor do carro), Dashboard, Front, Rear, Left, Right (retas; seguem válidas e usadas por fotos já gravadas), Damage, Other · `UploadStatus`: Pending, Uploaded, Failed ·
 `WorkLogType`: Diagnosis, Work, Rework · `WorkLogSource`: Timer, Manual · `PauseReason`: WaitingPart, WaitingApproval, Break, OtherJob, Other ·
 `PartRequestUrgency`: Normal, Blocking · `PartRequestStatus`: Requested, Picked, Delivered, Cancelled ·

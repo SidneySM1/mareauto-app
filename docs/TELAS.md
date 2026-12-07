@@ -180,6 +180,12 @@ Nome, avatar, telefone, senha, tema e densidade (`preferencias` → `AppUser.Pre
 - **`/p/pesquisa/:token` · Pesquisa** — "De 0 a 10, quanto você recomendaria a {oficina}?" em botões grandes (2 linhas), comentário opcional, Enviar; agradecimento com link do Google quando ≥ 9 e configurado; respondida → leitura.
 - **`/p/optout/:token` · Preferências de mensagens** (módulo `clientes`, Onda 1; `API.md` §4.1) — toggles "Lembretes e sugestões de manutenção" (marketing) e "Avisos sobre meu serviço" (transacional, com aviso de que são necessários), Salvar, confirmação.
 
+### 3.34 `/tecnico` · Biblioteca técnica · todos (guardar link: Owner, Manager, Receptionist, Mechanic) — `API.md` §26
+
+Acervo de LINKS da oficina (nada hospedado, TEC-01): lista com filtro por marca, modelo, tipo e sistema, aba de arquivados, e o formulário de criar/editar com o recorte (marca, família, faixa de ano, categoria, sistema). Ordem é **mais usados primeiro** — o link bom sobe sozinho. Em 390 px a lista vira cartões; os `Select` de tipo/sistema/marca vêm preenchidos com o que EXISTE no acervo, não com a lista inteira de possibilidades.
+
+**`ManuaisSheet` · gaveta "Manuais e diagramas"** — é por onde o módulo é usado de verdade, e abre do **cabeçalho da OS** e da **ficha do veículo** (TEC-06), porque é lá que o mecânico está quando precisa do diagrama. Mostra, em ordem: as **buscas prontas** do veículo da tela (um toque cada: diagrama e vista explodida vão para a aba de IMAGENS do buscador, vídeo vai para o YouTube), o seletor de sistema (12 + "Outro", com "+N mais" em vez de fila rolável), os links salvos que servem àquele veículo, e o formulário de colar um link novo. Veículo sem nenhum dado não oferece busca (TEC-03) — mostra o telefone da oficina e nada mais.
+
 ### 3.33 Sem acesso / não encontrado
 `/sem-acesso` ("Você não tem acesso a esta área · Voltar ao início") e 404 amigável com busca.
 

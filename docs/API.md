@@ -742,6 +742,28 @@ Três assuntos no mesmo módulo (NIVEIS.md): a **escada do cliente**, a **marca 
 
 ---
 
+### 25.4 Formas fechadas na implementação (07/12/2026)
+
+O §25 descrevia os campos; a implementação fechou as formas abaixo. Registradas aqui porque o front consome exatamente isto.
+
+**`beneficios`** (de um degrau ou da marca) é objeto, não lista: `{descontoPercentual, prioridadeAgenda, garantiaDias, garantiaKm, cortesias[], pesoRadar, avisarSubida, modeloDeMensagemRadar}`. Quem edita a régua **devolve `modeloDeMensagemRadar` como veio** mesmo sem editá-lo — sem isso, salvar a régua apagaria em silêncio o modelo de mensagem do Radar.
+
+**`cor` é hexadecimal** (`#rgb`, `#rrggbb` ou `#rrggbbaa`) e o servidor VALIDA. A paleta da tela grava hex; o selo mapeia hex → cor de `Badge` e usa o hex no pontinho. Hex fora da paleta aparece como "Personalizada (#…)".
+
+**`carenciaDias` é POR DEGRAU**, não da escada (a dúvida ficou aberta no §25.1): dá para a oficina querer carência maior no topo, onde cair dói mais. O `degraus[]` também traz `base: true` no degrau de ordem 1.
+
+**`efeitos` da equipe**: `{comissaoPercentual, limiteDeDesconto, podeMarcarProntoSemConferencia, pesoNaAtribuicao}` — o peso é **inteiro** (0 = sem preferência), não booleano.
+
+**`GET /equipe`** devolve `{items, total, rankingPublico, vejoTodos}`; `vejoTodos` poupa a tela de deduzir a permissão. **`GET /equipe/pendentes`** devolve `{items, total}` e o motivo, a data da sugestão e o `nivelId` vivem dentro de `para`.
+
+**`POST /cliente/simular`** recebe `{degraus, vip}` (e não os campos do VIP na raiz, que era a leitura ambígua de "mesmo corpo do PUT").
+
+**Ficha do cliente (§25.2)** traz também `vip.nome`, `vip.cor` — para o selo não exigir uma segunda chamada — e `historico[].tipo` (`"Degrau"`/`"Vip"`), sem o qual a tela não sabe de qual das duas marcas a linha fala.
+
+**`POST /api/niveis/recalcular`** (a rota dos dois lados) devolve `{cliente, equipe, em}`: com um lado desligado, o outro roda e a tela precisa saber qual. Os dois lados têm também `/cliente/recalcular` e nada mais — a rota geral é a única que atravessa os dois, e por isso mora no integrador.
+
+**Primeira classificação não publica evento.** Ligar o módulo numa oficina com 500 clientes mandaria 500 avisos de "subiu de nível" sem ninguém ter subido: o primeiro cálculo só grava histórico.
+
 ## 26. Biblioteca técnica (`/api/tecnico`) — módulo `tecnico`, **só link**
 
 Manual, diagrama elétrico, vista explodida, tabela de torque. **Nada é hospedado** (APIS-EXTERNAS-VERIFICADAS §8): esse conteúdo é licenciado, e guardar cópia põe a oficina em risco de direito autoral. O módulo faz duas coisas, as duas sem hospedar nada:
@@ -763,3 +785,23 @@ Sem flag de módulo: não custa nada ligado e não há o que configurar.
 **Tipos de link**: `manual`, `diagrama`, `vista_explodida`, `torque`, `boletim`, `procedimento_proprio`, `video`, `outro`. `procedimento_proprio` é o que com o tempo vira o acervo da casa — e o único que a oficina de fato produz.
 
 **Integração paga opcional (futuro)**: se o dono assinar um fornecedor (Autodata, Alldata, TecDoc), ele entra na tela de Integrações como o provedor de placa, e `GET /api/tecnico/buscas` passa a consultá-lo antes dos buscadores. Sem assinatura, o módulo funciona com o acervo da própria oficina — que é o caso de hoje.
+
+### 26.1 Formas fechadas na implementação (07/12/2026)
+
+**Os tipos viajam no nome C#**, não em snake_case: `VistaExplodida`, `ProcedimentoProprio`. A tabela acima escreve `vista_explodida` porque é como se lê; a conversão mora num lugar só (`TiposDeLink`, em `Endpoints/Tecnico/Dtos.cs`) e a coluna guarda o nome C#, como todo enum do sistema.
+
+**`GET /buscas`** devolve também `buscador` (o escolhido) e `buscadores[]` (os aceitos), e `veiculo` leva `modelo` e `categoriaRotulo`. `veiculoId` que não existe **cai nos parâmetros soltos** em vez de `404`: a gaveta abre de uma tela já montada, e derrubar a busca porque o id envelheceu seria pior que buscar pelo que se sabe.
+
+**`GET /links`** devolve `{items, total, page, pageSize}` **mais** `tipos[]`, `sistemas[]` e `marcas[]` — só o que EXISTE no acervo, para os `Select` da tela não listarem possibilidades vazias. Aceita `incluirInativos=true` (aba Arquivados) e `tipo` como lista separada por vírgula.
+
+**Cada link** traz, além dos campos de gravação: `tipoRotulo`, `categoriaRotulo`, `alcance` ("Honda · CG 160 · 2016–2020 · elétrica", ou "Qualquer veículo"), `usos`, `ultimoUsoEm`, `ativo` e `criadoEm`. `alcance` é texto pronto porque montá-lo na tela daria duas versões da mesma frase.
+
+**`PUT`** aceita `ativo: true` (devolve ao acervo). **`DELETE` responde `200` com o link**, não `204`: a tela precisa dizer "arquivado, continua lá".
+
+Erros a mais do que a tabela acima lista:
+
+| Código | HTTP | Quando |
+|---|---|---|
+| `operacao_invalida` | 409 | Mesma URL com o MESMO recorte. O corpo traz `link`, o existente — a mesma página com recortes diferentes é caso legítimo e não é barrada |
+| `validacao` | 400 | Quando há outros campos errados junto com a URL: um código só não comportaria os dois, então vem `fields.url` |
+| `validacao` (`fields.marca`) | 400 | Família sem marca. "Gol" sem marca apareceria em qualquer modelo homônimo |

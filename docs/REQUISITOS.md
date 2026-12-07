@@ -38,6 +38,7 @@
 | `configuracoes` | Oficina, módulos, parâmetros, termos, chips de queixa, baias/horários, checklists, intervalos (abas de Configurações) | não | — | — | — |
 | `auditoria` | Tela de auditoria sobre `ActivityLog` (filtros, diff, CSV) | não | — | — | — |
 | `filiais` | Multi-filial | sim (P2) | `MultiBranchEnabled` | desligado | Uma filial implícita (`Branch.IsDefault`) |
+| `tecnico` | Biblioteca técnica: manual, diagrama e vista explodida — **só link, nada hospedado**; buscas prontas a partir do veículo da tela | não | — | — | — (não custa nada ligado; especificação em `API.md` §26 e `APIS-EXTERNAS-VERIFICADAS.md` §8) |
 | `niveis` | Escada de nível do cliente, **marca Cliente+ (VIP, separada da escada)** e níveis da equipe — classificação automática, benefícios e efeitos | sim (P2) | `TiersEnabled` (+ `CustomerTiersEnabled`, `TeamLevelsEnabled` e `TeamRankingPublic`) | desligado | Nenhum selo, desconto por nível, prioridade ou comissão por nível; tudo segue como hoje. Especificação em `NIVEIS.md` |
 
 ## 2. Requisitos por módulo
@@ -324,6 +325,21 @@
 | NIV-08 | Nível não vaza para o cliente | P2 | Selo nunca aparece em página pública (`/p/*`). A única comunicação ao cliente é a SUBIDA de degrau ou o ganho da marca, só com consentimento de marketing e só se a oficina ligou o aviso. Queda e perda nunca são comunicadas. | — |
 | NIV-09 | Selo embutido, não consultado em lista | P2 | Card do cliente, cabeçalho da OS, card do Radar e resultado da busca recebem `{degrau, vip}` **dentro do DTO do próprio módulo**, resolvido no servidor pela porta `ITierReader`. Uma chamada por linha seria N+1 no celular da recepção. | — |
 | NIV-10 | Desligado é invisível | P2 | Com `TiersEnabled=false`, toda rota de `/api/niveis` responde `409 niveis_desligado`, nenhum selo aparece, nenhum desconto/prioridade/comissão por nível é aplicado, e **nada no resto do sistema muda de comportamento**. | — |
+
+### 2.26 TEC · Biblioteca técnica — `API.md` §26
+
+Pedido do dono em 07/12/2026: *"faltou no sistema a parte de buscar manual, os diagramas de motos, e coisas do tipo do carro"* e, depois: *"podemos pôr link desse tipo de coisa? sem hospedar, apenas indo ao lugar certo"*.
+
+| ID | Título | Prio | Critérios de aceite | Eventos |
+|---|---|---|---|---|
+| TEC-01 | **Nada é hospedado** | P1 | Manual de serviço, diagrama elétrico e vista explodida são conteúdo LICENCIADO e não existe API aberta (`APIS-EXTERNAS-VERIFICADAS` §8, verificado em 07/12/2026). O módulo guarda **URL**, nunca arquivo: sem upload, sem proxy de PDF, sem download. URL que não seja `http`/`https` → `400 url_invalida`, conferido no servidor. | — |
+| TEC-02 | Buscas prontas a partir do veículo | P1 | `GET /api/tecnico/buscas` monta a URL de busca com o que o sistema JÁ SABE do veículo da tela (marca, família, ano, categoria) mais o sistema escolhido. **Diagrama e vista explodida vão para a ABA DE IMAGENS** do buscador — diagrama é imagem, e devolver lista de páginas seria piorar o que a pessoa já fazia sozinha. Vídeo vai para o YouTube. O termo usa a **família** do modelo e não a versão da FIPE ("Volkswagen Gol 2012" acha; "GOL 1.6 MI TOTAL FLEX 8V 4P" não). | — |
+| TEC-03 | Veículo sem dado não gera busca | P1 | Sem marca, família, modelo nem ano, `buscas` volta **vazio**. Botão que leva a uma busca vazia queima a confiança na tela. Só a marca já basta para gerar. | — |
+| TEC-04 | Acervo de links da oficina | P1 | Documento = título + URL + tipo, com recorte por marca, família, faixa de ano, categoria (pega moto) e sistema. **Campo nulo = serve para qualquer veículo**: sem marca vale para todos; com marca e sem família vale para a marca inteira; faixa de ano nula é intervalo aberto. | — |
+| TEC-05 | O acervo se organiza pelo uso | P1 | `POST /links/{id}/usei` conta o uso (permissão `tecnico.ver`: quem usa é o mecânico, que não edita o acervo). A lista vem **mais usados primeiro, depois mais recentes** — o link bom sobe sem ninguém curar nada. | — |
+| TEC-06 | Alcançável de onde o trabalho acontece | P1 | A gaveta abre do **cabeçalho da OS** e da **ficha do veículo**: o mecânico abre o diagrama na baia, no celular, a partir da OS que já está aberta. Tela de gestão do acervo em `/tecnico`. | — |
+| TEC-07 | Remover não apaga | P1 | `DELETE` **inativa**: o link pode estar citado numa OS antiga. A tela diz "arquivado, continua lá" e `PUT {ativo:true}` devolve ao acervo. | — |
+| TEC-08 | Fornecedor pago é opcional e futuro | P2 | Se a oficina assinar Autodata/Alldata/TecDoc, o provedor entra na tela de Integrações como o de placa e a busca passa a consultá-lo antes dos buscadores. **Sem assinatura o módulo funciona com o acervo da própria oficina** — que é o caso de hoje. | — |
 ## 3. Matriz de permissões (papel × ação)
 
 Chaves de `Permissoes` (constantes aninhadas por módulo em `API/Common/Permissoes.cs`, arquivo único da fundação). ✓ = permitido; `f` = depende de flag em `TenantSettings`; `p` = só o próprio (OS atribuída / próprio perfil); `L` = leitura.
