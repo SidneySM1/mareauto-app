@@ -6,8 +6,11 @@ import { I18nProvider } from "react-aria";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Navigate, Route, type RouteObject, Routes } from "react-router";
 import { Toaster } from "@/components/application/notifications/toaster";
+import { PwaInstall } from "@/components/shared/pwa-install";
+import { PwaUpdateToast } from "@/components/shared/pwa-update-toast";
 import AppLayout from "@/layouts/app-layout";
 import { AuthProvider } from "@/lib/auth";
+import { registrarServiceWorker } from "@/lib/pwa";
 import { queryClient } from "@/lib/query";
 import { agendaRoutes } from "@/pages/agenda/routes";
 import { auditoriaRoutes } from "@/pages/auditoria/routes";
@@ -102,6 +105,10 @@ const MODULE_PUBLIC_ROUTES: RouteObject[] = [
     ...orcamentoPublicRoutes,
 ];
 
+// PWA (PLANO §2, Onda 2): registra /sw.js. Só roda em produção e em contexto seguro — a própria
+// função decide e não faz nada em `vite dev`. Fora do React de propósito: é uma vez por aba.
+registrarServiceWorker();
+
 createRoot(document.getElementById("root")!).render(
     <QueryClientProvider client={queryClient}>
         <ThemeProvider>
@@ -111,6 +118,10 @@ createRoot(document.getElementById("root")!).render(
                     <RouteProvider>
                         <AuthProvider>
                             <Toaster />
+                            {/* PWA: o aviso de versão nova é só um ouvinte (abre um toast, por isso
+                                vem depois do Toaster); o convite de instalação é a faixa do rodapé. */}
+                            <PwaUpdateToast />
+                            <PwaInstall />
                             <Routes>
                                 {/* Autenticação (sem sessão) */}
                                 <Route path="/login" element={<LoginPage />} />

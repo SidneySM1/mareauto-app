@@ -16,8 +16,21 @@ export default defineConfig(({ mode }) => {
     // VITE_API_URL=http://localhost:5135 no .env e volta ao comportamento antigo.
     const apiTarget = env.VITE_API_URL || "http://localhost:5187";
 
+    // Endereço público do sistema (ex.: https://oficina.exemplo.com.br), sem barra no fim. Serve
+    // só para o `og:image` do cartão de link do WhatsApp sair com endereço ABSOLUTO, que é o que o
+    // crawler do Facebook/WhatsApp exige. Sem a variável sobra `/icons/...` a partir da raiz, que
+    // funciona na maioria dos leitores — e localmente não existe endereço público mesmo.
+    const urlPublica = (env.VITE_PUBLIC_URL || "").replace(/\/+$/, "");
+
     return {
-        plugins: [react(), tailwindcss()],
+        plugins: [
+            react(),
+            tailwindcss(),
+            {
+                name: "mare-url-publica-no-html",
+                transformIndexHtml: (html: string) => html.replaceAll("%URL_PUBLICA%", urlPublica),
+            },
+        ],
         resolve: {
             alias: {
                 "@": path.resolve(import.meta.dirname, "./src"),
