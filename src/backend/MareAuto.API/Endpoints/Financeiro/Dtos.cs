@@ -251,6 +251,13 @@ public sealed record ComissaoDto(
 public sealed record ComissaoPorMecanicoDto(
     Guid UsuarioId,
     string Nome,
+    /// <summary>
+    /// Papel, para a tela pôr a tarja pequena ao lado do nome. Entrou quando o demo passou a usar
+    /// nomes de gente ("João Victor Alves" no lugar de "Mecânico Demo"): a lista perdeu a única
+    /// pista de quem é quem, e auxiliar e mecânico aparecem juntos na mesma conferência.
+    /// </summary>
+    UserRole Papel,
+    string PapelRotulo,
     int Itens,
     decimal Base,
     decimal Total,

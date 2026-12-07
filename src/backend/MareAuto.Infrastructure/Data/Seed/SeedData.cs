@@ -355,15 +355,24 @@ public static partial class SeedData
     // ───────────────────────── Demo ─────────────────────────
 
     /// <summary>Usuários demo além do Owner: (prefixo do e-mail, nome, papel) — PLANO §4.1.</summary>
+    /// <summary>
+    /// A equipe de demonstração. Nomes de GENTE, não rótulos de papel ("Mecânico Demo", "Auxiliar
+    /// Demo"), porque é isto que o dono vê ao abrir a oficina de exemplo — e tela com nome de papel
+    /// no lugar do nome parece tela de teste, não sistema.
+    ///
+    /// O papel continua reconhecível: ele vira a TARJA ao lado do nome nas telas que listam gente
+    /// (comissões, equipe, pátio). O e-mail de acesso sai do <c>Prefixo</c> e NÃO muda — é por ele
+    /// que se entra no demo (gerente@, recepcao@, mecanico@…).
+    /// </summary>
     public static readonly IReadOnlyList<(string Prefixo, string Nome, UserRole Papel)> UsuariosDemo =
     [
-        ("gerente", "Gerente Demo", UserRole.Manager),
-        ("recepcao", "Recepção Demo", UserRole.Receptionist),
-        ("comercial", "Comercial Demo", UserRole.Sales),
-        ("mecanico", "Mecânico Demo", UserRole.Mechanic),
-        ("auxiliar", "Auxiliar Demo", UserRole.MechanicAssistant),
-        ("financeiro", "Financeiro Demo", UserRole.Finance),
-        ("estoque", "Estoquista Demo", UserRole.Stock),
+        ("gerente", "Juliana Prado", UserRole.Manager),
+        ("recepcao", "Camila Nogueira", UserRole.Receptionist),
+        ("comercial", "Rafael Lima", UserRole.Sales),
+        ("mecanico", "João Victor Alves", UserRole.Mechanic),
+        ("auxiliar", "Diego Ramos", UserRole.MechanicAssistant),
+        ("financeiro", "Patrícia Souza", UserRole.Finance),
+        ("estoque", "Marcos Ferreira", UserRole.Stock),
     ];
 
     /// <summary>
@@ -377,7 +386,7 @@ public static partial class SeedData
         {
             var r = await ProvisionarTenantAsync(db, new NovoTenant(
                 Nome: DemoNome,
-                OwnerNome: "Sidney (Demo)",
+                OwnerNome: "Sidney Mota",
                 OwnerEmail: DemoEmail,
                 Slug: DemoSlug,
                 NomeFantasia: DemoNome,
@@ -415,6 +424,27 @@ public static partial class SeedData
             db.AppUsers.Add(u);
         }
         await db.SaveChangesAsync(ct);
+
+        // Troca o NOME DE PLACEHOLDER de quem já existe. A criação acima é idempotente por e-mail,
+        // então um demo antigo ficaria para sempre com "Mecânico Demo", "Auxiliar Demo" — e o pedido
+        // era justamente deixar isso realista. Narrow de propósito: só o tenant de demonstração, só
+        // quem ainda tem o nome terminando em " Demo", e o e-mail (que é o login) nunca muda.
+        var placeholders = await db.AppUsers.IgnoreQueryFilters()
+            .Where(u => u.TenantId == tenant.Id && u.Name.EndsWith(" Demo"))
+            .ToListAsync(ct);
+
+        if (placeholders.Count > 0)
+        {
+            var porEmail = UsuariosDemo.ToDictionary(x => $"{x.Prefixo}@{DemoDominio}", x => x.Nome, StringComparer.OrdinalIgnoreCase);
+            foreach (var u in placeholders)
+                if (porEmail.TryGetValue(u.Email, out var nomeNovo))
+                {
+                    u.Name = nomeNovo;
+                    u.UpdatedAt = DateTime.UtcNow;
+                }
+
+            await db.SaveChangesAsync(ct);
+        }
 
         // OS PADRÕES POR OFICINA RODAM AQUI TAMBÉM, e não só no provisionamento.
         //

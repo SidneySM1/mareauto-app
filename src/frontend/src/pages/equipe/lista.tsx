@@ -3,8 +3,8 @@
 // (Ativo, Inativo, Convite pendente, Convite vencido); reenviar/cancelar convite e ativar/desativar
 // com ConfirmModal. Convite em slideout; "Reatribuir OS do dia" em modal (EQP-04).
 import { useEffect, useMemo, useState } from "react";
-import { Copy01, RefreshCcw01, SlashCircle01, Shuffle01, UserPlus01, UserX01, Users01 } from "@untitledui/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Copy01, RefreshCcw01, Shuffle01, SlashCircle01, UserPlus01, UserX01, Users01 } from "@untitledui/icons";
 import { ConfirmModal } from "@/components/application/modals/confirm-modal";
 import { PaginationCardDefault } from "@/components/application/pagination/pagination";
 import { MobileList } from "@/components/application/table/mobile-list";
@@ -20,6 +20,7 @@ import { ReassignModal } from "@/components/features/equipe/reassign-modal";
 import { EmptyState, NoResults } from "@/components/shared/empty-state";
 import { ErrorState } from "@/components/shared/error-state";
 import { FilterBar } from "@/components/shared/filter-bar";
+import { RoleBadge } from "@/components/shared/role-badge";
 import { SkeletonList } from "@/components/shared/skeleton-list";
 import { errorMessage } from "@/lib/api";
 import type { Membro, MembroStatus } from "@/lib/api/equipe";
@@ -34,10 +35,7 @@ import { copyText } from "@/utils/copy-text";
 const TAMANHO_PAGINA = 20;
 
 type AcaoPendente =
-    | { tipo: "reenviar"; membro: Membro }
-    | { tipo: "cancelar"; membro: Membro }
-    | { tipo: "ativar"; membro: Membro }
-    | { tipo: "desativar"; membro: Membro };
+    { tipo: "reenviar"; membro: Membro } | { tipo: "cancelar"; membro: Membro } | { tipo: "ativar"; membro: Membro } | { tipo: "desativar"; membro: Membro };
 
 /** Texto do ConfirmModal por ação (verbo + objeto, dizendo o que acontece). */
 const TEXTOS: Record<AcaoPendente["tipo"], { titulo: string; confirmar: string; icone: typeof RefreshCcw01 }> = {
@@ -165,9 +163,7 @@ export default function EquipeListaPage() {
                 <Dropdown.DotsButton className="size-11 shrink-0" />
                 <Dropdown.Popover>
                     <Dropdown.Menu>
-                        {pendente && (
-                            <Dropdown.Item icon={RefreshCcw01} label="Reenviar convite" onAction={() => setAcao({ tipo: "reenviar", membro: m })} />
-                        )}
+                        {pendente && <Dropdown.Item icon={RefreshCcw01} label="Reenviar convite" onAction={() => setAcao({ tipo: "reenviar", membro: m })} />}
                         {pendente && <Dropdown.Item icon={UserX01} label="Cancelar convite" onAction={() => setAcao({ tipo: "cancelar", membro: m })} />}
                         {!pendente && m.ativo && (
                             <Dropdown.Item
@@ -344,8 +340,13 @@ export default function EquipeListaPage() {
                                     </Badge>
                                 </div>
                                 {papelTravado(m) ? (
-                                    <p className="text-xs text-quaternary">
-                                        {m.papelRotulo} · {ultimoAcessoLabel(m.ultimoAcesso)}
+                                    // Papel travado é LEITURA (o Dono não troca o próprio papel, e
+                                    // convite pendente ainda não tem papel para trocar): vira tarja,
+                                    // que lê melhor que texto cinza. Editável continua Select — tarja
+                                    // bonita que não deixa editar seria pior que o texto.
+                                    <p className="flex flex-wrap items-center gap-1.5 text-xs text-quaternary">
+                                        <RoleBadge papel={m.papel} rotulo={m.papelRotulo} />
+                                        {ultimoAcessoLabel(m.ultimoAcesso)}
                                     </p>
                                 ) : (
                                     selectDePapel(m, "sm")

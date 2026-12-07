@@ -44,6 +44,8 @@ public interface ICommissionService
 public sealed record ComissaoPorMecanico(
     Guid UsuarioId,
     string Nome,
+    /// <summary>Para a tela pôr a tarja do papel ao lado do nome (o demo usa nomes de gente).</summary>
+    UserRole Papel,
     int Itens,
     decimal Base,
     decimal Total,

@@ -22,9 +22,11 @@ public static partial class SeedData
 
     private static readonly (string Prefixo, string Nome, UserRole Papel, EstadoDemo Estado)[] MembrosDeEstadoDemo =
     [
-        ("convidado", "Convidado Demo", UserRole.Receptionist, EstadoDemo.ConvitePendente),
-        ("convite.vencido", "Convite Vencido Demo", UserRole.Mechanic, EstadoDemo.ConviteVencido),
-        ("inativo", "Inativo Demo", UserRole.Stock, EstadoDemo.Inativo),
+        // Nomes de gente, como em `UsuariosDemo`: o ESTADO (convite pendente, vencido, inativo) é o
+        // que a lista precisa mostrar, e ela já o mostra na tarja — não no nome da pessoa.
+        ("convidado", "Bruna Castro", UserRole.Receptionist, EstadoDemo.ConvitePendente),
+        ("convite.vencido", "Tiago Moreira", UserRole.Mechanic, EstadoDemo.ConviteVencido),
+        ("inativo", "Eduardo Pinto", UserRole.Stock, EstadoDemo.Inativo),
     ];
 
     /// <summary>Telefone e comissão por papel, para o demo não ficar com a coluna toda vazia.</summary>
@@ -66,6 +68,19 @@ public static partial class SeedData
 
         var existentes = membros.Select(u => u.Email).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var agora = DateTime.UtcNow;
+
+        // Nome de placeholder de quem já existe ("Convidado Demo", "Inativo Demo") vira nome de
+        // gente, pelo mesmo motivo de `SeedData.UsuariosDemo`: a criação abaixo é idempotente por
+        // e-mail, então um demo antigo ficaria para sempre com o rótulo no lugar do nome. O e-mail,
+        // que é o login, nunca muda.
+        var nomesNovos = MembrosDeEstadoDemo.ToDictionary(x => $"{x.Prefixo}@{DemoDominio}", x => x.Nome, StringComparer.OrdinalIgnoreCase);
+        foreach (var u in membros)
+            if (u.Name.EndsWith(" Demo", StringComparison.Ordinal) && nomesNovos.TryGetValue(u.Email, out var nomeNovo))
+            {
+                u.Name = nomeNovo;
+                u.UpdatedAt = agora;
+            }
+
 
         foreach (var (prefixo, nome, papel, estado) in MembrosDeEstadoDemo)
         {

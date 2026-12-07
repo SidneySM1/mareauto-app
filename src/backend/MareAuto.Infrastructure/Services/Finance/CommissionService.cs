@@ -264,7 +264,7 @@ public sealed class CommissionService : ICommissionService
 
         var detalhe = linhas.Select(c => new LinhaDeComissao(
             c,
-            nomes.TryGetValue(c.UserId, out var nome) ? nome : "Mecânico",
+            nomes.TryGetValue(c.UserId, out var achado) ? achado.Nome : "Mecânico",
             numeros.TryGetValue(c.ServiceOrderId, out var numero) ? numero : 0)).ToList();
 
         // Nível e acréscimo ATUAIS de cada mecânico do período, nas sobrecargas de LISTA (duas
@@ -280,7 +280,8 @@ public sealed class CommissionService : ICommissionService
             .GroupBy(c => c.UserId)
             .Select(g => new ComissaoPorMecanico(
                 g.Key,
-                nomes.TryGetValue(g.Key, out var nome) ? nome : "Mecânico",
+                nomes.TryGetValue(g.Key, out var quem) ? quem.Nome : "Mecânico",
+                nomes.TryGetValue(g.Key, out var papel) ? papel.Papel : UserRole.Mechanic,
                 g.Count(),
                 Soma(g.Select(c => c.BaseAmount)),
                 Soma(g.Select(c => c.Amount)),
@@ -356,13 +357,19 @@ public sealed class CommissionService : ICommissionService
     private static decimal Soma(IEnumerable<decimal> valores) =>
         Math.Round(valores.Sum(), 2, MidpointRounding.AwayFromZero);
 
-    private async Task<Dictionary<Guid, string>> NomesAsync(Guid tenantId, List<Guid> ids, CancellationToken ct) =>
+    /// <summary>
+    /// Nome E PAPEL de cada mecânico do período. O papel existe para a tela pôr a tarja ao lado do
+    /// nome: com o demo usando nomes de gente ("João Victor Alves" no lugar de "Mecânico Demo"), a
+    /// lista perdeu a única pista de quem é quem — e numa oficina com auxiliar e mecânico na mesma
+    /// lista de comissão isso importa na conferência.
+    /// </summary>
+    private async Task<Dictionary<Guid, (string Nome, UserRole Papel)>> NomesAsync(Guid tenantId, List<Guid> ids, CancellationToken ct) =>
         ids.Count == 0
             ? []
             : await _db.AppUsers.AsNoTracking()
                 .Where(u => u.TenantId == tenantId && ids.Contains(u.Id))
-                .Select(u => new { u.Id, u.Name })
-                .ToDictionaryAsync(u => u.Id, u => u.Name, ct);
+                .Select(u => new { u.Id, u.Name, u.Role })
+                .ToDictionaryAsync(u => u.Id, u => (u.Name, u.Role), ct);
 
     private async Task<Dictionary<Guid, int>> NumerosDeOsAsync(Guid tenantId, List<Guid> ids, CancellationToken ct) =>
         ids.Count == 0

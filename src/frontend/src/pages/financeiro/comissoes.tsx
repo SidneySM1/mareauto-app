@@ -20,6 +20,7 @@ import { EmptyState } from "@/components/shared/empty-state";
 import { ErrorState } from "@/components/shared/error-state";
 import { FilterBar } from "@/components/shared/filter-bar";
 import { type KpiItem, KpiStrip } from "@/components/shared/kpi-strip";
+import { RoleBadge } from "@/components/shared/role-badge";
 import { SkeletonList } from "@/components/shared/skeleton-list";
 import { errorMessage } from "@/lib/api";
 import { financeiroApi, financeiroKeys } from "@/lib/api/financeiro";
@@ -178,8 +179,15 @@ export default function ComissoesPage() {
                     <ul className="flex flex-col divide-y divide-secondary rounded-xl ring-1 ring-secondary ring-inset">
                         {dados.porMecanico.map((m) => (
                             <li key={m.usuarioId} className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center sm:justify-between">
-                                <div className="flex min-w-0 flex-col">
-                                    <span className="font-medium text-primary">{m.nome}</span>
+                                <div className="flex min-w-0 flex-col gap-1">
+                                    {/* Nome + tarja pequena do papel. O demo usa nomes de gente
+                                        ("João Victor Alves" em vez de "Mecânico Demo"), e numa
+                                        conferência de comissão mecânico e auxiliar aparecem juntos:
+                                        a tarja é o que diz quem é quem sem roubar o lugar do nome. */}
+                                    <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+                                        <span className="truncate font-medium text-primary">{m.nome}</span>
+                                        <RoleBadge papel={m.papel} rotulo={m.papelRotulo} />
+                                    </span>
                                     <span className="text-xs text-quaternary">
                                         {m.itens} {m.itens === 1 ? "item" : "itens"} · base {formatMoney(m.base)}
                                         {/* NIVEIS §3.3: o percentual da linha pode ser maior que o do

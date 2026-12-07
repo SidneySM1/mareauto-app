@@ -23,6 +23,7 @@ import type {
     PaymentStatus,
     ReceivableStatus,
     ServiceOrderStatus,
+    UserRole,
 } from "./types";
 
 // ── Tipos de resposta ──────────────────────────────────────────────────────
@@ -224,6 +225,9 @@ export interface ComissaoItem {
 export interface ComissaoPorMecanico {
     usuarioId: string;
     nome: string;
+    /** Papel, para a tarja pequena ao lado do nome. */
+    papel: UserRole;
+    papelRotulo: string;
     /** Nível ATUAL da pessoa (NIVEIS §3.1); `null` sem módulo ou sem nível. */
     nivelNome: string | null;
     /**
