@@ -98,6 +98,18 @@ public sealed class AvailabilityService : IAvailabilityService
             .Where(h => h.TenantId == tenantId)
             .ToListAsync(ct);
 
+        // "Sem filial pedida" NÃO pode significar "sem horário nenhum". A oficina de uma unidade só
+        // tem as 7 linhas gravadas NA FILIAL PADRÃO — é o que a seed e o "restaurar padrão" das
+        // Configurações fazem —, e o filtro abaixo descartaria todas quando `filialId` é nulo.
+        // Era este o defeito: `GET /api/agenda/disponibilidade` devolvia `slots: []` sempre e o link
+        // público de agendamento (AGE-06) mostrava a oficina FECHADA todos os dias. Passou por toda a
+        // suíte porque o banco de teste não cria filial, e aí as linhas nascem com `BranchId` nulo.
+        if (filialId is null && todos.Count > 0 && todos.TrueForAll(h => h.BranchId is not null))
+            filialId = await _db.Branches.AsNoTracking()
+                .Where(b => b.TenantId == tenantId && b.IsDefault)
+                .Select(b => (Guid?)b.Id)
+                .FirstOrDefaultAsync(ct);
+
         // Linha da filial pedida ganha da linha geral (BranchId nulo), que é o padrão da oficina.
         return todos
             .Where(h => h.BranchId == null || h.BranchId == filialId)

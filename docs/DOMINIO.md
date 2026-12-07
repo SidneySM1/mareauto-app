@@ -506,8 +506,38 @@ Result: `ServiceOrderId`; `ChecklistTemplateId`; `ChecklistItemId`; `State` Chec
 | Notes | text | sim |
 | ConfirmedAt / ReminderSentAt / ArrivedAt | DateTime | sim |
 | CancelReason | string(120) | sim |
+| PublicRequestedAt | DateTime | sim (preenchido = pedido pelo link público, AGE-06) |
+| PublicBookingSlotKey | string(40) | sim (`AAAAMMDD-HHMM-n`, a "vaga" tomada na faixa) |
+| PublicRequestIp | string(45) | sim (IPv6 cabe; usado só para o teto por IP/dia) |
+| ContactVehicleCategory | string(20) | sim (tipo escolhido no link, quando não há `VehicleId`) |
+| ContactVehicleDescription | string(80) | sim ("Gol prata 2014" — o cliente descreve, a recepção identifica) |
+| ContactVehiclePlate | string(10) | sim (quando a oficina exige placa no link) |
 
 `IX(TenantId, Date, BayId)`, `IX(TenantId, Date, MechanicId)`.
+
+`UX(TenantId, PublicBookingSlotKey)` — **único e NÃO parcial**: é a última linha de defesa contra dois pedidos simultâneos na mesma vaga. No Postgres `NULL`s não colidem entre si, então todo agendamento criado no balcão (sem chave) conviveu sem conflito; trocar por índice parcial não mudaria nada além de exigir SQL na mão. `IX(TenantId, ContactPhone, Date)` serve ao teto de pedidos em aberto por telefone.
+
+#### PublicBookingSettings → `public_booking_settings` (AGE-06)
+Uma linha por oficina (`UX(TenantId)`), criada desligada na primeira visita à tela. Tabela própria, e não colunas em `TenantSettings`, por dois motivos: a configuração é do módulo `agenda` (e `TenantSettings` é de `configuracoes` — módulos diferentes não editam a mesma entidade) e o `Id` separado é o que permite assinar o token do link sobre ESTA linha, sem expor o `TenantId` na URL.
+
+| Campo | Tipo | Nulo |
+|---|---|---|
+| Enabled | bool | não (desligado = quem abre o link vê só o telefone da oficina) |
+| PublicTokenVersion | int | não (incrementar = "gerar outro link", mata o anterior — FUN-11) |
+| AllowedServiceIds | Guid[] | não (escolha EXPLÍCITA: vazio é vazio, não "todos") |
+| AllowedVehicleCategories | string[] | não (nomes de `VehicleCategory`) |
+| MinLeadHours / MaxLeadDays | int | não (2 h e 30 dias; limites 0–720 h e 1–180 dias) |
+| SlotDurationMinutes | int | não (60; 15–480 — usado quando os serviços não somam duração) |
+| SlotCapacity | int | não (quantos pedidos cabem na MESMA faixa; até 20) |
+| AutoConfirm | bool | não (`Confirmed` na hora ou `Scheduled` esperando a recepção) |
+| NotifyGroup | bool | não (grupo escolhido em Integrações › WhatsApp) |
+| NotifyPhone | string(20) | sim (um número avulso) |
+| NotifyRoles | string[] | não (papéis que recebem no WhatsApp pessoal) |
+| RequirePlate | bool | não |
+| MaxOpenRequestsPerPhone / MaxRequestsPerIpPerDay | int | não (tetos antirrobô) |
+| WelcomeText | string(280) | sim (recado no topo da página) |
+
+Ligar exige `AllowedServiceIds` + `AllowedVehicleCategories` + um destino de aviso (`PodeLigar`): link ligado que não oferece nada, ou cujo pedido não chega a ninguém, é pior que link desligado.
 
 ### 2.10 Manutenção preventiva
 

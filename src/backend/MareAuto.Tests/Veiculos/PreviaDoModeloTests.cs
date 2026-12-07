@@ -111,7 +111,7 @@ public sealed class PreviaDoModeloTests : IDisposable
         // VehicleModelImage herda BaseEntity (DOMINIO §1): não existe coluna de tenant para filtrar.
         var linha = await db.VehicleModelImages.SingleAsync();
         Assert.IsAssignableFrom<Domain.Common.BaseEntity>(linha);
-        Assert.False(linha.GetType().GetProperties().Any(p => p.Name == "TenantId"));
+        Assert.DoesNotContain("TenantId", linha.GetType().GetProperties().Select(p => p.Name));
     }
 
     [Fact]

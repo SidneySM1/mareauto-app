@@ -10,6 +10,7 @@ namespace MareAuto.Domain.Events;
 public static class AgendaEventKeys
 {
     public const string AppointmentCreated = "appointment.created";
+    public const string AppointmentPublicRequested = "appointment.public_requested";
     public const string AppointmentReminder24h = "appointment.reminder_24h";
     public const string AppointmentConfirmed = "appointment.confirmed";
     public const string AppointmentRescheduledOrCancelled = "appointment.rescheduled_or_cancelled";
@@ -31,7 +32,9 @@ public sealed record AgendaVariaveis(
     string? VeiculoPlaca = null,
     Guid? VeiculoId = null,
     string? Acao = null,
-    int? OsNumero = null)
+    int? OsNumero = null,
+    string? ContatoNome = null,
+    string? ContatoTelefone = null)
 {
     public Dictionary<string, object?> Montar()
     {
@@ -42,11 +45,31 @@ public sealed record AgendaVariaveis(
             ["agendamento.servico"] = Servico,
         };
         if (Acao is not null) vars["agendamento.acao"] = Acao;
+        // Agendamento SEM cliente cadastrado (contato avulso e pedido do link público): o nome e o
+        // telefone digitados viajam como variável. Também entram como `cliente.*` porque é assim que
+        // os textos de NOTIFICACOES §4 chamam a pessoa — sem isto o sino da Recepção mostra
+        // "{{cliente.primeiroNome}}" vazio, que foi o que acontecia no agendamento avulso.
+        // O dispatcher sobrepõe as variáveis do evento às dele, então quem manda aqui é quem publica.
+        if (ContatoNome is not null)
+        {
+            vars["agendamento.contato"] = ContatoNome;
+            vars["cliente.nome"] = ContatoNome;
+            vars["cliente.primeiroNome"] = PrimeiroNome(ContatoNome);
+        }
+        if (ContatoTelefone is not null) vars["agendamento.telefone"] = ContatoTelefone;
         if (VeiculoId is not null) vars["veiculo.id"] = VeiculoId;
         if (VeiculoModelo is not null) vars["veiculo.modelo"] = VeiculoModelo;
         if (VeiculoPlaca is not null) vars["veiculo.placa"] = VeiculoPlaca;
         if (OsNumero is not null) vars["os.numero"] = OsNumero;
         return vars;
+    }
+
+    /// <summary>Primeiro nome de quem se apresentou ("Sidney Mota" → "Sidney").</summary>
+    private static string PrimeiroNome(string nome)
+    {
+        var limpo = nome.Trim();
+        var espaco = limpo.IndexOf(' ');
+        return espaco > 0 ? limpo[..espaco] : limpo;
     }
 }
 
@@ -65,6 +88,47 @@ public sealed record AppointmentCreatedEvent : DomainEvent
         CustomerId = customerId;
         ActorId = actorId;
         Variables = vars.Montar();
+    }
+}
+
+/// <summary>
+/// <c>appointment.public_requested</c>: alguém agendou SOZINHO pelo link público (AGE-06). É o aviso
+/// para a OFICINA — sino dos papéis escolhidos, WhatsApp da equipe e grupo —, nunca para o cliente:
+/// quem fala com o cliente é <c>appointment.created</c>, que sai na hora quando a confirmação é
+/// automática e só na confirmação da recepção quando é manual.
+///
+/// A entidade de origem é o próprio <c>Appointment</c>, então o dedupe de 1×/entidade do catálogo
+/// garante um aviso por pedido mesmo que alguém reenvie o formulário.
+///
+/// <c>{{agendamento.contato}}</c> e <c>{{agendamento.telefone}}</c> existem porque quem pediu quase
+/// nunca é cliente cadastrado — sem eles a recepção leria "Sem nome" no sino.
+/// </summary>
+public sealed record AppointmentPublicRequestedEvent : DomainEvent
+{
+    public const string Key = AgendaEventKeys.AppointmentPublicRequested;
+
+    /// <summary>Valores de <c>{{agendamento.confirmacao}}</c> no texto do aviso.</summary>
+    public const string ConfirmacaoAutomatica = "confirmado automaticamente";
+    public const string ConfirmacaoPendente = "aguardando confirmação";
+
+    public AppointmentPublicRequestedEvent(
+        Guid tenantId, Guid appointmentId, Guid? customerId, AgendaVariaveis vars, bool confirmadoAutomaticamente)
+        : base(Key, tenantId, nameof(Appointment), appointmentId)
+    {
+        // CustomerId SÓ quando o telefone casou com um cliente que já existe; o pedido do link não
+        // cadastra ninguém. Sem ator: não foi gente da oficina que marcou.
+        CustomerId = customerId;
+
+        // Reativo: o cliente está do outro lado esperando. A janela de equipe não deve segurar um
+        // pedido que chegou às 20:05 para as 07:00 do dia seguinte.
+        IsReactive = true;
+
+        var variaveis = vars.Montar();
+        variaveis["agendamento.confirmacao"] = confirmadoAutomaticamente ? ConfirmacaoAutomatica : ConfirmacaoPendente;
+        variaveis["agendamento.pendente"] = !confirmadoAutomaticamente;
+        // Deep link do sino: abre a agenda no DIA do pedido, não a lista de hoje.
+        variaveis[DomainEventKeys.Link] = $"/agenda?de={vars.Data:yyyy-MM-dd}";
+        Variables = variaveis;
     }
 }
 

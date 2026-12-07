@@ -590,3 +590,47 @@ Ficou como está porque a troca entra no caminho crítico de uma feature de dinh
 `ReminderServiceTests.EscoposNaJanelaAsync_...` começou a falhar sozinho em 07/12/2026, sem ninguém tocar em `lembretes`. Causa: a janela é medida do relógio FIXO do teste (`AgoraUtc = 06/12/2026`) e o `CreatedAt` da entidade nasce de `DateTime.UtcNow` — o relógio real. Enquanto a data real esteve antes de `AgoraUtc + 1 dia`, o teste passou; depois, não.
 
 A correção é alinhar os dois no teste (`r.CreatedAt = LembretesBanco.AgoraUtc` antes de medir). **O padrão para o resto da suíte**: quando o teste usa relógio fixo, toda data que entra na conta tem de vir desse relógio — `BaseEntity.CreatedAt` é a que escapa, porque é preenchida no construtor e ninguém lembra dela.
+
+## Onda 2d — link público de agendamento (AGE-06)
+
+Migration `20261207121843_AgendamentoPublico`: tabela `auto.public_booking_settings` (`UX(tenant_id)`) + 6 colunas em `auto.appointments` + `UX(tenant_id, public_booking_slot_key)` + `IX(tenant_id, contact_phone, date)`. Gerada em contêiner pela receita acima; **nada escrito à mão** — não há índice parcial nem GIN aqui, e isso é decisão, não esquecimento (ver abaixo).
+
+### O índice único da vaga é único e NÃO parcial
+
+`public_booking_slot_key` é nula em todo agendamento criado no balcão — e no Postgres `NULL`s não colidem entre si num índice único. Então `UX(tenant_id, public_booking_slot_key)` já aceita milhares de agendamentos internos sem conflito, e serve de última linha de defesa só para os pedidos do link. Escrever um índice parcial (`WHERE public_booking_slot_key IS NOT NULL`) daria o mesmo resultado e custaria SQL na mão na migration e um `HasFilter` que o SQLite dos testes não suporta. Ficou declarativo.
+
+### `{{link.agenda}}` apontava para uma rota que nunca existiu
+
+Achado do agente ao mapear as variáveis, e era um defeito **em produção, na mensagem de maior alcance**: `NotificationDispatcher.MontarVariaveis` resolvia `{{link.agenda}}` sempre como `{BaseUrl}/p/agenda`, caminho que não existe em `main.tsx`. O template padrão de `maintenance.due` usa essa variável e é marketing — ou seja, **todo cliente com opt-in** que recebesse o aviso de revisão recebia um link para a tela de "não encontrado".
+
+Agora a variável resolve o link público REAL da oficina (mesmo escopo, id e versão de token do `IPublicBookingSettingsService`, então "gerar outro link" invalida os dois juntos) e fica **vazia** quando não há link publicado — e o template passou a trazer o trecho dentro de `{{#link.agenda}}…{{/link.agenda}}`, que leva a frase inteira embora. Três testes em `NotificationDispatcherTests` trancam os três casos (com link, sem linha de configuração, link desligado).
+
+Duas decisões de implementação: a consulta extra só acontece para o evento cujo texto realmente cita a variável (`CitaAgenda`, olhando o template salvo E o padrão do sistema), e o despachante lê a tabela em vez de chamar o serviço — o serviço CRIA a linha quando ela não existe, e um evento de manutenção não é hora de inventar configuração de agenda dentro da transação da mutação.
+
+### A falha mais silenciosa da integração, agora com teste
+
+A rota pública do módulo (`agendaPublicRoutes`) existia, compilava, tinha teste próprio e **não estava registrada** em `MODULE_PUBLIC_ROUTES`. Nada acusa isso: o módulo passa, o `tsc` passa, o `vite build` passa — e o cliente que recebe o link cai em "não encontrado". `src/frontend/src/main.test.ts` agora lê o `main.tsx` como TEXTO e cobra, para **todo** `export const …Routes` de `pages/*/routes.tsx`, que o nome esteja importado e espalhado, que as públicas estejam em `MODULE_PUBLIC_ROUTES` e que nenhuma pública tenha caído em `MODULE_ROUTES` (lá dentro ela exigiria sessão). Ler como texto é de propósito: importar `main.tsx` executaria `createRoot`, e a suíte roda em Node sem DOM.
+
+### Corrida que sobrou (consciente)
+
+Serviço longo que ocupa mais de uma faixa: a capacidade é conferida faixa por faixa e a chave de vaga tranca uma faixa só, então dois pedidos simultâneos podem, no limite, ficar sobrepostos na segunda faixa. O resultado é uma faixa com um encaixe a mais, visível para a recepção na agenda — nunca um agendamento duplicado nem um horário perdido. A correção seria `pg_advisory_xact_lock` por `(tenant, data)`, que o SQLite dos testes não tem: viraria caminho de código diferente entre teste e produção. Fica registrado em vez de meio-feito.
+
+### O defeito que SÓ apareceu no ar: oficina "fechada" todos os dias
+
+O teste de fumaça contra o Postgres real mostrou a página pública devolvendo os 7 dias com `fechado: true` e 31 dias sem horário nenhum — com o banco tendo seg–sex 08–18 e sáb 08–12. A causa não estava no módulo novo:
+
+`AvailabilityService.HorariosAsync(tenantId, filialId, ct)` filtra `h.BranchId == null || h.BranchId == filialId`. A seed (e o "restaurar padrão" das Configurações) gravam as 7 linhas **na filial padrão**, porque toda oficina tem uma (DOMINIO §2.1). Quem chama com `filialId: null` — a rota pública (`PublicAgendarEndpoints`) e o próprio `SlotsAsync` (linha 215, por trás de `GET /api/agenda/disponibilidade`) — descartava **todas** as linhas. Resultado em produção: link público dizendo que a oficina nunca abre, e `slots: []` na disponibilidade interna. Esse segundo é **pré-existente**, não tem nada a ver com AGE-06.
+
+Correção em `HorariosAsync`: quando ninguém pede filial e nenhuma linha é geral (`BranchId` nulo), cai na filial padrão. Um lugar só, e todos os chamadores presentes e futuros consertados.
+
+**Por que 1.976 testes não pegaram**: `AgendaBanco` não criava `Branch`. Sem filial, a seed grava as linhas com `BranchId` nulo — um banco de teste mais amigável que a produção. A fixture agora cria a filial padrão (como o provisionamento real); removendo a correção, **12+ testes de agenda ficam vermelhos** (conflito, agendamento, link público). É a mesma lição do `BaseAddress` do Asaas, por outro caminho: o dublê confortável esconde a montagem errada.
+
+Regra que fica: **fixture tem que nascer igual ao provisionamento**. Se o `SeedData` real cria uma linha, a fixture cria também — senão o teste está medindo um mundo que não existe.
+
+### Cuidado com teste de fumaça agora que a uazapi está ligada
+
+A integração uazapi está `enabled`/`Ok` no tenant de demonstração. Um `POST /api/public/agendar/{token}` dispara `appointment.public_requested` de verdade: o `OutboxWorker` **envia** e grava `provider_message_id`. No teste deste integrador a mensagem foi para `5585999990002`, o número de placeholder da "Recepção Demo" da seed (não existe no WhatsApp), e as três linhas criadas (agendamento, outbox, sino) foram apagadas depois. Para o próximo: desligar a integração antes, ou conferir só a fila sem deixar o worker rodar.
+
+### Observado uma vez, sem reprodução: `configuracoes/index.test.tsx`
+
+Numa execução da suíte do front (a que rodou junto com o `prettier --write` no mesmo comando), `"/configuracoes · render das oito abas > a aba oficina renderiza sem lançar"` falhou; a mensagem não foi capturada. Em 4 execuções seguintes, incluindo o arquivo isolado, passou — 645/645. Fica registrado sem causa atribuída: o helper `renderizar()` faz `await import("@/pages/configuracoes/index")` DENTRO do teste, e import frio sob carga é candidato a estourar o timeout de 5 s do vitest. Se voltar, hoistar o import ou subir `testTimeout` — não antes, porque mudar os dois sem evidência só mascara.

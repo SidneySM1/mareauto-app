@@ -50,7 +50,18 @@ export function AppointmentCard({ agendamento: a, onClick, compact, heightPx, cl
                     {a.inicio}
                 </span>
                 {!compact && <span className="text-xs text-tertiary">{durationLabel(a.minutos)}</span>}
-                <Badge size="sm" color={appointmentStatusColor(a.status)} className="ml-auto shrink-0">
+                {/* Pedido do link à espera da recepção: o selo tem de competir com o status, porque
+                    é ação pendente — alguém precisa confirmar com o cliente (AGE-06). */}
+                {a.pedidoPublico && a.status === "Scheduled" && (
+                    <Badge size="sm" color="warning" className="ml-auto shrink-0">
+                        {compact ? "Pelo link" : "Pedido pelo link"}
+                    </Badge>
+                )}
+                <Badge
+                    size="sm"
+                    color={appointmentStatusColor(a.status)}
+                    className={cx("shrink-0", !(a.pedidoPublico && a.status === "Scheduled") && "ml-auto")}
+                >
                     {a.statusRotulo}
                 </Badge>
             </span>
@@ -66,7 +77,11 @@ export function AppointmentCard({ agendamento: a, onClick, compact, heightPx, cl
                     {a.veiculo.placa && <PlateBadge plate={a.veiculo.placa} format={a.veiculo.formatoPlaca} size="sm" />}
                 </span>
             ) : (
-                <span className={cx("truncate text-tertiary", compact ? "text-xs" : "text-sm")}>Sem veículo cadastrado</span>
+                // Pedido do link traz o veículo nas palavras do cliente; sem isso o card diria só
+                // "Sem veículo cadastrado" e a recepção teria de abrir o agendamento para saber o carro.
+                <span className={cx("truncate text-tertiary", compact ? "text-xs" : "text-sm")}>
+                    {a.veiculoInformado ?? "Sem veículo cadastrado"}
+                </span>
             )}
 
             {!compact && <span className="truncate text-sm text-tertiary">{a.motivo}</span>}

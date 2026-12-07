@@ -75,6 +75,48 @@ public class Appointment : TenantEntity
 
     public string? CancelReason { get; set; }
 
+    // ── Pedido pelo link público de agendamento (AGE-06; PublicBookingSettings) ──
+    // Não existe "pedido" como entidade separada: o que o cliente manda pelo link É um Appointment
+    // com Source = Portal. Os campos abaixo só são preenchidos nesse caminho.
+
+    /// <summary>
+    /// Quando o pedido chegou pelo link público; nulo em tudo que a oficina marcou por dentro.
+    /// Também é o que diz à <c>ConfirmarAsync</c> que o cliente ainda NÃO recebeu a confirmação:
+    /// no modo manual, o <c>appointment.created</c> sai quando a recepção confirma.
+    /// </summary>
+    public DateTime? PublicRequestedAt { get; set; }
+
+    /// <summary>
+    /// Assento reservado na faixa de horário: <c>AAAAMMDD-HHMM-n</c>, com <c>n</c> em
+    /// <c>0..SlotCapacity-1</c>. Único por oficina (índice <c>UX(tenant_id, public_booking_slot_key)</c>):
+    /// é ELE que impede dois clientes de ficarem com o mesmo encaixe ao clicar no mesmo instante — o
+    /// segundo bate no índice e recebe "esse horário acabou de ser preenchido".
+    /// Nulo fora do link público e zerado ao cancelar/não comparecer, para o assento voltar à praça.
+    /// </summary>
+    public string? PublicBookingSlotKey { get; set; }
+
+    /// <summary>IP de quem pediu (teto por IP e rastro de abuso; a rota é anônima).</summary>
+    public string? PublicRequestIp { get; set; }
+
+    /// <summary>Categoria que o cliente disse ter (carro, moto…), quando o veículo não é cadastrado.</summary>
+    public VehicleCategory? ContactVehicleCategory { get; set; }
+
+    /// <summary>Veículo nas palavras do cliente ("Honda Civic 2008"), quando não há cadastro.</summary>
+    public string? ContactVehicleDescription { get; set; }
+
+    /// <summary>Placa informada no link (opcional); a recepção confirma na entrada.</summary>
+    public string? ContactVehiclePlate { get; set; }
+
+    /// <summary>Veio do link público.</summary>
+    public bool PedidoPublico => PublicRequestedAt is not null;
+
+    /// <summary>Pedido do link que ainda espera a recepção confirmar (modo manual).</summary>
+    public bool PedidoPublicoPendente => PedidoPublico && Status == AppointmentStatus.Scheduled;
+
+    /// <summary>Assento da faixa: <c>AAAAMMDD-HHMM-n</c>. Fonte única — ninguém monta a string na mão.</summary>
+    public static string ChaveDeAssento(DateOnly data, TimeOnly inicio, int assento) =>
+        $"{data:yyyyMMdd}-{inicio:HHmm}-{assento}";
+
     /// <summary>Ocupa agenda (conta conflito e aparece como card cheio).</summary>
     public bool Ativo => Status is AppointmentStatus.Scheduled or AppointmentStatus.Confirmed or AppointmentStatus.Arrived;
 

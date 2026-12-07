@@ -87,9 +87,13 @@ public sealed class NotificationDispatcher : INotificationDispatcher
         var cliente = await _destinatarios.ClienteAsync(tenantId, evento, ct);
         var equipe = await _destinatarios.EquipeAsync(tenantId, regra, evento, ct);
 
-        var vars = MontarVariaveis(evento, tenant, cliente);
         var templates = await TemplatesAsync(tenantId, evento.EventKey, ct);
         var padrao = MessagingSeedDefaults.Buscar(evento.EventKey);
+        // {{link.agenda}} custa uma consulta a mais: só paga o evento cujo texto realmente cita a
+        // variável (na prática, `maintenance.due` e o que a oficina editar). Por isso vem DEPOIS
+        // dos templates — é o corpo deles que decide.
+        var linkDaAgenda = CitaAgenda(templates, padrao) ? await LinkDeAgendamentoAsync(tenantId, ct) : null;
+        var vars = MontarVariaveis(evento, tenant, cliente, linkDaAgenda);
         var link = Link(evento);
         var reativo = evento.IsReactive;
 
@@ -501,7 +505,7 @@ public sealed class NotificationDispatcher : INotificationDispatcher
     }
 
     /// <summary>Variáveis do evento + as da oficina + as do cliente + <c>{{link.optout}}</c>.</summary>
-    private Dictionary<string, object?> MontarVariaveis(IDomainEvent evento, Tenant? tenant, ClienteMensagens? cliente)
+    private Dictionary<string, object?> MontarVariaveis(IDomainEvent evento, Tenant? tenant, ClienteMensagens? cliente, string? linkDaAgenda)
     {
         var baseUrl = (_cfg["App:BaseUrl"] ?? string.Empty).TrimEnd('/');
         var vars = new Dictionary<string, object?>(StringComparer.Ordinal)
@@ -510,7 +514,10 @@ public sealed class NotificationDispatcher : INotificationDispatcher
             ["oficina.telefone"] = Telefone.Formatar(tenant?.Phone),
             ["oficina.endereco"] = Endereco(tenant),
             ["oficina.horario"] = "em horário comercial",
-            ["link.agenda"] = $"{baseUrl}/p/agenda",
+            // Vazio quando a oficina não publicou link: o bloco {{#link.agenda}}…{{/link.agenda}}
+            // do template leva a frase inteira embora. Antes isto era SEMPRE "/p/agenda", uma rota
+            // que nunca existiu — todo cliente do aviso de revisão recebia um link quebrado.
+            ["link.agenda"] = linkDaAgenda ?? string.Empty,
         };
 
         if (cliente is not null)
@@ -525,6 +532,49 @@ public sealed class NotificationDispatcher : INotificationDispatcher
             vars[chave] = valor;
 
         return vars;
+    }
+
+    /// <summary>Nome da variável do link de agendamento, para não escrever a string em dois lugares.</summary>
+    private const string VariavelDaAgenda = "link.agenda";
+
+    /// <summary>
+    /// Algum texto deste evento cita <c>{{link.agenda}}</c>? Olha o template salvo da oficina E o
+    /// padrão do sistema, porque o padrão é o que vale quando ela nunca editou. Só isso decide se
+    /// vale ir ao banco buscar a configuração do link.
+    /// </summary>
+    private static bool CitaAgenda(IReadOnlyList<MessageTemplate> templates, MessagingSeedDefaults.EventoPadrao? padrao)
+    {
+        foreach (var t in templates)
+            if (t.Body.Contains(VariavelDaAgenda, StringComparison.Ordinal)) return true;
+
+        foreach (var t in padrao?.Templates ?? [])
+            if (t.Corpo.Contains(VariavelDaAgenda, StringComparison.Ordinal)) return true;
+
+        return false;
+    }
+
+    /// <summary>
+    /// O link público de agendamento da oficina (AGE-06), ou <c>null</c> quando não há um para
+    /// mandar: configuração inexistente, link desligado ou sem serviço/categoria escolhidos.
+    ///
+    /// Lê a tabela em vez de chamar o <c>IPublicBookingSettingsService</c> de propósito: aqui não se
+    /// cria linha nenhuma (o despachante roda dentro da transação da mutação, e um evento de
+    /// manutenção não é hora de inventar configuração de agenda). O token é assinado igual ao do
+    /// serviço — mesmo escopo, mesmo id, mesma versão —, então "gerar outro link" invalida este
+    /// também.
+    /// </summary>
+    private async Task<string?> LinkDeAgendamentoAsync(Guid tenantId, CancellationToken ct)
+    {
+        var config = await _db.PublicBookingSettings.IgnoreQueryFilters()
+            .Where(s => s.TenantId == tenantId && s.Enabled)
+            .Select(s => new { s.Id, s.PublicTokenVersion, s.AllowedServiceIds, s.AllowedVehicleCategories })
+            .FirstOrDefaultAsync(ct);
+
+        if (config is null || config.AllowedServiceIds.Length == 0 || config.AllowedVehicleCategories.Length == 0)
+            return null;
+
+        var baseUrl = (_cfg["App:BaseUrl"] ?? string.Empty).TrimEnd('/');
+        return $"{baseUrl}/p/agendar/{_tokens.Create(PublicBookingSettings.EscopoDoLink, config.Id, config.PublicTokenVersion)}";
     }
 
     private static string Endereco(Tenant? t)

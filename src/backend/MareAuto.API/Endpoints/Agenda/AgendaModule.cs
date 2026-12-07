@@ -32,6 +32,11 @@ public static class AgendaModule
         services.AddScoped<IAvailabilityService, AvailabilityService>();
         services.AddScoped<IAppointmentService, AppointmentService>();
 
+        // Link público de agendamento (AGE-06): a configuração (tela de Configurações) e a página
+        // anônima /p/agendar/{token}. Escopo, como todo o resto — os dois leem AppDbContext.
+        services.AddScoped<IPublicBookingSettingsService, PublicBookingSettingsService>();
+        services.AddScoped<IPublicBookingService, PublicBookingService>();
+
         // Padrão até o módulo `os` ser ligado (ver IAgendaServiceOrderPort).
         services.TryAddScoped<IAgendaServiceOrderPort, AgendaServiceOrderPortIndisponivel>();
 

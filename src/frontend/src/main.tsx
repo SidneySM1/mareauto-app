@@ -12,13 +12,13 @@ import AppLayout from "@/layouts/app-layout";
 import { AuthProvider } from "@/lib/auth";
 import { registrarServiceWorker } from "@/lib/pwa";
 import { queryClient } from "@/lib/query";
-import { agendaRoutes } from "@/pages/agenda/routes";
+import { agendaPublicRoutes, agendaRoutes } from "@/pages/agenda/routes";
 import { auditoriaRoutes } from "@/pages/auditoria/routes";
-import { buscaRoutes } from "@/pages/busca/routes";
 import ConvitePage from "@/pages/auth/convite";
 import LoginPage from "@/pages/auth/login";
 import RecuperarSenhaPage from "@/pages/auth/recuperar-senha";
 import RedefinirSenhaPage from "@/pages/auth/redefinir-senha";
+import { buscaRoutes } from "@/pages/busca/routes";
 import { catalogoRoutes } from "@/pages/catalogo/routes";
 import { clientesPublicRoutes, clientesRoutes } from "@/pages/clientes/routes";
 import { configuracoesRoutes } from "@/pages/configuracoes/routes";
@@ -103,6 +103,7 @@ const MODULE_PUBLIC_ROUTES: RouteObject[] = [
     ...osPublicRoutes,
     ...pesquisaPublicRoutes,
     ...orcamentoPublicRoutes,
+    ...agendaPublicRoutes,
 ];
 
 // PWA (PLANO §2, Onda 2): registra /sw.js. Só roda em produção e em contexto seguro — a própria
@@ -135,7 +136,9 @@ createRoot(document.getElementById("root")!).render(
                                 {/* App (com sessão) */}
                                 <Route element={<AppLayout />}>
                                     {/* ── MÓDULOS: início dos placeholders (TELAS §3) ── */}
-                                    {/* os, orcamento e execucao (pátio): rotas reais em MODULE_ROUTES */}                                    {/* clientes, veiculos e catalogo: rotas reais em MODULE_ROUTES */}                                    {/* A aba Fornecedores do estoque é ATALHO (TELAS §3.19): a tela
+                                    {/* os, orcamento e execucao (pátio): rotas reais em MODULE_ROUTES */}{" "}
+                                    {/* clientes, veiculos e catalogo: rotas reais em MODULE_ROUTES */}{" "}
+                                    {/* A aba Fornecedores do estoque é ATALHO (TELAS §3.19): a tela
                                         completa é do catálogo (CAT-06). Redirecionar em vez de deixar
                                         o placeholder evita uma terceira tela de fornecedor, vazia. */}
                                     <Route path="/estoque/fornecedores" element={<Navigate to="/catalogo?aba=fornecedores" replace />} />
@@ -143,7 +146,6 @@ createRoot(document.getElementById("root")!).render(
                                     {/* equipe, perfil, mensagens, notificacoes, integracoes e auditoria: rotas reais em MODULE_ROUTES */}
                                     {/* ── MÓDULOS: fim dos placeholders ── */}
                                     {renderRouteObjects(MODULE_ROUTES)}
-
                                     <Route path="/sem-acesso" element={<SemAcessoPage />} />
                                     <Route path="*" element={<NaoEncontradoPage />} />
                                 </Route>

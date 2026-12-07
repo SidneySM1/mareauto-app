@@ -1,7 +1,7 @@
 // Agenda (API.md §10): semana/dia por baia ou mecânico, slots livres, agendar (T02/T04), remarcar,
 // confirmar, "Chegou" (T07), não compareceu e cancelar (T08), mais os bloqueios com RRULE simples.
 // Chaves de cache: ["agenda", tenantId, ...].
-import type { AppointmentSource, AppointmentStatus, CustomerType, PlateFormat, ServiceOrderStatus, UserRole } from "@/lib/api/types";
+import type { AppointmentSource, AppointmentStatus, CustomerType, PlateFormat, ServiceOrderStatus, UserRole, VehicleCategory } from "@/lib/api/types";
 import { request } from "./client";
 
 // ── Objetos do card ───────────────────────────────────────────────────────
@@ -70,6 +70,10 @@ export interface Agendamento {
     motivoCancelamento: string | null;
     /** Exigido de volta no PUT (API §0); null fora do PostgreSQL. */
     rowVersion: number | null;
+    /** Veio do link público (AGE-06). Com `status: "Scheduled"`, é pedido esperando a recepção. */
+    pedidoPublico: boolean;
+    /** O veículo nas palavras de quem agendou ("Carro · Honda Civic 2008 · ABC-1D23"); null com veículo cadastrado. */
+    veiculoInformado: string | null;
 }
 
 export interface HorarioDoDia {
@@ -223,6 +227,159 @@ export interface AgendaParams {
     mecanicoId?: string;
 }
 
+// ── Link público de agendamento (AGE-06) ──────────────────────────────────
+
+/** Par `{id, rotulo}` dos Select de tipo de veículo e papel. */
+export interface OpcaoRotulada {
+    id: string;
+    rotulo: string;
+}
+
+export interface ServicoDoCatalogoParaLink {
+    id: string;
+    nome: string;
+    categoria: string;
+    minutos: number;
+}
+
+/** O que a tela usa para EXPLICAR cada escolha (e avisar quando o grupo não está configurado). */
+export interface ApoioDoLinkPublico {
+    servicos: ServicoDoCatalogoParaLink[];
+    tiposDeVeiculo: OpcaoRotulada[];
+    /** Só os papéis que têm gente ativa na oficina. */
+    papeis: OpcaoRotulada[];
+    baiasAtivas: number;
+    /** false = Integrações › WhatsApp sem grupo escolhido: "avisar no grupo" não chega a ninguém. */
+    grupoConfigurado: boolean;
+    maximoPorFaixa: number;
+}
+
+export interface LinkPublico {
+    ligado: boolean;
+    /** A URL pronta para colar no Instagram. */
+    link: string;
+    versaoDoLink: number;
+    servicoIds: string[];
+    categoriasDeVeiculo: VehicleCategory[];
+    antecedenciaMinimaHoras: number;
+    janelaMaximaDias: number;
+    minutosPorEncaixe: number;
+    porFaixaDeHorario: number;
+    confirmacaoAutomatica: boolean;
+    avisarGrupo: boolean;
+    /** E.164 sem "+", ou null. */
+    avisarNumero: string | null;
+    avisarNumeroFormatado: string | null;
+    avisarPapeis: UserRole[];
+    exigirPlaca: boolean;
+    maximoEmAbertoPorTelefone: number;
+    maximoPorIpPorDia: number;
+    recado: string | null;
+    /** Tem o mínimo para ligar: serviço, tipo de veículo e destino de aviso. */
+    podeLigar: boolean;
+    apoio: ApoioDoLinkPublico;
+}
+
+/** Corpo do `PUT`: campo ausente não muda. */
+export interface LinkPublicoBody {
+    ligado?: boolean;
+    servicoIds?: string[];
+    categoriasDeVeiculo?: VehicleCategory[];
+    antecedenciaMinimaHoras?: number;
+    janelaMaximaDias?: number;
+    minutosPorEncaixe?: number;
+    porFaixaDeHorario?: number;
+    confirmacaoAutomatica?: boolean;
+    avisarGrupo?: boolean;
+    avisarNumero?: string | null;
+    limparAvisarNumero?: boolean;
+    avisarPapeis?: UserRole[];
+    exigirPlaca?: boolean;
+    maximoEmAbertoPorTelefone?: number;
+    maximoPorIpPorDia?: number;
+    recado?: string | null;
+}
+
+// ── Página pública /p/agendar/:token ──
+
+export interface HorarioPublico {
+    diaSemana: number;
+    diaSemanaRotulo: string;
+    abre: string | null;
+    fecha: string | null;
+    almocoInicio: string | null;
+    almocoFim: string | null;
+    fechado: boolean;
+}
+
+/** A oficina como o cliente a vê. Nada de dado interno. */
+export interface OficinaPublica {
+    nome: string;
+    logoUrl: string | null;
+    /** E.164 sem "+", para montar o `wa.me`. */
+    telefone: string | null;
+    telefoneFormatado: string | null;
+    endereco: string;
+    /** Fuso IANA da oficina: toda hora desta resposta é hora DELA, não do celular. */
+    fuso: string;
+    horarios: HorarioPublico[];
+}
+
+export interface ServicoPublico {
+    id: string;
+    nome: string;
+    minutos: number;
+    categoria: string;
+}
+
+/** Um dia com as faixas LIVRES. Sem contagem, sem nome de ninguém. */
+export interface DiaPublico {
+    data: string;
+    diaSemanaRotulo: string;
+    fechado: boolean;
+    horarios: string[];
+}
+
+export interface AgendarPublico {
+    oficina: OficinaPublica;
+    recado: string | null;
+    servicos: ServicoPublico[];
+    tiposDeVeiculo: OpcaoRotulada[];
+    minutos: number;
+    antecedenciaMinimaHoras: number;
+    janelaMaximaDias: number;
+    exigirPlaca: boolean;
+    confirmacaoAutomatica: boolean;
+    maximoDeServicos: number;
+    dias: DiaPublico[];
+}
+
+export interface AgendarPublicoBody {
+    servicoIds: string[];
+    categoriaDeVeiculo: VehicleCategory | null;
+    nome: string;
+    telefone: string;
+    data: string;
+    inicio: string;
+    placa?: string | null;
+    veiculoDescricao?: string | null;
+    observacao?: string | null;
+    /** Campo-armadilha: fica invisível na tela e só robô preenche. Mande sempre vazio. */
+    site?: string;
+}
+
+export interface AgendarPublicoResultado {
+    ok: boolean;
+    status: AppointmentStatus;
+    statusRotulo: string;
+    data: string;
+    inicio: string;
+    /** Código curto para o cliente citar no WhatsApp (não é o id do agendamento). */
+    protocolo: string;
+    mensagem: string;
+    oficina: OficinaPublica;
+}
+
 export const agendaApi = {
     /** Dias do período com horário, bloqueios e agendamentos (`agenda.ver`). */
     periodo: (params?: AgendaParams) => request<AgendaPeriodo>("/agenda", { query: { ...params } }),
@@ -255,30 +412,55 @@ export const agendaApi = {
 
     naoCompareceu: (id: string) => request<AcaoDaAgenda>(`/agenda/${id}/nao-compareceu`, { method: "POST" }),
 
-    cancelar: (id: string, motivo?: string) =>
-        request<AcaoDaAgenda>(`/agenda/${id}/cancelar`, { method: "POST", body: { motivo } }),
+    cancelar: (id: string, motivo?: string) => request<AcaoDaAgenda>(`/agenda/${id}/cancelar`, { method: "POST", body: { motivo } }),
 
     bloqueios: {
-        listar: (params?: { de?: string; ate?: string }) =>
-            request<BloqueioDaAgenda[]>("/agenda/bloqueios", { query: { ...params } }),
+        listar: (params?: { de?: string; ate?: string }) => request<BloqueioDaAgenda[]>("/agenda/bloqueios", { query: { ...params } }),
         criar: (body: BloqueioBody) => request<BloqueioDaAgenda>("/agenda/bloqueios", { method: "POST", body }),
-        atualizar: (id: string, body: BloqueioBody) =>
-            request<BloqueioDaAgenda>(`/agenda/bloqueios/${id}`, { method: "PUT", body }),
+        atualizar: (id: string, body: BloqueioBody) => request<BloqueioDaAgenda>(`/agenda/bloqueios/${id}`, { method: "PUT", body }),
         apagar: (id: string) => request<void>(`/agenda/bloqueios/${id}`, { method: "DELETE" }),
+    },
+
+    /** Configuração do link público (AGE-06) — `configuracoes.editar` (Dono e Gerente). */
+    linkPublico: {
+        obter: () => request<LinkPublico>("/agenda/link-publico"),
+        salvar: (body: LinkPublicoBody) => request<LinkPublico>("/agenda/link-publico", { method: "PUT", body }),
+        /** Gera outro link; o anterior para de funcionar na hora. */
+        novoLink: () => request<LinkPublico>("/agenda/link-publico/novo-link", { method: "POST" }),
+    },
+
+    /**
+     * Página pública `/p/agendar/:token` — anônima. `servicoIds` entra na consulta porque a duração
+     * do encaixe sai da soma dos serviços, e são os encaixes que definem os horários oferecidos.
+     * Erros: 404 `link_invalido`, 409 `agendamento_desligado` (com `oficina` no corpo),
+     * 409 `horario_ocupado`, 429 `muitos_pedidos`.
+     */
+    publica: {
+        obter: (token: string, servicoIds?: string[]) =>
+            request<AgendarPublico>(`/public/agendar/${encodeURIComponent(token)}`, {
+                noRefresh: true,
+                query: servicoIds?.length ? { servicoIds: servicoIds.join(",") } : undefined,
+            }),
+        solicitar: (token: string, body: AgendarPublicoBody) =>
+            request<AgendarPublicoResultado>(`/public/agendar/${encodeURIComponent(token)}`, {
+                method: "POST",
+                body,
+                noRefresh: true,
+            }),
     },
 };
 
 /** Chaves de cache do módulo (CONTEXTO §5.2): `["agenda", tenantId, ...]`. */
 export const agendaKeys = {
     todos: (tenantId: string | null | undefined) => ["agenda", tenantId ?? null] as const,
-    periodo: (tenantId: string | null | undefined, params?: unknown) =>
-        ["agenda", tenantId ?? null, "periodo", params ?? null] as const,
+    periodo: (tenantId: string | null | undefined, params?: unknown) => ["agenda", tenantId ?? null, "periodo", params ?? null] as const,
     opcoes: (tenantId: string | null | undefined) => ["agenda", tenantId ?? null, "opcoes"] as const,
     agendamento: (tenantId: string | null | undefined, id: string) => ["agenda", tenantId ?? null, "agendamento", id] as const,
-    disponibilidade: (tenantId: string | null | undefined, params?: unknown) =>
-        ["agenda", tenantId ?? null, "disponibilidade", params ?? null] as const,
-    bloqueios: (tenantId: string | null | undefined, params?: unknown) =>
-        ["agenda", tenantId ?? null, "bloqueios", params ?? null] as const,
+    disponibilidade: (tenantId: string | null | undefined, params?: unknown) => ["agenda", tenantId ?? null, "disponibilidade", params ?? null] as const,
+    bloqueios: (tenantId: string | null | undefined, params?: unknown) => ["agenda", tenantId ?? null, "bloqueios", params ?? null] as const,
+    linkPublico: (tenantId: string | null | undefined) => ["agenda", tenantId ?? null, "link-publico"] as const,
+    /** Fora do escopo do tenant de propósito: a página pública não tem sessão. */
+    publica: (token: string, servicoIds?: string[]) => ["agenda-publica", token, (servicoIds ?? []).join(",")] as const,
 };
 
 /** Papéis que podem ser reservados numa agenda (para o Select de mecânico). */

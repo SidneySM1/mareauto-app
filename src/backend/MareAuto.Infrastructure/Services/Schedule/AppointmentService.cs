@@ -345,6 +345,10 @@ public sealed class AppointmentService : IAppointmentService
         }
         if (p.Observacao is not null) agendamento.Notes = Limpar(p.Observacao);
 
+        // Remarcado pela oficina: o ASSENTO do link público era do horário antigo. Zerar é seguro —
+        // a capacidade da faixa pública conta TODO agendamento ativo que a cruza, com assento ou sem.
+        if (mudouHorario) agendamento.PublicBookingSlotKey = null;
+
         // Remarcar derruba a confirmação: o cliente confirmou o horário anterior.
         if (mudouHorario && agendamento.Status == AppointmentStatus.Confirmed)
         {
@@ -399,16 +403,30 @@ public sealed class AppointmentService : IAppointmentService
             return ResultadoDaAgenda.Falha(
                 "Só dá para confirmar um agendamento que ainda está marcado.", CodigosDeErro.TransicaoInvalida, 409);
 
+        // Pedido do link público no modo manual: o cliente marcou sozinho e NINGUÉM confirmou com
+        // ele ainda — `appointment.created` (o "Agendado ✅" que vai no WhatsApp dele) não saiu na
+        // chegada do pedido justamente para não prometer horário que a oficina não olhou. Sai agora.
+        var pedidoPublicoPendente = agendamento.PedidoPublico && agendamento.ConfirmedAt is null;
+
         agendamento.Status = AppointmentStatus.Confirmed;
         agendamento.ConfirmedAt = DateTime.UtcNow;
 
         _log.Log(nameof(Appointment), agendamento.Id, "agenda.agendamento.confirmado",
-            new { data = agendamento.Date, inicio = agendamento.StartTime.ToString("HH\\:mm") });
+            new
+            {
+                data = agendamento.Date,
+                inicio = agendamento.StartTime.ToString("HH\\:mm"),
+                pedidoPublico = agendamento.PedidoPublico,
+            });
 
         var veiculo = await VeiculoAsync(tenantId, agendamento.VehicleId, ct);
+        var vars = Variaveis(agendamento, veiculo, agendamento.Reason, null);
+
+        if (pedidoPublicoPendente)
+            _db.AddEvent(new AppointmentCreatedEvent(tenantId, agendamento.Id, agendamento.CustomerId, actorId, vars));
+
         _db.AddEvent(new AppointmentConfirmedEvent(
-            tenantId, agendamento.Id, agendamento.CustomerId, actorId,
-            Variaveis(agendamento, veiculo, agendamento.Reason, null)));
+            tenantId, agendamento.Id, agendamento.CustomerId, actorId, vars));
 
         return new ResultadoDaAgenda { Agendamento = agendamento, OsId = agendamento.ServiceOrderId };
     }
@@ -499,6 +517,10 @@ public sealed class AppointmentService : IAppointmentService
         agendamento.Status = destino;
         agendamento.CancelReason = string.IsNullOrWhiteSpace(observacao) ? motivo : $"{motivo}: {observacao}";
         if (agendamento.CancelReason.Length > 120) agendamento.CancelReason = agendamento.CancelReason[..120];
+
+        // Pedido do link público cancelado ou não comparecido devolve o ASSENTO da faixa (AGE-06):
+        // sem isto o índice único guardaria o horário para sempre e o link nunca mais o ofereceria.
+        agendamento.PublicBookingSlotKey = null;
 
         var avisos = new List<string>();
 
@@ -656,11 +678,16 @@ public sealed class AppointmentService : IAppointmentService
     private static AgendaVariaveis Variaveis(
         Appointment a, Vehicle? veiculo, string servico, int? osNumero, string? acao = null) =>
         new(a.Date, a.StartTime, servico,
-            VeiculoModelo: veiculo is null ? null : DescricaoDoVeiculo(veiculo),
-            VeiculoPlaca: Placa.Formatar(veiculo?.Plate),
+            // Sem veículo cadastrado (contato avulso, pedido do link), vale o que a pessoa escreveu.
+            VeiculoModelo: veiculo is not null ? DescricaoDoVeiculo(veiculo) : a.ContactVehicleDescription,
+            VeiculoPlaca: Placa.Formatar(veiculo?.Plate ?? a.ContactVehiclePlate),
             VeiculoId: a.VehicleId,
             Acao: acao,
-            OsNumero: osNumero);
+            OsNumero: osNumero,
+            // Só quando NÃO há cliente cadastrado: com cadastro, o nome bom é o do cadastro, e é o
+            // dispatcher que o resolve (junto com o consentimento).
+            ContatoNome: a.CustomerId is null ? a.ContactName : null,
+            ContatoTelefone: a.CustomerId is null ? Telefone.Formatar(a.ContactPhone) : null);
 
     private static string DescricaoDoVeiculo(Vehicle v) =>
         v.ModelYear is { } ano ? $"{v.ModelFamily} {ano}" : v.ModelFamily;

@@ -633,7 +633,27 @@ public sealed class AgendaEndpoints : IEndpointModule
             a.ConfirmedAt?.ToString("O"),
             a.ArrivedAt?.ToString("O"),
             a.CancelReason,
-            rowVersion);
+            rowVersion,
+            a.PedidoPublico,
+            VeiculoInformado(a));
+    }
+
+    /// <summary>
+    /// O veículo como quem agendou pelo link o descreveu: "Carro · Honda Civic 2008 · ABC-1D23".
+    /// <c>null</c> quando há veículo cadastrado (aí vale a ficha) ou quando nada foi informado.
+    /// </summary>
+    private static string? VeiculoInformado(Appointment a)
+    {
+        if (a.VehicleId is not null) return null;
+
+        var partes = new[]
+        {
+            a.ContactVehicleCategory is { } c ? Rotulos.Categoria(c) : null,
+            a.ContactVehicleDescription,
+            Placa.Formatar(a.ContactVehiclePlate) is { Length: > 0 } p ? p : null,
+        };
+        var texto = string.Join(" · ", partes.Where(x => !string.IsNullOrWhiteSpace(x)));
+        return texto.Length == 0 ? null : texto;
     }
 
     /// <summary>Monta a resposta das ações, relendo cliente/veículo/OS do agendamento salvo.</summary>

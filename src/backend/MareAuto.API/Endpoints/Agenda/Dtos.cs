@@ -87,7 +87,12 @@ public sealed record AgendamentoResponse(
     string? ConfirmadoEm,
     string? ChegouEm,
     string? MotivoCancelamento,
-    uint? RowVersion);
+    uint? RowVersion,
+    // Veio do link público (AGE-06). Com `status = Scheduled`, é PEDIDO esperando a recepção.
+    bool PedidoPublico = false,
+    // O veículo nas palavras de quem agendou ("Carro · Honda Civic 2008 · ABC-1D23"), quando não há
+    // veículo cadastrado. Sem isto o card do pedido do link diria só "Sem veículo cadastrado".
+    string? VeiculoInformado = null);
 
 /// <summary>Horário de funcionamento de um dia (<c>dias[].horario</c>).</summary>
 public sealed record HorarioDoDiaResponse(int DiaSemana, string DiaSemanaRotulo, string? Abre, string? Fecha, string? AlmocoInicio, string? AlmocoFim, bool Fechado);
@@ -146,3 +151,132 @@ public sealed record AcaoDaAgendaResponse(
     Guid? OsId = null,
     int? OsNumero = null,
     string? WizardUrl = null);
+
+// ───────────────── Link público de agendamento (AGE-06) ─────────────────
+
+/// <summary>Par <c>{id, rotulo}</c> para os Select da tela (tipo de veículo, papel).</summary>
+public sealed record OpcaoRotulada(string Id, string Rotulo);
+
+/// <summary><c>PUT /api/agenda/link-publico</c>. Campo ausente não muda.</summary>
+public sealed record LinkPublicoRequest(
+    bool? Ligado = null,
+    List<Guid>? ServicoIds = null,
+    List<string>? CategoriasDeVeiculo = null,
+    int? AntecedenciaMinimaHoras = null,
+    int? JanelaMaximaDias = null,
+    int? MinutosPorEncaixe = null,
+    int? PorFaixaDeHorario = null,
+    bool? ConfirmacaoAutomatica = null,
+    bool? AvisarGrupo = null,
+    string? AvisarNumero = null,
+    bool LimparAvisarNumero = false,
+    List<string>? AvisarPapeis = null,
+    bool? ExigirPlaca = null,
+    int? MaximoEmAbertoPorTelefone = null,
+    int? MaximoPorIpPorDia = null,
+    string? Recado = null);
+
+public sealed record ServicoDoCatalogoParaLink(Guid Id, string Nome, string Categoria, int Minutos);
+
+/// <summary>
+/// O que a tela precisa para explicar as escolhas: catálogo, tipos, papéis COM GENTE ATIVA, quantas
+/// baias existem e se o grupo do WhatsApp já está configurado em Integrações.
+/// </summary>
+public sealed record ApoioDoLinkPublico(
+    List<ServicoDoCatalogoParaLink> Servicos,
+    List<OpcaoRotulada> TiposDeVeiculo,
+    List<OpcaoRotulada> Papeis,
+    int BaiasAtivas,
+    bool GrupoConfigurado,
+    int MaximoPorFaixa);
+
+/// <summary><c>GET/PUT /api/agenda/link-publico</c>.</summary>
+public sealed record LinkPublicoResponse(
+    bool Ligado,
+    // A URL pronta para colar no Instagram.
+    string Link,
+    int VersaoDoLink,
+    List<Guid> ServicoIds,
+    List<string> CategoriasDeVeiculo,
+    int AntecedenciaMinimaHoras,
+    int JanelaMaximaDias,
+    int MinutosPorEncaixe,
+    int PorFaixaDeHorario,
+    bool ConfirmacaoAutomatica,
+    bool AvisarGrupo,
+    string? AvisarNumero,
+    string? AvisarNumeroFormatado,
+    List<string> AvisarPapeis,
+    bool ExigirPlaca,
+    int MaximoEmAbertoPorTelefone,
+    int MaximoPorIpPorDia,
+    string? Recado,
+    // Tem o mínimo para ligar (serviço, tipo de veículo e destino de aviso).
+    bool PodeLigar,
+    ApoioDoLinkPublico Apoio);
+
+// ── Página pública /p/agendar/{token} ──
+
+public sealed record HorarioPublico(
+    int DiaSemana, string DiaSemanaRotulo, string? Abre, string? Fecha, string? AlmocoInicio, string? AlmocoFim, bool Fechado);
+
+/// <summary>A oficina como o cliente a vê: onde, quando e como falar. Nada de dado interno.</summary>
+public sealed record OficinaPublica(
+    string Nome,
+    string? LogoUrl,
+    // E.164 sem "+", para montar o wa.me.
+    string? Telefone,
+    string? TelefoneFormatado,
+    string Endereco,
+    // Fuso IANA da oficina: toda hora desta resposta é hora DELA.
+    string Fuso,
+    List<HorarioPublico> Horarios);
+
+public sealed record ServicoPublico(Guid Id, string Nome, int Minutos, string Categoria);
+
+/// <summary>Um dia do link com as faixas LIVRES. Sem contagem, sem nome, sem "quase cheio".</summary>
+public sealed record DiaPublico(string Data, string DiaSemanaRotulo, bool Fechado, List<string> Horarios);
+
+public sealed record AgendarPublicoResponse(
+    OficinaPublica Oficina,
+    string? Recado,
+    List<ServicoPublico> Servicos,
+    List<OpcaoRotulada> TiposDeVeiculo,
+    // Duração do encaixe para os serviços pedidos na query.
+    int Minutos,
+    int AntecedenciaMinimaHoras,
+    int JanelaMaximaDias,
+    bool ExigirPlaca,
+    bool ConfirmacaoAutomatica,
+    int MaximoDeServicos,
+    List<DiaPublico> Dias);
+
+/// <summary>
+/// <c>POST /api/public/agendar/{token}</c>. <c>Site</c> é o campo-armadilha: invisível na tela,
+/// preenchido só por robô — pedido com ele preenchido responde sucesso e não grava nada.
+/// </summary>
+public sealed record AgendarPublicoRequest(
+    List<Guid>? ServicoIds,
+    string? CategoriaDeVeiculo,
+    string? Nome,
+    string? Telefone,
+    string? Data,
+    string? Inicio,
+    string? Placa = null,
+    string? VeiculoDescricao = null,
+    string? Observacao = null,
+    string? Site = null);
+
+/// <summary>
+/// Resposta do pedido. SEM id do agendamento de propósito: quem abriu o link não precisa de um id
+/// interno, e o protocolo curto já serve para citar o pedido no WhatsApp.
+/// </summary>
+public sealed record AgendarPublicoResultado(
+    bool Ok,
+    string Status,
+    string StatusRotulo,
+    string Data,
+    string Inicio,
+    string Protocolo,
+    string Mensagem,
+    OficinaPublica Oficina);

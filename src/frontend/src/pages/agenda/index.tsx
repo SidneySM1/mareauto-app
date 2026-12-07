@@ -5,15 +5,16 @@
 // O período, o modo e o recurso vivem na URL (?de=&modo=&recurso=&mecanicoId=) para o link ser
 // compartilhável ("abre a agenda de sábado na rampa 2") e o voltar do navegador fazer sentido.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ArrowRight, Calendar, Plus, SlashCircle01 } from "@untitledui/icons";
-import { Button } from "@/components/base/buttons/button";
+import { useNavigate, useSearchParams } from "react-router";
 import { ButtonGroup, ButtonGroupItem } from "@/components/base/button-group/button-group";
+import { Button } from "@/components/base/buttons/button";
 import { Select } from "@/components/base/select/select";
 import { AppointmentSlideout } from "@/components/features/agenda/appointment-slideout";
 import { BlockSheet } from "@/components/features/agenda/block-sheet";
 import { DayList } from "@/components/features/agenda/day-list";
+import { LinkPublicoAtalho } from "@/components/features/agenda/link-publico-panel";
 import { type ModoDaAgenda, type RecursoDaAgenda, WeekView } from "@/components/features/agenda/week-view";
 import { ChipGroup } from "@/components/shared/chip-group";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -75,10 +76,7 @@ export default function AgendaPage() {
     const de = modo === "semana" ? domingoDa(dia) : dia;
     const ate = modo === "semana" ? somarDias(de, 6) : dia;
 
-    const params = useMemo(
-        () => ({ de, ate, recurso, mecanicoId: mecanicoFiltro || undefined }),
-        [de, ate, recurso, mecanicoFiltro],
-    );
+    const params = useMemo(() => ({ de, ate, recurso, mecanicoId: mecanicoFiltro || undefined }), [de, ate, recurso, mecanicoFiltro]);
 
     const opcoes = useQuery({
         queryKey: agendaKeys.opcoes(tenant?.id),
@@ -134,10 +132,7 @@ export default function AgendaPage() {
                     navigate(resultado.wizardUrl);
                     return;
                 }
-                notify.success(
-                    "Cliente chegou",
-                    resultado.osNumero !== null ? `OS #${resultado.osNumero} recebida.` : "OS recebida.",
-                );
+                notify.success("Cliente chegou", resultado.osNumero !== null ? `OS #${resultado.osNumero} recebida.` : "OS recebida.");
                 if (resultado.osId) navigate(`/os/${resultado.osId}`);
                 return;
             }
@@ -174,14 +169,16 @@ export default function AgendaPage() {
 
     return (
         <div className="flex flex-col gap-6 px-4 py-6 lg:px-8">
-            <header className="flex flex-col gap-1">
-                <h1 className="text-display-xs font-semibold text-primary">Agenda</h1>
-                <p className="text-md text-tertiary">
-                    {modo === "semana"
-                        ? `Semana de ${dateLabel(de)} a ${dateLabel(ate, true)}`
-                        : longDateLabel(dia)}
-                    {totalDoPeriodo > 0 ? ` · ${totalDoPeriodo} agendamento${totalDoPeriodo > 1 ? "s" : ""}` : ""}
-                </p>
+            <header className="flex flex-wrap items-start justify-between gap-3">
+                <div className="flex min-w-0 flex-col gap-1">
+                    <h1 className="text-display-xs font-semibold text-primary">Agenda</h1>
+                    <p className="text-md text-tertiary">
+                        {modo === "semana" ? `Semana de ${dateLabel(de)} a ${dateLabel(ate, true)}` : longDateLabel(dia)}
+                        {totalDoPeriodo > 0 ? ` · ${totalDoPeriodo} agendamento${totalDoPeriodo > 1 ? "s" : ""}` : ""}
+                    </p>
+                </div>
+                {/* Atalho para a seção do link público (AGE-06): é na Agenda que o dono pensa nisso. */}
+                {can("configuracoes.editar") && <LinkPublicoAtalho />}
             </header>
 
             {/* ── Barra de ferramentas ───────────────────────────────── */}
@@ -316,9 +313,7 @@ export default function AgendaPage() {
                                 acoes={{
                                     chegou: podeDarEntrada ? (a) => acao.mutate({ tipo: "chegou", agendamento: a }) : undefined,
                                     confirmar: podeEditar ? (a) => acao.mutate({ tipo: "confirmar", agendamento: a }) : undefined,
-                                    naoCompareceu: podeEditar
-                                        ? (a) => acao.mutate({ tipo: "naoCompareceu", agendamento: a })
-                                        : undefined,
+                                    naoCompareceu: podeEditar ? (a) => acao.mutate({ tipo: "naoCompareceu", agendamento: a }) : undefined,
                                     remarcar: podeEditar ? abrirEdicao : undefined,
                                     cancelar: podeEditar ? (a) => acao.mutate({ tipo: "cancelar", agendamento: a }) : undefined,
                                 }}
@@ -337,25 +332,14 @@ export default function AgendaPage() {
 
             {opcoes.data?.osDisponivel === false && (
                 <p className="rounded-lg border border-secondary bg-secondary px-3 py-2 text-sm text-tertiary">
-                    O módulo de ordens de serviço ainda não está ligado: por enquanto, marque horários só com nome e telefone e
-                    dê entrada quando o cliente chegar.
+                    O módulo de ordens de serviço ainda não está ligado: por enquanto, marque horários só com nome e telefone e dê entrada quando o cliente
+                    chegar.
                 </p>
             )}
 
-            <AppointmentSlideout
-                open={slideoutAberto}
-                onClose={() => setSlideoutAberto(false)}
-                opcoes={opcoes.data}
-                agendamento={emEdicao}
-                inicial={inicial}
-            />
+            <AppointmentSlideout open={slideoutAberto} onClose={() => setSlideoutAberto(false)} opcoes={opcoes.data} agendamento={emEdicao} inicial={inicial} />
 
-            <BlockSheet
-                open={bloqueioAberto}
-                onClose={() => setBloqueioAberto(false)}
-                opcoes={opcoes.data}
-                dataInicial={dia}
-            />
+            <BlockSheet open={bloqueioAberto} onClose={() => setBloqueioAberto(false)} opcoes={opcoes.data} dataInicial={dia} />
         </div>
     );
 }

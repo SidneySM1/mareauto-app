@@ -444,6 +444,21 @@ namespace MareAuto.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(20)")
                         .HasColumnName("contact_phone");
 
+                    b.Property<string>("ContactVehicleCategory")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("contact_vehicle_category");
+
+                    b.Property<string>("ContactVehicleDescription")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("contact_vehicle_description");
+
+                    b.Property<string>("ContactVehiclePlate")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("contact_vehicle_plate");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -471,6 +486,20 @@ namespace MareAuto.Infrastructure.Data.Migrations
                     b.Property<string>("Notes")
                         .HasColumnType("text")
                         .HasColumnName("notes");
+
+                    b.Property<string>("PublicBookingSlotKey")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("public_booking_slot_key");
+
+                    b.Property<string>("PublicRequestIp")
+                        .HasMaxLength(45)
+                        .HasColumnType("character varying(45)")
+                        .HasColumnName("public_request_ip");
+
+                    b.Property<DateTime?>("PublicRequestedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("public_requested_at");
 
                     b.Property<string>("Reason")
                         .IsRequired()
@@ -527,7 +556,12 @@ namespace MareAuto.Infrastructure.Data.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("TenantId", "PublicBookingSlotKey")
+                        .IsUnique();
+
                     b.HasIndex("TenantId", "ServiceOrderId");
+
+                    b.HasIndex("TenantId", "ContactPhone", "Date");
 
                     b.HasIndex("TenantId", "Date", "BayId");
 
@@ -3006,6 +3040,102 @@ namespace MareAuto.Infrastructure.Data.Migrations
                     b.HasIndex("TenantId", "ServiceOrderId", "Status");
 
                     b.ToTable("payment_charges", "auto");
+                });
+
+            modelBuilder.Entity("MareAuto.Domain.Entities.PublicBookingSettings", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.PrimitiveCollection<Guid[]>("AllowedServiceIds")
+                        .IsRequired()
+                        .HasColumnType("uuid[]")
+                        .HasColumnName("allowed_service_ids");
+
+                    b.PrimitiveCollection<string[]>("AllowedVehicleCategories")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("allowed_vehicle_categories");
+
+                    b.Property<bool>("AutoConfirm")
+                        .HasColumnType("boolean")
+                        .HasColumnName("auto_confirm");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<bool>("Enabled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("enabled");
+
+                    b.Property<int>("MaxLeadDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("max_lead_days");
+
+                    b.Property<int>("MaxOpenRequestsPerPhone")
+                        .HasColumnType("integer")
+                        .HasColumnName("max_open_requests_per_phone");
+
+                    b.Property<int>("MaxRequestsPerIpPerDay")
+                        .HasColumnType("integer")
+                        .HasColumnName("max_requests_per_ip_per_day");
+
+                    b.Property<int>("MinLeadHours")
+                        .HasColumnType("integer")
+                        .HasColumnName("min_lead_hours");
+
+                    b.Property<bool>("NotifyGroup")
+                        .HasColumnType("boolean")
+                        .HasColumnName("notify_group");
+
+                    b.Property<string>("NotifyPhone")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("notify_phone");
+
+                    b.PrimitiveCollection<string[]>("NotifyRoles")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("notify_roles");
+
+                    b.Property<int>("PublicTokenVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("public_token_version");
+
+                    b.Property<bool>("RequirePlate")
+                        .HasColumnType("boolean")
+                        .HasColumnName("require_plate");
+
+                    b.Property<int>("SlotCapacity")
+                        .HasColumnType("integer")
+                        .HasColumnName("slot_capacity");
+
+                    b.Property<int>("SlotDurationMinutes")
+                        .HasColumnType("integer")
+                        .HasColumnName("slot_duration_minutes");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<string>("WelcomeText")
+                        .HasMaxLength(280)
+                        .HasColumnType("character varying(280)")
+                        .HasColumnName("welcome_text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId")
+                        .IsUnique();
+
+                    b.ToTable("public_booking_settings", "auto");
                 });
 
             modelBuilder.Entity("MareAuto.Domain.Entities.PurchaseOrder", b =>

@@ -51,7 +51,13 @@ public static partial class SeedData
         var horarios = AgendaSeedDefaults.HorariosFaltantes(tenantId, dias, filial);
         if (horarios.Count > 0) db.WorkingHours.AddRange(horarios);
 
-        if (baias.Count > 0 || horarios.Count > 0) await db.SaveChangesAsync(ct);
+        // Configuração do link público (AGE-06): a linha existe desde o provisionamento para a tela
+        // de Configurações ter o que mostrar, mas nasce DESLIGADA e sem serviço escolhido — ligar é
+        // decisão do dono, com os serviços que ele aceita receber sem falar com o cliente.
+        var temLink = await db.PublicBookingSettings.IgnoreQueryFilters().AnyAsync(s => s.TenantId == tenantId, ct);
+        if (!temLink) db.PublicBookingSettings.Add(PublicBookingSeedDefaults.Nova(tenantId));
+
+        if (baias.Count > 0 || horarios.Count > 0 || !temLink) await db.SaveChangesAsync(ct);
     }
 
     /// <summary>
@@ -69,6 +75,8 @@ public static partial class SeedData
     /// </summary>
     public static async Task SeedAgendaDemoAsync(AppDbContext db, Guid tenantId, CancellationToken ct)
     {
+        await LigarLinkPublicoDemoAsync(db, tenantId, ct);
+
         if (await db.Appointments.IgnoreQueryFilters().AnyAsync(a => a.TenantId == tenantId && a.Notes == MarcadorAgendaDemo, ct))
             return;
 
@@ -145,6 +153,42 @@ public static partial class SeedData
             Notes = MarcadorAgendaDemo,
         });
 
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>
+    /// Demo: liga o link público com os serviços ativos do catálogo, para o dono abrir
+    /// Configurações › Link de agendamento e já ver o link funcionando (AGE-06). Só mexe enquanto
+    /// ninguém tocou na configuração (<c>AllowedServiceIds</c> vazio): se a oficina de demonstração
+    /// escolheu os serviços, o seed não desfaz na próxima subida.
+    /// </summary>
+    private static async Task LigarLinkPublicoDemoAsync(AppDbContext db, Guid tenantId, CancellationToken ct)
+    {
+        var config = await db.PublicBookingSettings.IgnoreQueryFilters()
+            .FirstOrDefaultAsync(s => s.TenantId == tenantId, ct);
+        if (config is null)
+        {
+            config = PublicBookingSeedDefaults.Nova(tenantId);
+            db.PublicBookingSettings.Add(config);
+        }
+        else if (config.AllowedServiceIds.Length > 0)
+        {
+            return;
+        }
+
+        var servicos = await db.ServiceCatalogItems.IgnoreQueryFilters()
+            .Where(s => s.TenantId == tenantId && s.IsActive)
+            .OrderBy(s => s.SortOrder).ThenBy(s => s.Name)
+            .Select(s => s.Id)
+            .Take(8)
+            .ToListAsync(ct);
+        if (servicos.Count == 0) return;
+
+        config.AllowedServiceIds = [.. servicos];
+        config.Enabled = true;
+        // Demo com confirmação MANUAL de propósito: é o caminho que mostra o pedido chegando na
+        // agenda como "a confirmar", que é o que o dono precisa ver antes de escolher o automático.
+        config.AutoConfirm = false;
         await db.SaveChangesAsync(ct);
     }
 

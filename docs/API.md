@@ -377,7 +377,35 @@ Token: ver `REQUISITOS.md` FUN-11. Inválido → resposta genérica sem dados.
 | POST | `/api/agenda/{id}/chegou` | `os.criar` | → `Arrived`; devolve `{wizardUrl:"/os/nova?agendamento=…"}` ou aplica T07 quando a OS já existe |
 | POST | `/api/agenda/{id}/nao-compareceu` | `agenda.editar` | → `NoShow`, T08, lembrete de reagendar |
 | POST | `/api/agenda/{id}/cancelar` | `agenda.editar` | `{motivo}` → T08 |
+| GET | `/api/agenda/link-publico` | `configuracoes.editar` | **AGE-06.** `{ligado, link, versaoDoLink, servicoIds[], categoriasDeVeiculo[], antecedenciaMinimaHoras, janelaMaximaDias, minutosPorEncaixe, porFaixaDeHorario, confirmacaoAutomatica, avisarGrupo, avisarNumero, avisarNumeroFormatado, avisarPapeis[], exigirPlaca, maximoEmAbertoPorTelefone, maximoPorIpPorDia, recado, podeLigar, apoio:{servicos[], tiposDeVeiculo[], papeis[], baiasAtivas, grupoConfigurado, maximoPorFaixa}}`. `apoio` é o que a tela usa para EXPLICAR cada escolha (inclusive `grupoConfigurado: false`, que é o motivo de "avisar no grupo" não entregar nada) |
+| PUT | `/api/agenda/link-publico` | `configuracoes.editar` | Campos opcionais, só o que vem é alterado: `{ligado?, servicoIds?, categoriasDeVeiculo?, antecedenciaMinimaHoras?, janelaMaximaDias?, minutosPorEncaixe?, porFaixaDeHorario?, confirmacaoAutomatica?, avisarGrupo?, avisarNumero?, limparAvisarNumero?, avisarPapeis?, exigirPlaca?, maximoEmAbertoPorTelefone?, maximoPorIpPorDia?, recado?}`. `ligado: true` sem serviço, sem tipo de veículo ou sem destino de aviso → `400 validacao` (`podeLigar` diz antes) |
+| POST | `/api/agenda/link-publico/novo-link` | `configuracoes.editar` | Gera outro link: incrementa a versão do token (FUN-11) e **mata o anterior na hora** — para quando o link vazou ou virou alvo de robô |
 | GET/POST/PUT/DELETE | `/api/agenda/bloqueios[/{id}]` | `agenda.editar` | `{baiaId?, mecanicoId?, inicio, fim, motivo, rrule?}` |
+
+### 10.1 Link público de agendamento (`/api/public/agendar`) — AGE-06
+
+Rotas **anônimas** (`AllowAnonymous`, política de limite `public`, CONTEXTO §4.4), recortadas pelo token assinado do link — escopo `booking` sobre a linha de `public_booking_settings` e a sua `PublicTokenVersion`. O `tenant_id` **não** aparece na URL.
+
+| Método | Rota | Descrição |
+|---|---|---|
+| GET | `/api/public/agendar/{token}?servicoIds=a,b` | `{oficina:{nome, logoUrl, telefone, telefoneFormatado, endereco, fuso, horarios[]}, recado, servicos:[{id, nome, minutos, categoria}], tiposDeVeiculo[], minutos, antecedenciaMinimaHoras, janelaMaximaDias, exigirPlaca, confirmacaoAutomatica, maximoDeServicos, dias:[{data, diaSemanaRotulo, fechado, horarios:["09:00", …]}]}` — só faixas **livres**, já no fuso da oficina |
+| POST | `/api/public/agendar/{token}` | `{servicoIds[], categoriaDeVeiculo, nome, telefone, data, inicio, placa?, veiculoDescricao?, observacao?, site?}` → `{ok, status, statusRotulo, data, inicio, protocolo, mensagem, oficina}` |
+
+**O que o cliente recebe de volta não é um id**: é um `protocolo` curto, que serve para citar o pedido no WhatsApp. Id interno de agendamento não sai por rota anônima.
+
+**Nada do navegador é confiado.** A disponibilidade é recalculada no servidor; `servicoIds` e `categoriaDeVeiculo` são conferidos contra as listas permitidas; há teto de pedidos em aberto por telefone e de pedidos por IP por dia. `site` é campo-armadilha (invisível na tela, preenchido só por robô): pedido com ele preenchido responde **sucesso e não grava nada**.
+
+| Código | HTTP | Quando |
+|---|---|---|
+| `link_invalido` | 404 | Token ruim, versão velha (alguém gerou outro link) ou configuração que não existe mais. Mensagem genérica de propósito: a resposta não diz se a oficina existe |
+| `agendamento_desligado` | 404 | Link desligado, ou sem serviço/tipo de veículo escolhidos |
+| `horario_ocupado` | 409 | A faixa lotou entre a consulta e o envio. A resposta traz as faixas livres atualizadas, não um erro seco |
+| `muitos_pedidos` | 429 | Teto por telefone ou por IP/dia estourado |
+| `validacao` | 400 | Campo obrigatório, telefone inválido, data fora da janela ou antes da antecedência mínima |
+
+**O pedido não cria `Customer`.** Nasce `Appointment` com `Source = Portal`, `ContactName`/`ContactPhone` e `PublicRequestedAt`; o `CustomerId` só é preenchido quando o telefone normalizado bate com um cliente ativo. Quem decide se aquilo é um cliente novo é a recepção, no balcão — a mesma regra do contato que chega pelo WhatsApp.
+
+**Contra agendamento dobrado**, três camadas: recálculo da disponibilidade, conferência da capacidade da faixa (`porFaixaDeHorario`) e, por último, a coluna `public_booking_slot_key` (`AAAAMMDD-HHMM-n`) sob índice **único** `(tenant_id, public_booking_slot_key)` — dois pedidos simultâneos na mesma vaga: um grava, o outro recebe `horario_ocupado`. O índice é único e **não** parcial: no Postgres `NULL`s não colidem entre si, então todo agendamento criado no balcão (slot key nula) conviveu sem conflito.
 
 ## 11. Manutenção (`/api/manutencao`) — módulo `manutencao`
 

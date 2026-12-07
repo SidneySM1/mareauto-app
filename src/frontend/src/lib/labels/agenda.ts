@@ -1,7 +1,7 @@
 // Rótulos pt-BR do módulo agenda (DOMINIO §7), espelhando `MareAuto.API.Common.Rotulos.Agenda`.
 // O INTEGRADOR re-exporta este arquivo em `src/lib/labels.ts`.
-import type { AppointmentSource, AppointmentStatus, BayType } from "@/lib/api/types";
 import type { BadgeColors } from "@/components/base/badges/badge-types";
+import type { AppointmentSource, AppointmentStatus, BayType } from "@/lib/api/types";
 
 export const APPOINTMENT_STATUS_LABELS: Record<AppointmentStatus, string> = {
     Scheduled: "Marcado",
@@ -83,4 +83,47 @@ export function longDateLabel(iso: string): string {
 export function workingHoursLabel(abre: string | null, fecha: string | null, fechado: boolean): string {
     if (fechado || !abre || !fecha) return "Fechado";
     return `${abre} às ${fecha}`;
+}
+
+// ── Link público de agendamento (AGE-06) ──────────────────────────────────
+
+/** Opções de antecedência mínima. 0 = "pode agendar para já", que é o caso do lava-rápido. */
+export const BOOKING_LEAD_HOURS = [
+    { id: "0", label: "Sem mínimo" },
+    { id: "1", label: "1 hora" },
+    { id: "2", label: "2 horas" },
+    { id: "4", label: "4 horas" },
+    { id: "12", label: "12 horas" },
+    { id: "24", label: "1 dia" },
+    { id: "48", label: "2 dias" },
+] as const;
+
+export const BOOKING_WINDOW_DAYS = [
+    { id: "7", label: "7 dias" },
+    { id: "15", label: "15 dias" },
+    { id: "30", label: "30 dias" },
+    { id: "60", label: "60 dias" },
+    { id: "90", label: "90 dias" },
+] as const;
+
+/** Tamanho do encaixe oferecido no link; é também o passo da grade de horários da página. */
+export const BOOKING_SLOT_MINUTES = [
+    { id: "30", label: "30 minutos" },
+    { id: "60", label: "1 hora" },
+    { id: "90", label: "1h30" },
+    { id: "120", label: "2 horas" },
+    { id: "240", label: "4 horas" },
+] as const;
+
+/** "08:00 às 12:00 e 13:00 às 18:00" — o horário do dia como o cliente lê na página pública. */
+export function publicHoursLabel(h: {
+    abre: string | null;
+    fecha: string | null;
+    almocoInicio: string | null;
+    almocoFim: string | null;
+    fechado: boolean;
+}): string {
+    if (h.fechado || !h.abre || !h.fecha) return "Fechado";
+    if (h.almocoInicio && h.almocoFim) return `${h.abre} às ${h.almocoInicio} e ${h.almocoFim} às ${h.fecha}`;
+    return `${h.abre} às ${h.fecha}`;
 }

@@ -4,7 +4,7 @@ using MareAuto.Domain.Enums;
 namespace MareAuto.Infrastructure.Services.Messaging;
 
 /// <summary>
-/// Catálogo padrão do módulo <c>mensagens</c>: as **58** <see cref="NotificationRule"/> de
+/// Catálogo padrão do módulo <c>mensagens</c>: as **59** <see cref="NotificationRule"/> de
 /// NOTIFICACOES §3 e os templates pt-BR de §4 (PLANO §4.1 semeia exatamente isto por tenant).
 /// É a fonte única do "Restaurar padrão" e do catálogo de <c>GET /api/mensagens/eventos</c>.
 ///
@@ -23,8 +23,11 @@ namespace MareAuto.Infrastructure.Services.Messaging;
 /// </summary>
 public static class MessagingSeedDefaults
 {
-    /// <summary>Quantas regras o catálogo tem — conferido por teste (NOTIFICACOES §3: "Total: 58 eventos").</summary>
-    public const int TotalDeEventos = 58;
+    /// <summary>
+    /// Quantas regras o catálogo tem — conferido por teste (NOTIFICACOES §3). Era 58 até o link
+    /// público de agendamento (AGE-06) acrescentar <c>appointment.public_requested</c>.
+    /// </summary>
+    public const int TotalDeEventos = 59;
 
     public const string GrupoCliente = "Cliente";
     public const string GrupoEquipe = "Equipe";
@@ -247,6 +250,19 @@ public static class MessagingSeedDefaults
             [Cliente("Agendado, {{cliente.primeiroNome}}! ✅ {{agendamento.data}} às {{agendamento.hora}} para {{agendamento.servico}} no {{veiculo.modelo}}, aqui na {{oficina.nome}}. 📍 {{oficina.endereco}}. Até lá!"),
              Sino("Novo agendamento", "{{agendamento.data}} {{agendamento.hora}} — {{veiculo.modelo}} de {{cliente.primeiroNome}}")]),
 
+        // Link público de agendamento (AGE-06). Só EQUIPE: quem fala com o cliente é
+        // `appointment.created` — na hora, quando a confirmação é automática; na confirmação da
+        // recepção, quando é manual. Os canais e os papéis desta regra são mantidos em dia pela tela
+        // Configurações › Link de agendamento (`PublicBookingSettingsService.SincronizarRegraAsync`):
+        // é ela que traduz "avisar no grupo / avisar estes papéis" para cá.
+        // Severidade Aviso porque, no modo manual, o pedido ESPERA alguém — não é informativo.
+        new("appointment.public_requested", "Agendamento pelo link público", GrupoEquipe,
+            "O cliente marcou sozinho pelo link público (Instagram, status do WhatsApp, Google).",
+            [IA, WT, WG], [Recepcao], [Gerente], JN, null, 0, false, Aviso,
+            [Sino("Agendamento pelo link",
+                "{{agendamento.data}} às {{agendamento.hora}} — {{agendamento.contato}} ({{agendamento.telefone}}) para {{agendamento.servico}}{{#veiculo.modelo}}, {{veiculo.modelo}}{{/veiculo.modelo}}. Situação: {{agendamento.confirmacao}}."),
+             Grupo("🗓️ Pelo link: {{agendamento.data}} às {{agendamento.hora}} — {{agendamento.servico}} ({{agendamento.contato}}). {{agendamento.confirmacao}}.")]),
+
         new("appointment.reminder_24h", "Lembrete de agendamento (24 h)", GrupoCliente,
             "Um dia antes do horário.",
             [WC], [], null, JC, null, 0, false, Info,
@@ -299,7 +315,9 @@ public static class MessagingSeedDefaults
         new("maintenance.due", "Manutenção preventiva por vencer", GrupoCliente,
             "Plano preventivo DueSoon/Overdue. Marketing: exige opt-in e conta no teto semanal.",
             [WC, IA], [Recepcao], null, JC, TrintaDias, 0, true, Info,
-            [Cliente("Oi {{cliente.primeiroNome}}! 🔧 Pelo nosso registro, o {{veiculo.modelo}} ({{veiculo.placa}}) está chegando na hora da {{manutencao.item}} ({{manutencao.previsao}}). Quer agendar? Responda aqui ou escolha um horário: {{link.agenda}} 🗓️ Para não receber lembretes: {{link.optout}}"),
+            // O link vem num BLOCO condicional: oficina sem link público publicado manda a frase sem
+            // ele ("Responda aqui 🗓️") em vez de um link quebrado (ver NotificationDispatcher).
+            [Cliente("Oi {{cliente.primeiroNome}}! 🔧 Pelo nosso registro, o {{veiculo.modelo}} ({{veiculo.placa}}) está chegando na hora da {{manutencao.item}} ({{manutencao.previsao}}). Quer agendar? Responda aqui{{#link.agenda}} ou escolha um horário: {{link.agenda}}{{/link.agenda}} 🗓️ Para não receber lembretes: {{link.optout}}"),
              Sino("Lembretes de manutenção do dia", "{{resumo.qtdLembretes}} lembretes enviados hoje.")]),
 
         new("warranty.expiring", "Garantia vencendo", GrupoCliente,

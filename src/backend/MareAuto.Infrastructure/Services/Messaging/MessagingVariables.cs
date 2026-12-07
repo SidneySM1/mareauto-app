@@ -48,6 +48,12 @@ public static class MessagingVariables
         new("agendamento.hora", "Agendamento", "Hora", "14:30"),
         new("agendamento.servico", "Agendamento", "Serviço marcado", "revisão de 10 mil"),
         new("agendamento.acao", "Agendamento", "\"remarcado\" ou \"cancelado\"", "remarcado"),
+        // Link público de agendamento (AGE-06): quem pede pelo link quase nunca é cliente cadastrado,
+        // então o nome e o telefone DIGITADOS são o que a recepção tem para ligar de volta.
+        new("agendamento.contato", "Agendamento", "Nome de quem marcou (link público)", "Sidney Mota"),
+        new("agendamento.telefone", "Agendamento", "WhatsApp de quem marcou (link público)", "(85) 99999-0000"),
+        new("agendamento.confirmacao", "Agendamento", "\"confirmado automaticamente\" ou \"aguardando confirmação\"", "aguardando confirmação"),
+        new("agendamento.pendente", "Agendamento", "O pedido do link espera a recepção confirmar", true, SoEmBloco: true),
 
         new("pagamento.valor", "Pagamento", "Valor pago", 600.00m),
         new("pagamento.forma", "Pagamento", "Forma de pagamento", "PIX"),
@@ -92,7 +98,9 @@ public static class MessagingVariables
         new("fila.falhas", "Integrações", "Mensagens que falharam", 2),
 
         new("link.optout", "Links", "Link para deixar de receber mensagens", "https://app.mareauto.local/p/optout/exemplo"),
-        new("link.agenda", "Links", "Link para escolher horário", "https://app.mareauto.local/p/agenda"),
+        // Vazio quando a oficina não publicou o link público (AGE-06) — use dentro de
+        // {{#link.agenda}}…{{/link.agenda}} para a frase sair inteira junto com ele.
+        new("link.agenda", "Links", "Link público de agendamento (vazio se não publicado)", "https://app.mareauto.local/p/agendar/exemplo"),
 
         new("resumo.data", "Resumos", "Data do resumo", "06/12/2026"),
         new("resumo.periodo", "Resumos", "Período do resumo semanal", "30/11 a 06/12"),

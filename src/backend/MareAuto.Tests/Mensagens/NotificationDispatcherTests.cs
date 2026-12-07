@@ -6,6 +6,7 @@ using MareAuto.Infrastructure.Services.Common;
 using MareAuto.Domain.Abstractions;
 using MareAuto.Infrastructure.Services.Integrations;
 using MareAuto.Infrastructure.Services.Messaging;
+using MareAuto.Infrastructure.Services.Schedule;
 using MareAuto.Infrastructure.Services.Security;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -444,5 +445,94 @@ public sealed class NotificationDispatcherTests : MensagensTestBase
         Assert.Equal(OutboxChannel.WhatsAppText, mensagem.Channel);
         Assert.Null(mensagem.MediaUrl);
         Assert.Contains("registramos", mensagem.Body);
+    }
+
+    // ───────────────────── {{link.agenda}} (AGE-06) ─────────────────────
+    // O aviso de revisão (`maintenance.due`) é a mensagem que vai para MAIS gente sem ninguém pedir.
+    // Ela carregava `{{link.agenda}}` resolvido para "/p/agenda" — rota que nunca existiu no front.
+    // Estes dois testes trancam o antes e o depois: com link publicado, vai o link real; sem link,
+    // a frase inteira sai do texto em vez de virar um link quebrado.
+
+    /// <summary>Semeia a configuração do link público já pronta para ligar (serviço + categoria).</summary>
+    private PublicBookingSettings LinkPublico(AppDbContext db, bool ligado)
+    {
+        var config = PublicBookingSeedDefaults.Nova(TenantId);
+        config.Enabled = ligado;
+        config.AllowedServiceIds = [Guid.CreateVersion7()];
+        db.PublicBookingSettings.Add(config);
+        return config;
+    }
+
+    [Fact]
+    public async Task Aviso_de_revisao_leva_o_link_publico_de_agendamento()
+    {
+        await using var db = NovoDb();
+        await SemearAsync(db);
+        CriarUsuario(db, UserRole.Receptionist);
+        var config = LinkPublico(db, ligado: true);
+        await db.SaveChangesAsync();
+
+        var clienteId = Guid.CreateVersion7();
+        var lookup = new LookupFake { Cliente = new ClienteMensagens(clienteId, "Sidney Mota", "5585999990000", true, true, true) };
+
+        await Criar(db, lookup).DispatchAsync(
+            EventoDeOs(TenantId, "maintenance.due", clienteId, Guid.CreateVersion7(),
+                ("manutencao.item", "troca de óleo"), ("manutencao.previsao", "em 15 dias")),
+            default);
+        await db.SaveChangesAsync();
+
+        var mensagem = Assert.Single(await db.OutboxMessages.IgnoreQueryFilters().Where(m => m.Channel != OutboxChannel.Email).ToListAsync());
+        Assert.Contains("escolha um horário", mensagem.Body);
+        Assert.Contains("https://app.mareauto.local/p/agendar/", mensagem.Body);
+        // Mesmo token do serviço: o que a tela de Configurações mostra é o que o cliente recebe.
+        Assert.Contains(new PublicLinkTokens(Config).Create(PublicBookingSettings.EscopoDoLink, config.Id, config.PublicTokenVersion), mensagem.Body);
+    }
+
+    [Fact]
+    public async Task Sem_link_publico_o_aviso_de_revisao_sai_sem_a_frase_do_link()
+    {
+        await using var db = NovoDb();
+        await SemearAsync(db);
+        CriarUsuario(db, UserRole.Receptionist);
+        // Caso real da oficina que nunca abriu a tela: nem linha de configuração existe.
+        await db.SaveChangesAsync();
+
+        var clienteId = Guid.CreateVersion7();
+        var lookup = new LookupFake { Cliente = new ClienteMensagens(clienteId, "Sidney Mota", "5585999990000", true, true, true) };
+
+        await Criar(db, lookup).DispatchAsync(
+            EventoDeOs(TenantId, "maintenance.due", clienteId, Guid.CreateVersion7(),
+                ("manutencao.item", "troca de óleo"), ("manutencao.previsao", "em 15 dias")),
+            default);
+        await db.SaveChangesAsync();
+
+        var mensagem = Assert.Single(await db.OutboxMessages.IgnoreQueryFilters().Where(m => m.Channel != OutboxChannel.Email).ToListAsync());
+        Assert.DoesNotContain("/p/agenda", mensagem.Body);
+        Assert.DoesNotContain("escolha um horário", mensagem.Body);
+        // O resto da mensagem continua de pé — e o convite para responder no WhatsApp também.
+        Assert.Contains("troca de óleo", mensagem.Body);
+        Assert.Contains("Responda aqui", mensagem.Body);
+    }
+
+    [Fact]
+    public async Task Link_publico_desligado_nao_vira_link_na_mensagem()
+    {
+        await using var db = NovoDb();
+        await SemearAsync(db);
+        CriarUsuario(db, UserRole.Receptionist);
+        LinkPublico(db, ligado: false);
+        await db.SaveChangesAsync();
+
+        var clienteId = Guid.CreateVersion7();
+        var lookup = new LookupFake { Cliente = new ClienteMensagens(clienteId, "Sidney Mota", "5585999990000", true, true, true) };
+
+        await Criar(db, lookup).DispatchAsync(
+            EventoDeOs(TenantId, "maintenance.due", clienteId, Guid.CreateVersion7(),
+                ("manutencao.item", "troca de óleo"), ("manutencao.previsao", "em 15 dias")),
+            default);
+        await db.SaveChangesAsync();
+
+        var mensagem = Assert.Single(await db.OutboxMessages.IgnoreQueryFilters().Where(m => m.Channel != OutboxChannel.Email).ToListAsync());
+        Assert.DoesNotContain("/p/agendar", mensagem.Body);
     }
 }

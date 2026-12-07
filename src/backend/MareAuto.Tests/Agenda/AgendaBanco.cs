@@ -5,8 +5,10 @@ using MareAuto.Domain.Events;
 using MareAuto.Infrastructure.Data;
 using MareAuto.Infrastructure.Data.Seed;
 using MareAuto.Infrastructure.Services.Schedule;
+using MareAuto.Infrastructure.Services.Security;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 
 namespace MareAuto.Tests.Agenda;
 
@@ -34,6 +36,7 @@ public sealed class AgendaBanco : IDisposable
 
     public Guid TenantId { get; } = Guid.CreateVersion7();
     public Guid OutroTenantId { get; } = Guid.CreateVersion7();
+    public Guid FilialId { get; } = Guid.CreateVersion7();
     public Guid UsuarioId { get; } = Guid.CreateVersion7();
 
     public AgendaBanco(string fuso = "America/Sao_Paulo")
@@ -46,6 +49,11 @@ public sealed class AgendaBanco : IDisposable
         db.Tenants.Add(new Tenant { Id = TenantId, Name = "Oficina Maré", Slug = "mare", Timezone = fuso });
         db.Tenants.Add(new Tenant { Id = OutroTenantId, Name = "Outra Oficina", Slug = "outra", Timezone = fuso });
         db.TenantSettings.Add(new TenantSettings { TenantId = TenantId });
+        // FILIAL PADRÃO (DOMINIO §2.1: toda oficina tem uma). Existe aqui porque o provisionamento
+        // real cria uma, e sem ela a seed grava as 7 linhas de horário com `BranchId` NULO — um banco
+        // de teste mais amigável que a produção, que foi exatamente o que escondeu o defeito de
+        // `HorariosAsync` (oficina "fechada" no link público, `slots: []` na disponibilidade).
+        db.Branches.Add(new Branch { Id = FilialId, TenantId = TenantId, Name = "Matriz", IsDefault = true });
         db.SaveChanges();
 
         // Baias e horário padrão pelo hook do módulo (AGE-03): o mesmo que roda no provisionamento.
@@ -80,6 +88,43 @@ public sealed class AgendaBanco : IDisposable
 
     public AppointmentService Servico(AppDbContext db, IAgendaServiceOrderPort? porta = null, LogFake? log = null) =>
         new(db, Disponibilidade(db), porta ?? new PortaFake(), log ?? new LogFake());
+
+    /// <summary>Segredo do <see cref="PublicLinkTokens"/> nos testes (precisa de 32+ caracteres).</summary>
+    public const string SegredoDeLink = "segredo-de-teste-com-mais-de-32-caracteres";
+
+    public PublicLinkTokens Tokens { get; } = new(SegredoDeLink);
+
+    /// <summary><c>App:BaseUrl</c> fixo: o teste do link confere a URL inteira.</summary>
+    public IConfiguration Configuracao { get; } = new ConfigurationBuilder()
+        .AddInMemoryCollection(new Dictionary<string, string?> { ["App:BaseUrl"] = "https://app.mare.local" })
+        .Build();
+
+    public PublicBookingSettingsService LinkPublico(AppDbContext db, LogFake? log = null) =>
+        new(db, Tokens, Configuracao, log ?? new LogFake());
+
+    public PublicBookingService Booking(AppDbContext db, LogFake? log = null) =>
+        new(db, Disponibilidade(db), log ?? new LogFake());
+
+    /// <summary>
+    /// Configuração do link já pronta para receber pedido: ligada, com um serviço, carro aceito e
+    /// confirmação conforme o teste pedir. Devolve o serviço criado, que é o que o pedido manda.
+    /// </summary>
+    public async Task<(PublicBookingSettings Config, Guid ServicoId)> LigarLinkAsync(
+        AppDbContext db, bool automatica = false, int porFaixa = 1, int minutosDoServico = 60,
+        int antecedenciaHoras = 0, int capacidadeMinutos = 60)
+    {
+        var servicoId = CriarServico(db, "Troca de óleo", minutosDoServico);
+        var servico = LinkPublico(db);
+        var config = await servico.ObterAsync(TenantId, rastrear: true, CancellationToken.None);
+        config.Enabled = true;
+        config.AllowedServiceIds = [servicoId];
+        config.AutoConfirm = automatica;
+        config.SlotCapacity = porFaixa;
+        config.MinLeadHours = antecedenciaHoras;
+        config.SlotDurationMinutes = capacidadeMinutos;
+        await db.SaveChangesAsync();
+        return (config, servicoId);
+    }
 
     public Guid PrimeiraBaia(AppDbContext db) =>
         db.Bays.OrderBy(b => b.SortOrder).Select(b => b.Id).First();
