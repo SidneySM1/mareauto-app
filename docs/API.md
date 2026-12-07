@@ -245,6 +245,44 @@ Rotas de dados de veículo mantêm o prefixo `/api/vehicles` exigido por `CONTEX
 // 400 { "error": "Para 'assinatura recusada' informe a testemunha (usuário logado é usado) e o nome de quem retirou.", "code": "aceite_incompleto" }
 ```
 
+### 7.0 Esquema do detalhe e decisões do contrato (fechadas na integração da Onda 2a)
+
+O `GET /api/os/{id}` acima estava descrito só em prosa. Backend e frontend foram escritos em paralelo
+contra esse texto e chegaram a formas diferentes — o risco que a falta de esquema cria. O que vale é
+o que está aqui; onde `TELAS.md` discordar, vale este bloco.
+
+**A resposta é PLANA.** Os campos da OS ficam na raiz, não dentro de um objeto `os`:
+
+`id`, `numero`, `status`, `statusRotulo`, `origem`, `origemRotulo`, `prioridade`, `prioridadeRotulo`,
+`clienteAguardando`, `cliente`, `veiculo`, `mecanico`, `baiaId`, `agendamentoId`, `sugestaoRadarId`,
+`filaPapel`, `responsavelId`, `garantiaDeOsId`, `queixa`, `diagnostico`, `dtc`, `notasInternas`,
+`kmEntrada`, `kmSaida`, `combustivelEntrada`, `itensDeixados`, `checkInIncompleto`, `recebidaEm`,
+`prazo`, `prontaEm`, `entregueEm`, `canceladaEm`, `motivoCancelamento`, `temOrcamentoPendente`,
+`clienteRespondeuEm`, `total`, `maoDeObra`, `pecas`, `taxas`, `terceiros`, `descontos`, `pago`,
+`saldo`, `situacaoPagamento`, `situacaoPagamentoRotulo`, `fiscal`, `checkIn`, `anexos`, `aceites`,
+`contatos`, `notas`, `historico`, `garantias`, `acoesPermitidas`, `transicoesPermitidas`,
+`motivosDePendencia`, `linkPublico`, `atualizadoEm`, `rowVersion`.
+
+**O detalhe NÃO traz o que é de outro módulo.** Nada de `orcamento`, `versoesOrcamento`, `itens`,
+`workLogsAbertos`, `pedidosDePeca` nem `pagamentos`. Cada aba busca o que é dela, na rota do seu
+próprio módulo (§8, §9, §18). O motivo é não acoplar a rota mais usada do sistema a seis módulos
+opcionais, e não pagar o custo dessas consultas em toda abertura de OS.
+
+O frontend consome uma forma aninhada por conveniência das telas; a conversão mora num lugar só,
+`src/lib/api/os.ts` (`aninharDetalhe`). Quem muda o backend mexe lá, não nas telas.
+
+| # | Ponto que estava ambíguo | Decisão |
+|---|---|---|
+| 1 | Esquema do `GET /api/os/{id}` | Plano, com os campos listados acima. Sem as coleções de outros módulos. |
+| 2 | Checklist no check-in | O `PUT /api/os/{id}/checkin` **não** aceita `checklist[]`. O check-in tem 3 passos e mostra o checklist só em leitura; quem grava resultado é o módulo `execucao` (§9). Corrigir `TELAS.md` §3.8, que ainda põe o checklist como passo 1. |
+| 3 | "Chegou" de uma OS agendada (T07) | `POST /api/os/entrada` aceita `agendamentoId`. O backend acha a OS `Scheduled` daquele agendamento e aplica T07 nela, em vez de criar uma segunda OS. A proteção é no servidor (`ServiceOrderService`), não no cliente — o `agendamentoId` sozinho basta. |
+| 4 | Pré-preencher o wizard por `?agendamento=id` | `GET /api/agenda/{id}` (rota do módulo `agenda`, §10). |
+| 5 | Snapshot do termo de entrega | Não vem no detalhe. Sai de `GET /api/os/{id}/entrega` (campo `termo`, já renderizado) e do HTML de `GET /api/os/{id}/imprimir`. |
+| 6 | `pagarDepois` | `{parcelas?, vencimento?, observacao?}`. Campo do módulo `financeiro`; nulo enquanto `FinanceEnabled` estiver desligado. |
+| 7 | Nome do campo multipart no `PUT` que conclui anexo pendente | `arquivo`, igual ao `POST`. |
+| 8 | Domínio de `filaPapel` em `POST /api/os/contato` | `UserRole`, e só `Receptionist` ou `Sales`. |
+| 9 | Corpo do erro de link público ruim | **Não existe `410 link_expirado` nas rotas públicas da OS nem da pesquisa.** As duas devolvem um único `404 link_invalido`, genérico, **sem** nome nem telefone da oficina. Separar "expirou" de "nunca existiu" confirma a um adivinhador que aquela OS existe, e o nome da oficina vazaria dado do tenant numa rota sem autenticação (FUN-11). A tela mostra texto genérico com saída útil. O código `link_expirado` segue em §24 para quem precisar decidir diferente. |
+
 ### 7.1 Público — acompanhamento (`/api/public/os/{token}`) — AllowAnonymous, política `public`
 
 | Método | Rota | Descrição |

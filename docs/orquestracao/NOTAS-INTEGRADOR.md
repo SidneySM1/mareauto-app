@@ -154,6 +154,8 @@ docker run --rm -v "//c/Users/Sidney/mare-auto/src/backend://src:ro" mcr.microso
 
 ## Módulo `os` — frontend entregue antes do backend: RECONCILIAR O CONTRATO
 
+> **RESOLVIDO em 07/12/2026.** As nove ambiguidades viraram decisão escrita em `docs/API.md` §7.0, com o esquema plano do detalhe campo a campo. A tabela abaixo fica como registro do que estava em aberto e do que o front assumiu. Duas pendências nasceram dali e seguem abertas: corrigir `TELAS.md` §3.8 (põe o checklist como passo 1 do check-in, mas quem grava é o `execucao`) e o `410 link_expirado` morto em `pages/public/pesquisa.tsx` (o backend só devolve `404 link_invalido`; o ramo é defensivo e inofensivo).
+
 O front e o back do módulo `os` foram escritos em paralelo contra `docs/API.md` §7. O front terminou primeiro e apontou **nove pontos em que o documento não decide**. Na integração, comparar linha a linha com o que o backend entregou e corrigir o lado que se afastou — e depois escrever a decisão em `API.md`, para o documento parar de ser ambíguo.
 
 | # | Ponto | Risco | O que o front assumiu |
@@ -202,3 +204,41 @@ Quatro regras do contrato, que o adaptador tem de respeitar:
 - `enviarConfirmacao=false` hoje suprime o evento inteiro, inclusive o aviso interno à Recepção. Suprimir só o canal do cliente exige um gancho por canal no dispatcher (módulo `mensagens`).
 - O lembrete de reagendar após não comparecer é do módulo `lembretes`: a agenda só publica `appointment.no_show`.
 - `team.daily_agenda` está fixo em 07:30 (`DailyAgendaJob.Horario`); virar configurável exige um campo em `TenantSettings`.
+
+## Onda 2b — módulo `garantia`
+
+- **DI**: `services.AddGarantia();` **depois de `AddOs()`** (ordem dos hooks de seed). Registra `IWarrantyService`, a porta `IGarantiaQuotePort` e dois `IScheduledJob` executados pelo `SchedulerWorker` da fundação: `warranty.generation` (5 min) e `warranty.expiration` (6 h). Sem worker próprio.
+- **Front**: `garantiaRoutes` (`/garantias`), `garantiaNavItems` (key `garantias`, grupo gestao — a key já existe na base), `garantiaApi` + `garantiaKeys`, `export * from "./labels/garantia"`. Importar `routes.tsx` é o que registra a aba `garantias` (order 80) no detalhe da OS.
+- **Seed**: só `Demo` (3 garantias expirando + 1 anulada), idempotente. Oficina nova nasce sem garantia, de propósito.
+- **Migration**: tabela `service_warranties`. `DateOnly` → `date`; FKs ficaram como `Guid` solto (PLANO §3) e entram na migration única. Único `(TenantId, QuoteItemId)` é a chave de idempotência da geração.
+- **Evento**: `warranty.claimed`, um por acionamento (ancorado na garantia que vence primeiro), não um por garantia.
+
+### A GERAÇÃO NA ENTREGA NÃO ESTÁ LIGADA DE VERDADE — ligar na integração
+
+A fundação **não despacha evento de domínio para handler no processo**: `UnitOfWork.CommitAsync` (Data/UnitOfWork.cs:32-40) entrega os `PendingEvents` só ao `INotificationDispatcher`. Então o módulo não conseguiu assinar `service_order.delivered`. O que existe hoje:
+
+1. `IWarrantyService.GerarDaEntregaAsync(tenantId, osId, atorId, atorNome, ct)` — idempotente, **não commita**, feito para rodar dentro da transação da entrega;
+2. `WarrantyGenerationJob` — varre OS `Delivered` dos últimos 7 dias sem nenhuma `ServiceWarranty` e gera, a cada 5 min.
+
+Ou seja: **funciona hoje**, mas a garantia nasce com atraso de até um tick, e não na transação de T26. Para ligar o caminho síncrono (5 edições, todas em arquivos do módulo `os`, que é meu como integrador):
+
+- `Infrastructure/Services/ServiceOrders/DeliveryService.cs`: campo `private readonly IWarrantyService? _garantias;` após a linha 43; parâmetro opcional `, IWarrantyService? garantias = null` no construtor (linha 47); `_garantias = garantias;` após a linha 58; e entre as linhas 446 e 448 a chamada `if (_garantias is not null) await _garantias.GerarDaEntregaAsync(os.TenantId, os.Id, efetivo.AtorId, efetivo.AtorNome, ct);` mais o `using MareAuto.Infrastructure.Services.Warranties;`.
+- `API/Endpoints/Os/OsModule.cs` linha 86: `sp.GetService<IWarrantyService>()` como último argumento do `new DeliveryService(...)`. **`GetService`, não `GetRequiredService`** — o `os` tem de continuar compilando sem o `garantia`.
+
+Depois disso o job vira só rede de segurança.
+
+### Defeito encontrado no módulo `os` pelo agente do `garantia`
+
+`OsBridge.MarcarGarantiasAcionadasAsync` (chamado de `DeliveryService.cs:437-438`) marca como `Claimed` **todas** as garantias `Active` da OS original quando o retorno é entregue, e não só as que foram escolhidas no acionamento. O `ConcluirAcionamentosAsync` do `garantia` só fecha as que têm `ClaimedInServiceOrderId` preenchido. Os dois discordam. Correção sugerida: acrescentar `AND claimed_in_service_order_id = @p2` naquele UPDATE. **Decidir na revisão adversarial.**
+
+### Divergências de contrato a resolver
+
+- `GarantiaDaOs.ate` (API §7, módulo `os`) é `DateTime?` e `GarantiaItem.ate` (API §12, módulo `garantia`) é `DateOnly` → o JSON sai `"2027-03-06T00:00:00"` num e `"2027-03-06"` no outro. O front tipa os dois como `string`. Uniformizar.
+- `OsBridge.GarantiasDoVeiculoAsync` lê `ends_at` com `reader.GetDateTime()`, mas a coluna é `date`. Funciona no Npgsql; o problema é o `try/catch` do método, que degrada em silêncio. Vale um teste de integração do acompanhamento público `/p/os/{token}` depois da migration.
+- `PLANO §3.11` pedia `Services/Warranty/` e `lib/api/garantias.ts`; ficou `Services/Warranties/` e `lib/api/garantia.ts` (`garantiaApi`), coerente com a chave do módulo. Atualizar o PLANO.
+- API §12 lista 3 rotas; o módulo acrescentou `GET /api/garantias/os/{osId}` (a aba precisa das garantias da OS **e** do veículo) e `POST /api/garantias/acionar`. Documentar.
+- `operacao_invalida` responde 409 aqui; API §24 não fixa o status desse código. Fixar.
+
+### Para o módulo `lembretes` (onda 2c)
+
+O job `warranty.expiring` é do `lembretes`, e o cálculo já está pronto: `IWarrantyService.AVencerAsync(tenantId, dias, ct)` devolve `GarantiaAVencer(Garantia, Veiculo, Placa, DiasParaVencer)` só das `Active` com `EndsAt` entre hoje e hoje+dias e `ExpiringNotifiedAt` nulo. Publicar `new WarrantyExpiringEvent(garantia, veiculo)` (Domain/Events/GarantiaEvents.cs) e marcar com `MarcarAvisoDeVencimentoAsync(tenantId, ids, ct)` antes do `CommitAsync`. Janela: `WarrantyService.JanelaDeAvisoEmDias = 15`.
