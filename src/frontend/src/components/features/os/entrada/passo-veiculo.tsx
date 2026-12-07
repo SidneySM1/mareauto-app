@@ -17,7 +17,7 @@ import { ApiError } from "@/lib/api";
 import { type LookupDePlaca, type PorPlacaResposta, veiculosApi, veiculosKeys } from "@/lib/api/veiculos";
 import { useAuth } from "@/lib/auth";
 import { isValidPlate } from "@/utils/plate";
-import { marcaModelo, type EntradaEstado } from "./estado";
+import { type EntradaEstado, marcaModelo } from "./estado";
 
 /** 10 cores + "Outra" (TELAS §3.5). Nome como a oficina escreve na OS. */
 const CORES = ["Branco", "Prata", "Preto", "Cinza", "Vermelho", "Azul", "Marrom", "Bege", "Verde", "Amarelo"];
@@ -76,7 +76,14 @@ export function PassoVeiculo({ estado, aplicar, onVeiculoExistente }: PassoVeicu
     if (estado.veiculoId && estado.veiculoResumo) {
         return (
             <div className="flex flex-col gap-4">
-                <VehicleCard vehicle={estado.veiculoResumo} badge={<Badge color="success" size="sm">Já cadastrado</Badge>} />
+                <VehicleCard
+                    vehicle={estado.veiculoResumo}
+                    badge={
+                        <Badge color="success" size="sm">
+                            Já cadastrado
+                        </Badge>
+                    }
+                />
                 <Button
                     size="lg"
                     color="link-gray"
@@ -119,11 +126,7 @@ export function PassoVeiculo({ estado, aplicar, onVeiculoExistente }: PassoVeicu
                     <VehicleCard
                         vehicle={achado.veiculo}
                         customer={achado.cliente}
-                        footer={
-                            achado.ultimaVisita
-                                ? `Última visita: ${new Date(achado.ultimaVisita).toLocaleDateString("pt-BR")}`
-                                : "Primeira vez na oficina"
-                        }
+                        footer={achado.ultimaVisita ? `Última visita: ${new Date(achado.ultimaVisita).toLocaleDateString("pt-BR")}` : "Primeira vez na oficina"}
                     />
 
                     {achado.osAberta && (
@@ -174,22 +177,24 @@ export function PassoVeiculo({ estado, aplicar, onVeiculoExistente }: PassoVeicu
                         showPreview={false}
                     />
 
-                    {(estado.fipe || marca) && (
-                        <VehiclePreview
-                            brand={marca}
-                            modelFamily={familia}
-                            year={estado.fipe?.modelYear ?? null}
-                            imageUrl={estado.fipe?.imagemUrl ?? null}
-                            logoUrl={estado.fipe?.logoUrl ?? null}
-                            category={estado.categoria}
-                            size="lg"
-                            caption={
-                                estado.fipe?.price
-                                    ? `FIPE ${estado.fipe.price.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} · ${estado.fipe.referenceMonth ?? ""}`
-                                    : null
-                            }
-                        />
-                    )}
+                    {/* A prévia aparece SEMPRE, e não só depois de haver marca: sem nada escolhido ela
+                        mostra a silhueta da categoria, que dá ao passo um ponto de referência visual
+                        (pedido do dono) e já muda quando ele troca carro/moto. Antes o passo começava
+                        só com campos, e a foto surgia do nada no meio do caminho. */}
+                    <VehiclePreview
+                        brand={marca}
+                        modelFamily={familia}
+                        year={estado.fipe?.modelYear ?? null}
+                        imageUrl={estado.fipe?.imagemUrl ?? null}
+                        logoUrl={estado.fipe?.logoUrl ?? null}
+                        category={estado.categoria}
+                        size="lg"
+                        caption={
+                            estado.fipe?.price
+                                ? `FIPE ${estado.fipe.price.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} · ${estado.fipe.referenceMonth ?? ""}`
+                                : null
+                        }
+                    />
 
                     <div className="flex flex-col gap-2">
                         <span className="text-sm font-medium text-secondary">Cor</span>
@@ -209,15 +214,7 @@ export function PassoVeiculo({ estado, aplicar, onVeiculoExistente }: PassoVeicu
                             allowEmpty
                             scroll
                         />
-                        {outraCor && (
-                            <Input
-                                label="Qual cor?"
-                                size="md"
-                                value={estado.cor}
-                                maxLength={30}
-                                onChange={(v: string) => aplicar({ cor: v })}
-                            />
-                        )}
+                        {outraCor && <Input label="Qual cor?" size="md" value={estado.cor} maxLength={30} onChange={(v: string) => aplicar({ cor: v })} />}
                     </div>
 
                     {/* Caminho manual sempre visível: ninguém fica preso quando a FIPE não tem o carro. */}
@@ -226,7 +223,13 @@ export function PassoVeiculo({ estado, aplicar, onVeiculoExistente }: PassoVeicu
                             Não achei o modelo — digitar marca e modelo
                         </summary>
                         <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                            <Input label="Marca" placeholder="Ex.: Honda" size="md" value={estado.marcaLivre} onChange={(v: string) => aplicar({ marcaLivre: v })} />
+                            <Input
+                                label="Marca"
+                                placeholder="Ex.: Honda"
+                                size="md"
+                                value={estado.marcaLivre}
+                                onChange={(v: string) => aplicar({ marcaLivre: v })}
+                            />
                             <Input
                                 label="Modelo"
                                 placeholder="Ex.: Civic LXL 1.8"
