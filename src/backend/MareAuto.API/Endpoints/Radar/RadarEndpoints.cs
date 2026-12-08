@@ -72,7 +72,8 @@ public sealed class RadarEndpoints : IEndpointModule
     /// deck mostra como banner (WhatsApp desconectado, IA indisponível).
     /// </summary>
     private static async Task<IResult> Fila(HttpContext ctx, AppDbContext db, RadarQueueService fila,
-        RadarGenerator gerador, RadarTextService textos, IWhatsAppSender whats, ITierReader selos, CancellationToken ct)
+        RadarGenerator gerador, RadarTextService textos, IWhatsAppSender whats, ITierReader selos,
+        IFileStorage storage, CancellationToken ct)
     {
         if (await RadarAcesso.ExigirAsync(ctx, db, Permissoes.Radar.Ver, ct) is { } erro) return erro;
 
@@ -99,7 +100,7 @@ public sealed class RadarEndpoints : IEndpointModule
         }
 
         var pagina = Paginar(itens, ctx.Request.Query["cursor"], limite, out var proximoCursor);
-        var cartoes = await CartoesAsync(db, selos, tenantId, pagina, usuarioId, ct);
+        var cartoes = await CartoesAsync(db, selos, tenantId, pagina, usuarioId, storage, ct);
         var contadores = await fila.ContadoresAsync(tenantId, usuarioId, inicioDoDia, ct);
 
         var status = await EstadoDoWhatsAppAsync(whats, tenantId, ct);
@@ -115,14 +116,14 @@ public sealed class RadarEndpoints : IEndpointModule
     /// últimas mensagens e sugestões anteriores do mesmo veículo).
     /// </summary>
     private static async Task<IResult> Detalhe(HttpContext ctx, Guid id, AppDbContext db, ITierReader selos,
-        CancellationToken ct)
+        IFileStorage storage, CancellationToken ct)
     {
         if (await RadarAcesso.ExigirAsync(ctx, db, Permissoes.Radar.Ver, ct) is { } erro) return erro;
 
         var sugestao = await db.RadarSuggestions.AsNoTracking().FirstOrDefaultAsync(s => s.Id == id, ct);
         if (sugestao is null) return Erros.NotFound("Sugestão não encontrada.");
 
-        var cartao = (await CartoesAsync(db, selos, Usuario.Tenant(ctx), [sugestao], Usuario.UserId(ctx), ct)).Single();
+        var cartao = (await CartoesAsync(db, selos, Usuario.Tenant(ctx), [sugestao], Usuario.UserId(ctx), storage, ct)).Single();
 
         var ultimasOs = await db.ServiceOrders.AsNoTracking()
             .Where(o => o.VehicleId == sugestao.VehicleId)
@@ -228,7 +229,7 @@ public sealed class RadarEndpoints : IEndpointModule
     /// marca a sugestão, tudo numa transação. Revalida tudo no servidor (DOMINIO §5.5).
     /// </summary>
     private static async Task<IResult> Match(HttpContext ctx, Guid id, MatchRequest corpo, AppDbContext db,
-        RadarMatchService servico, CancellationToken ct)
+        RadarMatchService servico, IFileStorage storage, CancellationToken ct)
     {
         if (await RadarAcesso.ExigirAsync(ctx, db, Permissoes.Radar.Match, ct) is { } erro) return erro;
 
@@ -267,7 +268,7 @@ public sealed class RadarEndpoints : IEndpointModule
 
         var resposta = new MatchResponse(
             new OsDoMatch(os.Id, os.Number, os.Status, Rotulos.Status(os.Status), os.Origin, os.QueueRole,
-                os.AssignedAgentId, RadarMapas.Veiculo(veiculo), RadarMapas.Cliente(cliente, 0, null),
+                os.AssignedAgentId, RadarMapas.Veiculo(veiculo, ImagemDoCarro.Url(storage, veiculo)), RadarMapas.Cliente(cliente, 0, null),
                 os.UpdatedAt ?? os.CreatedAt),
             resultado.Mensagem is { } m ? new MensagemDoMatch(m.Id, m.Status, m.ScheduledFor) : null,
             new SugestaoDoMatch(resultado.Sugestao.Id, resultado.Sugestao.Status),
@@ -514,7 +515,7 @@ public sealed class RadarEndpoints : IEndpointModule
     /// deck lento justamente no celular do pátio, que é onde ele mais é usado.
     /// </summary>
     private static async Task<List<CartaoDoRadar>> CartoesAsync(AppDbContext db, ITierReader selos, Guid tenantId,
-        IReadOnlyList<RadarSuggestion> sugestoes, Guid? usuarioId, CancellationToken ct)
+        IReadOnlyList<RadarSuggestion> sugestoes, Guid? usuarioId, IFileStorage storage, CancellationToken ct)
     {
         if (sugestoes.Count == 0) return [];
 
@@ -559,7 +560,10 @@ public sealed class RadarEndpoints : IEndpointModule
                 usuarioId,
                 dados?.Total ?? 0,
                 dados?.Ultima is { } u ? DateOnly.FromDateTime(u) : null,
-                selosPorCliente.Do(s.CustomerId));
+                selosPorCliente.Do(s.CustomerId),
+                // VEI-09: no deck isso vale dobrado — quem decide o match reconhece o carro que já
+                // passou pela oficina, e não a foto de catálogo do modelo.
+                ImagemDoCarro.Url(storage, veiculos.GetValueOrDefault(s.VehicleId)));
         }).ToList();
     }
 

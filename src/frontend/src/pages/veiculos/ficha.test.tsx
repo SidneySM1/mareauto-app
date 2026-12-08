@@ -85,13 +85,15 @@ const FICHA: VeiculoFicha = {
     imagemPropria: false,
     logoUrl: "/api/vehicles/brands/Volkswagen/logo",
     previa: null,
+    fotoUrl: null,
+    fotos: [],
 };
 
-async function renderizar(semPermissoes: string[] = []) {
+async function renderizar(semPermissoes: string[] = [], ficha: VeiculoFicha = FICHA) {
     negadas = semPermissoes;
     const { default: VeiculoFichaPage } = await import("@/pages/veiculos/ficha");
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
-    qc.setQueryData(veiculosKeys.ficha(TENANT_ID, VEICULO_ID), FICHA);
+    qc.setQueryData(veiculosKeys.ficha(TENANT_ID, VEICULO_ID), ficha);
 
     return renderToStaticMarkup(
         <QueryClientProvider client={qc}>
@@ -127,5 +129,51 @@ describe("/veiculos/:id · porta de entrada da biblioteca técnica", () => {
         expect(html).not.toContain("Manuais e diagramas");
         expect(html).toContain("ABC-1D23");
         expect(html).toContain("Registrar km");
+    });
+});
+
+// VEI-09: a foto do CARRO, e a legenda que diz de onde ela veio. Sem a legenda, ver um carro de
+// outra cor e não saber se é o carro do cliente ou o catálogo é exatamente a confusão que esta
+// coluna existe para não ter.
+/** A legenda embaixo do retrato (o `figcaption` do `VehiclePreview`). */
+const legendaDe = (html: string) => /<figcaption[^>]*>([^<]*)</.exec(html)?.[1] ?? "";
+
+describe("/veiculos/:id · retrato do carro", () => {
+    const foto = {
+        id: "f-1",
+        url: "/api/arquivos/tenants/x/os/frente.jpg",
+        angulo: "FrontLeft",
+        anguloRotulo: "Dianteira esquerda",
+        osNumero: 1180,
+        tiradaEm: "2026-11-12T13:00:00Z",
+    };
+
+    it("sem foto de entrada, a legenda continua creditando a prévia do modelo", async () => {
+        const html = await renderizar([], {
+            ...FICHA,
+            previa: { imagemUrl: "/api/vehicles/preview/imagem", source: "wikipedia", title: "Honda Civic" },
+        });
+
+        expect(html).toContain("Wikipedia");
+    });
+
+    it("com foto de entrada, mostra a foto e diz de qual entrada ela veio", async () => {
+        const html = await renderizar([], { ...FICHA, fotoUrl: foto.url, fotos: [foto] });
+
+        expect(html).toContain(foto.url);
+        expect(legendaDe(html)).toContain("Entrada #1180");
+        expect(legendaDe(html)).toContain("dianteira esquerda");
+        // E a prévia do modelo não aparece mais como fonte.
+        expect(html).not.toContain("Wikipedia");
+    });
+
+    it("imagem trocada à mão ganha da foto de entrada na legenda", async () => {
+        // VEI-08: quem subiu uma foto decidiu. A ficha tem de DIZER que foi decisão de gente.
+        const html = await renderizar([], { ...FICHA, imagemPropria: true, fotoUrl: foto.url, fotos: [foto] });
+
+        // A LEGENDA é o que se mede: "Entrada #1180" continua no `title` de cada miniatura da
+        // faixa, e tem de continuar — a faixa não some porque alguém trocou a imagem.
+        expect(legendaDe(html)).toBe("Imagem enviada pela oficina");
+        expect(html).toContain(foto.url);
     });
 });

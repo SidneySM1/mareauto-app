@@ -652,3 +652,18 @@ Os três são incondicionais, passam pelo `EnsureCreated` das fixtures SQLite e 
 A restrição real do SQLite é outra, e mais estreita: o filtro tem de ser determinístico e só referenciar colunas da própria tabela. `WHERE coluna IS NOT NULL` e `WHERE coluna = 'valor'` cabem. **GIN continua sendo só do PostgreSQL** — essa parte da nota está certa e segue valendo.
 
 Como isto passou tanto tempo: a afirmação nasceu de um erro real de migration gerada à mão (atributo manual, outro problema), foi anotada como se fosse limitação do provedor, e ninguém testou de novo — cada agente novo recebia a nota como fato verificado. Lição que vale além deste caso: **nota sobre limitação de ferramenta precisa de data e de como foi verificada**, senão ela se propaga sozinha.
+
+### `<img src>` não manda `Authorization` — e isso some na revisão
+
+Ao ligar a foto real do carro (VEI-09) a API ficou certa e a tela ficou errada: `GET /api/vehicles` devolvia `fotoUrl` apontando para `/api/arquivos/{chave}`, o DTO estava certo, o teste de render passava, e a lista mostrava **silhueta** em todo carro com foto.
+
+A causa: `GET /api/arquivos/{key}` autoriza por **token assinado na query** (`?t=`, 1 h) OU por usuário autenticado do mesmo tenant. A sessão desta aplicação é **JWT em memória**, não cookie — então a requisição que o `<img>` faz sai ANÔNIMA, cai no `404` e o componente mostra o fallback. Nada registra erro: a tela parece apenas "sem foto".
+
+Três consequências para quem for mexer nisto:
+
+1. **Toda URL de arquivo que vai parar num `<img>`, `<video>` ou `<a download>` precisa de `IFileStorage.GetUrl(chave)`** — nunca `/api/arquivos/{chave}` montado à mão. Há um ajudante para isso: `API/Common/ImagemDoCarro.cs`.
+2. **Guarde a CHAVE, não a URL.** `Vehicle.PhotoStorageKey` é chave justamente porque a URL assinada envelhece em 1 h; gravada no banco, ela nasce quebrada no dia seguinte. (O mesmo vale para `TenantSettings.LogoUrl`, que já tinha `LogoNormalizado` cortando o `?t=` pelo mesmo motivo.)
+3. **Propriedade calculada na entidade não serve para isso.** A primeira versão tinha `Vehicle.FotoReal => $"/api/arquivos/{PhotoStorageKey}"`: compila, parece certa, passa em teste de unidade e quebra só no olho de quem abre a tela — porque a entidade não alcança o storage que assina. Foi removida; quem monta DTO recebe `IFileStorage`.
+
+Como foi descoberto: abrindo a tela. Nenhum teste de backend pegaria — a resposta HTTP estava correta. O que pega isso em teste é afirmar que a URL da foto **tem `?t=`** — está em `MareAuto.Tests/Veiculos/ImagemDoCarroTests.cs`, e é o teste a estender quando outro arquivo do tenant for parar num `<img>`.
+

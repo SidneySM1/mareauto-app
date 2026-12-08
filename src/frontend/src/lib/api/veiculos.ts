@@ -4,15 +4,7 @@
 // As URLs de IMAGEM nunca são montadas aqui a partir de CDN de terceiro: a prévia e a bandeira vêm
 // prontas do backend (`imagemUrl`, `logoUrl`) ou de `previewImageUrl`/`brandLogoUrl` abaixo, que
 // apontam para `/api/vehicles/...` (CONTEXTO §4.6).
-import type {
-    FuelType,
-    MileageSource,
-    PlateFormat,
-    Transmission,
-    VehicleCategory,
-    VehicleStatus,
-    VeiculoResumo,
-} from "@/lib/api/types";
+import type { FuelType, MileageSource, PlateFormat, Transmission, VehicleCategory, VehicleStatus, VeiculoResumo } from "@/lib/api/types";
 import { type PageParams, type Paged, request } from "./client";
 
 // ── Tipos ──────────────────────────────────────────────────────────────────
@@ -34,6 +26,19 @@ export interface OsAbertaResumo {
     prazo: string | null;
 }
 
+/**
+ * Uma foto de entrada DESTE carro (VEI-09) — não a do modelo. A URL é do próprio backend e vai sem
+ * token: quem abre a lista ou a ficha está logado.
+ */
+export interface FotoDoCarro {
+    id: string;
+    url: string;
+    angulo: string | null;
+    anguloRotulo: string | null;
+    osNumero: number | null;
+    tiradaEm: string;
+}
+
 export interface VeiculoDaLista {
     veiculo: VeiculoResumo;
     cliente: ClienteDoVeiculo | null;
@@ -41,6 +46,10 @@ export interface VeiculoDaLista {
     status: VehicleStatus;
     radarExcluido: boolean;
     kmAtualizadoEm: string | null;
+    /** A foto REAL deste carro, ou `null` quando só existe a do modelo (aí a lista mostra a silhueta). */
+    fotoUrl: string | null;
+    /** As outras fotos da mesma entrada que deu a foto do carro; vazia quando não há. */
+    fotos: FotoDoCarro[];
 }
 
 export interface DadosTecnicos {
@@ -99,6 +108,10 @@ export interface VeiculoFicha {
     imagemPropria: boolean;
     logoUrl: string;
     previa: PreviaDoModelo | null;
+    /** A foto REAL deste carro, ou `null` quando só existe a do modelo (VEI-09). */
+    fotoUrl: string | null;
+    /** Fotos de entrada do carro, da mais nova para a mais velha (VEI-09). */
+    fotos: FotoDoCarro[];
 }
 
 export interface PorPlacaResposta {
@@ -232,8 +245,7 @@ export interface ClienteParaSelecao {
 // ── API ────────────────────────────────────────────────────────────────────
 
 export const veiculosApi = {
-    listar: (params: ListarVeiculosParams = {}) =>
-        request<Paged<VeiculoDaLista>>("/vehicles", { query: { ...params } }),
+    listar: (params: ListarVeiculosParams = {}) => request<Paged<VeiculoDaLista>>("/vehicles", { query: { ...params } }),
 
     /** `204` (undefined) quando a placa não existe no tenant — o wizard segue para o cadastro. */
     porPlaca: (placa: string) => request<PorPlacaResposta | undefined>(`/vehicles/por-placa/${encodeURIComponent(placa)}`),
@@ -250,11 +262,9 @@ export const veiculosApi = {
     alterarRadar: (id: string, excluido: boolean, motivo?: string) =>
         request<{ radarExcluido: boolean; motivo: string | null }>(`/vehicles/${id}/radar`, { method: "PATCH", body: { excluido, motivo } }),
 
-    registrarKm: (id: string, body: RegistrarKmRequest) =>
-        request<RegistrarKmResponse>(`/vehicles/${id}/km`, { method: "POST", body }),
+    registrarKm: (id: string, body: RegistrarKmRequest) => request<RegistrarKmResponse>(`/vehicles/${id}/km`, { method: "POST", body }),
 
-    historicoDeKm: (id: string, params: PageParams = {}) =>
-        request<Paged<KmDoHistorico>>(`/vehicles/${id}/km`, { query: { ...params } }),
+    historicoDeKm: (id: string, params: PageParams = {}) => request<Paged<KmDoHistorico>>(`/vehicles/${id}/km`, { query: { ...params } }),
 
     atualizarFipe: (id: string) => request<AtualizarFipeResponse>(`/vehicles/${id}/fipe/atualizar`, { method: "POST" }),
 
@@ -277,10 +287,9 @@ export const veiculosApi = {
         request<ItemFipe[]>(`/vehicles/fipe/marcas/${encodeURIComponent(marca)}/modelos/${encodeURIComponent(modelo)}/anos`, { query: { categoria } }),
 
     veiculoFipe: (categoria: VehicleCategory, marca: string, modelo: string, ano: string) =>
-        request<FipeVeiculo>(
-            `/vehicles/fipe/marcas/${encodeURIComponent(marca)}/modelos/${encodeURIComponent(modelo)}/anos/${encodeURIComponent(ano)}`,
-            { query: { categoria } },
-        ),
+        request<FipeVeiculo>(`/vehicles/fipe/marcas/${encodeURIComponent(marca)}/modelos/${encodeURIComponent(modelo)}/anos/${encodeURIComponent(ano)}`, {
+            query: { categoria },
+        }),
 
     /** Metadados da prévia (fonte/título). `204` = sem foto; a tela usa a silhueta. */
     previa: (marca: string, familia: string, ano?: number | null) =>

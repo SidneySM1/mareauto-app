@@ -6,6 +6,7 @@ using MareAuto.Domain.Enums;
 using MareAuto.Infrastructure.Data;
 using MareAuto.Infrastructure.Services.Schedule;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace MareAuto.API.Endpoints.Agenda;
 
@@ -545,7 +546,10 @@ public sealed class AgendaEndpoints : IEndpointModule
         Dictionary<Guid, RecursoResumo> Mecanicos,
         Dictionary<Guid, string> Servicos,
         IReadOnlyDictionary<Guid, AgendaOsResumo> Os,
-        bool TelefoneCompleto);
+        bool TelefoneCompleto,
+        // Quem assina a URL da foto do carro (VEI-09). Viaja no contexto porque o mapeador do
+        // agendamento é estático e não alcança o DI — e sem assinatura a foto volta 404 no `<img>`.
+        IFileStorage Storage);
 
     private static async Task<ContextoDaAgenda> CarregarContextoAsync(
         HttpContext ctx, AppDbContext db, IAgendaServiceOrderPort os, Guid tenantId,
@@ -584,7 +588,8 @@ public sealed class AgendaEndpoints : IEndpointModule
             : await os.ResumosAsync(tenantId, osIds, ct);
 
         return new ContextoDaAgenda(clientes, veiculos, baias, mecanicos, servicos, resumos,
-            Permissoes.Pode(ctx, Permissoes.Clientes.TelefoneCompleto));
+            Permissoes.Pode(ctx, Permissoes.Clientes.TelefoneCompleto),
+            ctx.RequestServices.GetRequiredService<IFileStorage>());
     }
 
     private static AgendamentoResponse Mapear(Appointment a, ContextoDaAgenda ctx, uint? rowVersion,
@@ -624,7 +629,7 @@ public sealed class AgendaEndpoints : IEndpointModule
                 veiculo.Brand,
                 veiculo.ModelFamily,
                 veiculo.ModelYear,
-                UrlDaPrevia(veiculo),
+                ImagemDoCarro.Url(ctx.Storage, veiculo) ?? UrlDaPrevia(veiculo),
                 $"/api/vehicles/brands/{Uri.EscapeDataString(veiculo.Brand)}/logo"),
             a.ServiceCatalogItemIds
                 .Select(id => new RecursoResumo(id, ctx.Servicos.GetValueOrDefault(id, "Serviço")))

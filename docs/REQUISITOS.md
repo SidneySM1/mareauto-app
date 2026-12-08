@@ -94,8 +94,8 @@
 | VEI-05 | Dados técnicos | P0 | VIN (17, sem I/O/Q) opcional, RENAVAM (11, DV) opcional, marca, modelo, versão, ano-modelo, ano-fabricação, cor, combustível, câmbio, categoria, motor, `HasTimingBelt` (nulo = desconhecido), km atual, FIPE (código, valor, mês), status. | — |
 | VEI-06 | Histórico de quilometragem | P0 | `VehicleMileageLog` em check-in, entrega, manual, cliente (link público) e importação; km menor que o último gera aviso não bloqueante e, confirmado, grava `IsCorrection=true` com motivo (odômetro trocado, erro anterior, digitação); média diária = dois últimos registros não-correção com ≥ 30 dias de distância, senão `DefaultDailyKm` (40). | — |
 | VEI-07 | Status do veículo | P0 | `Active`, `Sold`, `Wrecked`, `Inactive`; só `Active` entra no Radar e em lembretes; `RadarExcluded` por veículo. | — |
-| VEI-08 | Imagem do modelo com override | P1 | "Trocar imagem" permite upload próprio (`PreviewImageOverridden`); imagem indisponível → silhueta por categoria + logo. | — |
-| VEI-09 | Galeria e documentos | P2 | Fotos de check-ins anteriores, CRLV, laudos (anexos genéricos). | — |
+| VEI-08 | Imagem do modelo com override | P1 | "Trocar imagem" permite upload próprio (`PreviewImageOverridden`); imagem indisponível → silhueta por categoria + logo. A troca à mão ganha da foto automática e não é desfeita pela próxima entrada. | — |
+| VEI-09 | Foto REAL do carro e galeria de entradas | P1 | A melhor foto de check-in vira a imagem do veículo (`PhotoStorageKey`), recalculada a cada foto que entra ou sai: a entrada mais recente manda, e dentro dela o melhor ÂNGULO (cantos dianteiros > frente > traseiros > laterais; painel e avaria nunca). Vale na ficha, na lista (avatar + popover das fotos daquela entrada), no Radar, na agenda e nas páginas públicas. Sem foto real: silhueta na lista, prévia do modelo nas demais telas. Ficha mostra a faixa das últimas entradas. | CRLV e laudos (anexo genérico de documento) continuam P2 |
 
 ### 2.5 CAT · Catálogo
 

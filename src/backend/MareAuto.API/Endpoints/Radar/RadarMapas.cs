@@ -28,7 +28,7 @@ public static class RadarMapas
     /// </summary>
     public static CartaoDoRadar Cartao(RadarSuggestion s, Vehicle? veiculo, Customer? cliente,
         IReadOnlyDictionary<Guid, ServicoDoRadar> servicos, Guid? usuarioId, int totalOs, DateOnly? ultimaVisita,
-        SeloDoClienteResponse? selo = null)
+        SeloDoClienteResponse? selo = null, string? fotoDoCarro = null)
     {
         var sinais = s.Sinais().Select(Sinal).ToList();
 
@@ -37,7 +37,7 @@ public static class RadarMapas
             s.Priority,
             Rotulos.RadarPrioridade(s.Priority),
             s.Score,
-            Veiculo(veiculo),
+            Veiculo(veiculo, fotoDoCarro),
             Cliente(cliente, totalOs, ultimaVisita, selo),
             s.Headline,
             s.Body,
@@ -90,11 +90,18 @@ public static class RadarMapas
             sinal.MaintenanceTypeId,
             Rotulos.RadarSinal(sinal.Code));
 
-    internal static VeiculoDoRadar? Veiculo(Vehicle? v) => v is null
+    /// <summary>
+    /// <paramref name="fotoDoCarro"/> já vem ASSINADO (<c>ImagemDoCarro.Url</c>): um
+    /// <c>&lt;img&gt;</c> não manda <c>Authorization</c>, então URL de arquivo sem token volta
+    /// 404. Sem ele, cai na imagem do modelo — o comportamento de hoje.
+    /// </summary>
+    internal static VeiculoDoRadar? Veiculo(Vehicle? v, string? fotoDoCarro = null) => v is null
         ? null
         : new VeiculoDoRadar(v.Id, v.Plate, v.PlacaFormatada, v.PlateFormat, v.Brand, v.Model, v.ModelFamily,
             v.ModelYear, v.Color, v.CurrentMileage,
-            v.PreviewImageUrl ?? ImagemDoModelo(v), v.BrandLogoUrl ?? LogoDaMarca(v.Brand), v.Category);
+            // VEI-09: no deck do Radar isso vale dobrado — quem decide o match reconhece o
+            // carro que já passou pela oficina, não a foto de catálogo do modelo.
+            fotoDoCarro ?? v.PreviewImageUrl ?? ImagemDoModelo(v), v.BrandLogoUrl ?? LogoDaMarca(v.Brand), v.Category);
 
     public static ClienteDoRadar? Cliente(Customer? c, int totalOs, DateOnly? ultimaVisita,
         SeloDoClienteResponse? selo = null) => c is null

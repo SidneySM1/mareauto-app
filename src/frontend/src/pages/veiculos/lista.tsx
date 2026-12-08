@@ -2,19 +2,19 @@
 // última visita) e cards no celular. Busca única que casa placa nos dois formatos, modelo, família,
 // final do chassi e nome do cliente (VEI-01).
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Car01, Plus, SearchLg } from "@untitledui/icons";
-import { Button } from "@/components/base/buttons/button";
-import { Input } from "@/components/base/input/input";
+import { useNavigate } from "react-router";
 import { PaginationCardDefault } from "@/components/application/pagination/pagination";
 import { Table, TableCard } from "@/components/application/table/table";
-import { BrandLogo } from "@/components/shared/brand-logo";
+import { Button } from "@/components/base/buttons/button";
+import { Input } from "@/components/base/input/input";
 import { EmptyState, NoResults } from "@/components/shared/empty-state";
 import { ErrorState } from "@/components/shared/error-state";
 import { FilterBar } from "@/components/shared/filter-bar";
 import { PlateBadge } from "@/components/shared/plate-badge";
 import { SkeletonList } from "@/components/shared/skeleton-list";
+import { VehicleAvatar } from "@/components/shared/vehicle-avatar";
 import { VehicleCard, VehicleStatusBadge } from "@/components/shared/vehicle-card";
 import type { VehicleStatus } from "@/lib/api/types";
 import { type VeiculoDaLista, veiculosApi, veiculosKeys } from "@/lib/api/veiculos";
@@ -133,10 +133,7 @@ export default function VeiculosListaPage() {
                                     linkToFicha
                                     badge={
                                         linha.status !== "Active" ? (
-                                            <VehicleStatusBadge
-                                                label={VEHICLE_STATUS_LABELS[linha.status]}
-                                                color={VEHICLE_STATUS_COLORS[linha.status]}
-                                            />
+                                            <VehicleStatusBadge label={VEHICLE_STATUS_LABELS[linha.status]} color={VEHICLE_STATUS_COLORS[linha.status]} />
                                         ) : undefined
                                     }
                                     footer={<UltimaVisita data={linha.ultimaVisita} />}
@@ -158,17 +155,23 @@ export default function VeiculosListaPage() {
                             </Table.Header>
                             <Table.Body items={itens}>
                                 {(linha: VeiculoDaLista) => (
-                                    <Table.Row
-                                        id={linha.veiculo.id}
-                                        onAction={() => navigate(`/veiculos/${linha.veiculo.id}`)}
-                                        className="cursor-pointer"
-                                    >
+                                    <Table.Row id={linha.veiculo.id} onAction={() => navigate(`/veiculos/${linha.veiculo.id}`)} className="cursor-pointer">
                                         <Table.Cell>
                                             <PlateBadge plate={linha.veiculo.placa} format={linha.veiculo.formatoPlaca} size="sm" />
                                         </Table.Cell>
                                         <Table.Cell>
-                                            <div className="flex items-center gap-2">
-                                                <BrandLogo brand={linha.veiculo.marca} src={linha.veiculo.logoUrl} size="sm" />
+                                            <div className="flex items-center gap-2.5">
+                                                {/* Retrato do carro no lugar da bandeira solta: a
+                                                    marca virou selo do avatar, e quem tem foto de
+                                                    entrada aparece com o carro do cliente. */}
+                                                <VehicleAvatar
+                                                    fotoUrl={linha.fotoUrl}
+                                                    fotos={linha.fotos}
+                                                    category={linha.veiculo.categoria}
+                                                    brand={linha.veiculo.marca}
+                                                    logoUrl={linha.veiculo.logoUrl}
+                                                    descricao={descricaoDoVeiculo(linha)}
+                                                />
                                                 <div className="min-w-0">
                                                     <p className="truncate text-sm font-medium text-primary">
                                                         {linha.veiculo.marca} {linha.veiculo.familia || linha.veiculo.modelo}
@@ -181,9 +184,7 @@ export default function VeiculosListaPage() {
                                             </div>
                                         </Table.Cell>
                                         <Table.Cell className="text-sm text-tertiary">{linha.cliente?.nome ?? "—"}</Table.Cell>
-                                        <Table.Cell className="text-sm tabular-nums text-tertiary">
-                                            {formatKm(linha.veiculo.kmAtual)}
-                                        </Table.Cell>
+                                        <Table.Cell className="text-sm text-tertiary tabular-nums">{formatKm(linha.veiculo.kmAtual)}</Table.Cell>
                                         <Table.Cell className="text-sm text-tertiary">
                                             <UltimaVisita data={linha.ultimaVisita} />
                                         </Table.Cell>
@@ -191,27 +192,25 @@ export default function VeiculosListaPage() {
                                 )}
                             </Table.Body>
                         </Table>
-                        <PaginationCardDefault
-                            page={page}
-                            total={Math.max(1, Math.ceil(total / PAGE_SIZE))}
-                            onPageChange={setPage}
-                        />
+                        <PaginationCardDefault page={page} total={Math.max(1, Math.ceil(total / PAGE_SIZE))} onPageChange={setPage} />
                     </TableCard.Root>
 
                     {/* Paginação do celular fica fora do card da tabela. */}
                     {total > PAGE_SIZE && (
                         <div className="md:hidden">
-                            <PaginationCardDefault
-                                page={page}
-                                total={Math.max(1, Math.ceil(total / PAGE_SIZE))}
-                                onPageChange={setPage}
-                            />
+                            <PaginationCardDefault page={page} total={Math.max(1, Math.ceil(total / PAGE_SIZE))} onPageChange={setPage} />
                         </div>
                     )}
                 </>
             )}
         </div>
     );
+}
+
+/** "Honda Civic 2008" — o que o leitor de tela lê no avatar e o título do popover. */
+function descricaoDoVeiculo(linha: VeiculoDaLista) {
+    const { marca, familia, modelo, anoModelo } = linha.veiculo;
+    return [marca, familia || modelo, anoModelo].filter(Boolean).join(" ");
 }
 
 function UltimaVisita({ data }: { data: string | null }) {

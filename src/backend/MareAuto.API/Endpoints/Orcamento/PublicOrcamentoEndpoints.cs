@@ -4,6 +4,7 @@ using MareAuto.Domain.Abstractions;
 using MareAuto.Domain.Entities;
 using MareAuto.Domain.Enums;
 using MareAuto.Infrastructure.Data;
+using MareAuto.Infrastructure.Services.Vehicles;
 using MareAuto.Infrastructure.Services.Integrations;
 using MareAuto.Infrastructure.Services.Payments;
 using MareAuto.Infrastructure.Services.Quotes;
@@ -91,14 +92,30 @@ public sealed class PublicOrcamentoEndpoints : IEndpointModule
 
         var sinal = await SinalAsync(os, quote, settings, integracoes, pix, ct);
 
-        var fotosDaOs = await db.Attachments.IgnoreQueryFilters().AsNoTracking()
+        var anexosPublicos = await db.Attachments.IgnoreQueryFilters().AsNoTracking()
             .Where(a => a.ServiceOrderId == os.Id && a.DeletedAt == null && a.VisibleToCustomer
                         && a.UploadStatus == UploadStatus.Uploaded
                         && (a.Kind == AttachmentKind.Photo || a.Kind == AttachmentKind.Video)
                         && (a.Stage == AttachmentStage.Diagnosis || a.Stage == AttachmentStage.CheckIn))
             .OrderBy(a => a.CreatedAt)
-            .Select(a => new FotoPublicaOrcamento($"/api/public/os/{token}/anexos/{a.Id}", a.Caption))
+            .Select(a => new { a.Id, a.Caption, a.Kind, a.Stage, a.Slot })
             .ToListAsync(ct);
+
+        var fotosDaOs = anexosPublicos
+            .Select(a => new FotoPublicaOrcamento($"/api/public/os/{token}/anexos/{a.Id}", a.Caption))
+            .ToList();
+
+        // O retrato do carro NESTA OS (VEI-09): o melhor ângulo entre as fotos de entrada desta
+        // ordem. Antes aqui vinha a foto do modelo — um exemplar genérico, outra cor, às vezes outra
+        // geração — enquanto as fotos do carro do próprio cliente estavam logo abaixo, na mesma
+        // página. Sai pela rota pública por token, que é a que já serve as outras fotos: foto de
+        // carro é dado de cliente e não vira URL aberta.
+        var retratoDoCarro = anexosPublicos
+            .Where(a => a.Kind == AttachmentKind.Photo && a.Stage == AttachmentStage.CheckIn
+                        && FotoDoVeiculo.Elegivel(a.Slot))
+            .OrderBy(a => FotoDoVeiculo.Posto(a.Slot))
+            .Select(a => $"/api/public/os/{token}/anexos/{a.Id}")
+            .FirstOrDefault();
 
         return Results.Ok(new OrcamentoPublicoResposta(
             estado,
@@ -106,7 +123,7 @@ public sealed class PublicOrcamentoEndpoints : IEndpointModule
             veiculo is null
                 ? null
                 : new VeiculoPublicoOrcamento(veiculo.Brand, veiculo.ModelFamily, veiculo.Model, veiculo.ModelYear,
-                    veiculo.PlacaFormatada, ImagemDoModelo(veiculo), LogoDaMarca(veiculo.Brand)),
+                    veiculo.PlacaFormatada, retratoDoCarro ?? ImagemDoModelo(veiculo), LogoDaMarca(veiculo.Brand)),
             os.Number,
             publica,
             fotosDaOs,

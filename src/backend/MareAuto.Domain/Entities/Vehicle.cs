@@ -76,6 +76,30 @@ public class Vehicle : TenantEntity
     /// <summary>Usuário trocou a imagem: não sobrescrever com a da Wikipedia (VEI-08).</summary>
     public bool PreviewImageOverridden { get; set; }
 
+    /// <summary>
+    /// Foto do CARRO, não do modelo (VEI-09): a CHAVE no storage da melhor foto da entrada mais
+    /// recente, escolhida por <c>FotoDoVeiculo</c> e recalculada a cada foto de check-in que entra
+    /// ou sai. A troca manual de imagem também grava aqui.
+    ///
+    /// Existe separada de <see cref="PreviewImageUrl"/> porque as duas respondem perguntas
+    /// diferentes. A prévia é "como é um Civic 2008" — serve para o carro que ainda não entrou
+    /// nenhuma vez. Esta é "como está o Civic DESTE cliente", com a cor certa, a roda certa e o
+    /// amassado que já estava lá. Quando as duas existem, esta ganha.
+    ///
+    /// É a CHAVE e não a URL de propósito: a URL que o storage devolve vem com <c>?t=</c> assinado
+    /// de 1 hora. Guardada, ela envelhece — e para a equipe isso passa despercebido (o download
+    /// autoriza por tenant quando o token não cola), mas na página pública do orçamento, onde não
+    /// há sessão, viraria imagem quebrada. Com a chave, quem serve assina na hora.
+    /// </summary>
+    public string? PhotoStorageKey { get; set; }
+
+    /// <summary>Qual anexo virou a foto. Guardado para saber, ao remover uma foto, se é ESTA.</summary>
+    public Guid? PhotoAttachmentId { get; set; }
+
+    /// <summary>Quando a foto foi tirada — é o "foto da entrada de 12/11" na legenda.</summary>
+    public DateTime? PhotoTakenAt { get; set; }
+
+
     /// <summary><c>/api/vehicles/brands/{brand}/logo</c>.</summary>
     public string? BrandLogoUrl { get; set; }
 

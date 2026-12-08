@@ -28,11 +28,29 @@ public static class OsMapas
         : new ClienteResumo(c.Id, c.NomeExibicao, telefoneCompleto ? c.Phone : null,
             Telefone.Mascarar(c.Phone), c.PhoneIsWhatsApp, c.Type, selo);
 
-    public static VeiculoResumo? Veiculo(Vehicle? v) => v is null
+    /// <summary>
+    /// VEI-09: a foto real do carro ganha da imagem do modelo — é o carro deste cliente, com a cor
+    /// certa, e não um exemplar genérico da Wikipedia.
+    ///
+    /// <paramref name="fotoDoCarro"/> vem PRONTO de quem chama, porque cada chamador assina de um
+    /// jeito: tela logada usa <c>ImagemDoCarro.Url</c> (token na query, que é o que um
+    /// <c>&lt;img&gt;</c> consegue mandar, já que ele não manda <c>Authorization</c>), e página
+    /// pública usa a sua própria rota por token. Montar a URL aqui dentro não dá: o mapeador é
+    /// estático e não alcança o storage que assina.
+    ///
+    /// É opcional porque este mapeador é o fundo de uma pilha longa (resumo da OS, Kanban, pátio,
+    /// busca) e nem todo chamador tem o storage à mão. Sem a foto, cai na imagem do MODELO — que é
+    /// exatamente o que a tela mostra hoje. Esquecer custa a foto real naquela tela, nunca uma
+    /// imagem quebrada.
+    /// </summary>
+    public static VeiculoResumo? Veiculo(Vehicle? v, string? fotoDoCarro = null) => v is null
         ? null
         : new VeiculoResumo(v.Id, v.Plate, v.PlacaFormatada, v.PlateFormat, v.Brand, v.Model,
             v.ModelFamily, v.ModelYear, v.Color, v.CurrentMileage,
-            v.PreviewImageUrl ?? ImagemDoModelo(v), v.BrandLogoUrl ?? LogoDaMarca(v.Brand));
+            // Sem `PreviewImageUrl` aqui: quando a oficina troca a imagem à mão, aquilo é uma URL
+            // de arquivo com token de 1 hora — para a equipe funciona (o download autoriza por
+            // tenant), para o cliente anônimo é imagem quebrada depois da primeira hora.
+            fotoDoCarro ?? ImagemDoModelo(v), v.BrandLogoUrl ?? LogoDaMarca(v.Brand));
 
     public static UsuarioResumo? Usuario(AppUser? u) => u is null
         ? null

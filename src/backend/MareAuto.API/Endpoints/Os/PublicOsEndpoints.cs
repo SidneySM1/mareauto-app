@@ -57,12 +57,24 @@ public sealed class PublicOsEndpoints : IEndpointModule
         var veiculo = await db.Vehicles.IgnoreQueryFilters().AsNoTracking()
             .FirstOrDefaultAsync(v => v.Id == os.VehicleId, ct);
 
-        var fotos = (await anexos.DaOsAsync(os.TenantId, os.Id, ct, somenteVisiveis: true))
+        var anexosVisiveis = (await anexos.DaOsAsync(os.TenantId, os.Id, ct, somenteVisiveis: true))
             .Where(a => a.Kind is AttachmentKind.Photo or AttachmentKind.Video)
+            .ToList();
+
+        var fotos = anexosVisiveis
             .Select(a => new FotoPublica(
                 // URL da PRÓPRIA rota pública: o cliente não recebe chave de storage nem token de arquivo.
                 $"/api/public/os/{token}/anexos/{a.Id}", a.Caption, a.Stage))
             .ToList();
+
+        // VEI-09: o carro do cliente no topo da página, como ele entrou PARA ESTE serviço, e não um
+        // exemplar genérico do modelo. Pela rota por token, igual às outras fotos.
+        var retratoDoCarro = anexosVisiveis
+            .Where(a => a.Kind == AttachmentKind.Photo && a.Stage == AttachmentStage.CheckIn
+                        && FotoDoVeiculo.Elegivel(a.Slot))
+            .OrderBy(a => FotoDoVeiculo.Posto(a.Slot))
+            .Select(a => $"/api/public/os/{token}/anexos/{a.Id}")
+            .FirstOrDefault();
 
         var itens = await ponte.ItensAsync(os.TenantId, os.Id, ct);
         var aprovados = itens
@@ -96,7 +108,7 @@ public sealed class PublicOsEndpoints : IEndpointModule
             new OficinaPublica(tenant.NomeExibicao, tenant.Phone, tenant.LogoUrl, Endereco(tenant), "em horário comercial"),
             new OsPublica(os.Number, os.Status, Rotulos.EtapaPublica(os.Status), OsMapas.EtapasPublicas(os.Status),
                 os.PromisedAt, os.CustomerComplaint, os.MileageIn),
-            OsMapas.Veiculo(veiculo),
+            OsMapas.Veiculo(veiculo, retratoDoCarro),
             fotos,
             aprovados,
             orcamento,

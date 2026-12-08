@@ -127,18 +127,20 @@ Token de escopo `optout` (FUN-11) sobre `Customer.PublicTokenVersion`; usado por
 
 Rotas de dados de veículo mantêm o prefixo `/api/vehicles` exigido por `CONTEXTO.md` §4.6 (`/preview`, `/preview/imagem`, `/brands/{brand}/logo`). As duas rotas de imagem (`/preview/imagem`, `/brands/{brand}/logo`) são `AllowAnonymous` por exceção nominal (`CONTEXTO.md` §4.4): servem `<img src>` nas páginas internas e públicas `/p/*`; não devolvem dado de cliente. Os endpoints de teste `/api/integracoes/{placa,fipe,imagens}/*` (§16) também pertencem a este módulo (arquivo `Endpoints/Vehicles/IntegracoesVeiculosEndpoints.cs`).
 
+**Foto real do carro (VEI-09).** `VeiculoResumo.imagemUrl` passa a ser, nesta ordem: a foto escolhida à mão → a melhor foto de check-in do carro → a prévia do modelo. As duas primeiras são arquivos do tenant e saem **com `?t=` assinado** (`IFileStorage.GetUrl`, 1 h), porque `GET /api/arquivos/{key}` autoriza por token na query OU por sessão — e um `<img src>` não manda `Authorization`. Por isso o mapeador recebe o `IFileStorage` (`API/Common/ImagemDoCarro.cs`) em vez de montar a URL sozinho. Nas páginas públicas a foto não sai por aí: lá vale `/api/public/os/{token}/anexos/{id}`, a rota por token do próprio link do cliente.
+
 | Método | Rota | Permissão | Descrição |
 |---|---|---|---|
-| GET | `/api/vehicles` | `veiculos.ver` | Paginado; `q`, `clienteId`, `status`, `planoStatus` (`Overdue`, `DueSoon`) |
+| GET | `/api/vehicles` | `veiculos.ver` | Paginado; `q`, `clienteId`, `status`, `planoStatus` (`Overdue`, `DueSoon`). Cada linha traz `fotoUrl` (foto REAL do carro, assinada, ou `null`) e `fotos[]` (até 4 da mesma entrada, com `anguloRotulo` e `osNumero`) — VEI-09 |
 | GET | `/api/vehicles/por-placa/{placa}` | `veiculos.ver` | `200 { veiculo: VeiculoResumo, cliente: ClienteResumo, osAberta: OsResumo|null, ultimaVisita }` ou `204` |
-| GET | `/api/vehicles/{id}` | `veiculos.ver` | Ficha (dados, FIPE, km e histórico, plano preventivo com status por tipo, garantias vigentes, OS, sugestões do Radar, fotos) |
+| GET | `/api/vehicles/{id}` | `veiculos.ver` | Ficha (dados, FIPE, km e histórico, plano preventivo com status por tipo, garantias vigentes, OS, sugestões do Radar) + `fotoUrl` e `fotos[]` (até 12 fotos de entrada, da mais nova para a mais velha) — VEI-09 |
 | POST | `/api/vehicles` | `veiculos.editar` | Cria (mínimo `{clienteId, categoria, marca, modelo}` + placa opcional) |
 | PUT | `/api/vehicles/{id}` | `veiculos.editar` | |
 | PATCH | `/api/vehicles/{id}/status` | `veiculos.editar` | `{status:"Sold", motivo?}` |
 | PATCH | `/api/vehicles/{id}/radar` | `veiculos.editar` | `{excluido:true, motivo}` |
 | POST | `/api/vehicles/{id}/km` | `veiculos.editar` | `{km, origem:"Manual", correcao?:true, motivoCorrecao?}` → `{aviso?: "Km menor que o último registrado (146.900)."}` quando sem `correcao` (não grava) ou grava com `IsCorrection` |
 | GET | `/api/vehicles/{id}/km` | `veiculos.ver` | Histórico |
-| POST | `/api/vehicles/{id}/imagem` | `veiculos.editar` | multipart → override da prévia |
+| POST | `/api/vehicles/{id}/imagem` | `veiculos.editar` | multipart → override da prévia; grava também `PhotoStorageKey` (a escolha à mão É a foto real do carro) e bloqueia o recálculo automático |
 | POST | `/api/vehicles/{id}/fipe/atualizar` | `veiculos.editar` | Refaz a consulta FIPE pelos códigos salvos (`FipeBrandCode/FipeModelCode/FipeYearCode`) → atualiza `FipeValue`, `FipeReferenceMonth` e devolve `{valor, mesReferencia, anterior}`; `409 fipe_sem_codigos` quando o veículo não tem códigos; `502 provedor_indisponivel` |
 | GET | `/api/vehicles/lookup/{placa}` | `veiculos.consultar_placa` (`lookup-placa`) | `200 VehicleLookupResult` · `204` sem provedor · `404 placa_nao_encontrada` · `502 provedor_indisponivel` |
 | GET | `/api/vehicles/fipe/marcas?categoria=Car` | autenticado | `[{id:"25", label:"Honda", logoUrl:"/api/vehicles/brands/Honda/logo"}]` |

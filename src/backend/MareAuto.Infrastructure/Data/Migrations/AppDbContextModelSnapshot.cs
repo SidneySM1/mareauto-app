@@ -6279,6 +6279,19 @@ namespace MareAuto.Infrastructure.Data.Migrations
                         .HasColumnType("text")
                         .HasColumnName("notes");
 
+                    b.Property<Guid?>("PhotoAttachmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("photo_attachment_id");
+
+                    b.Property<string>("PhotoStorageKey")
+                        .HasMaxLength(400)
+                        .HasColumnType("character varying(400)")
+                        .HasColumnName("photo_storage_key");
+
+                    b.Property<DateTime?>("PhotoTakenAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("photo_taken_at");
+
                     b.Property<string>("Plate")
                         .HasMaxLength(10)
                         .HasColumnType("character varying(10)")

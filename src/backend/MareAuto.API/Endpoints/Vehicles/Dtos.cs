@@ -29,7 +29,7 @@ public sealed record VeiculoResumo(
     /// (CONTEXTO §4.6): a prévia pela rota anônima que o <c>&lt;img src&gt;</c> consome e o logo pela
     /// rota da marca, que nunca devolve 404.
     /// </summary>
-    public static VeiculoResumo De(Vehicle v) => new(
+    public static VeiculoResumo De(Vehicle v, string? fotoDoCarro) => new(
         v.Id,
         v.Plate,
         v.Plate is null ? null : v.PlacaFormatada,
@@ -40,7 +40,9 @@ public sealed record VeiculoResumo(
         v.ModelYear,
         v.Color,
         v.CurrentMileage,
-        v.PreviewImageOverridden && v.PreviewImageUrl is not null ? v.PreviewImageUrl : Rotas.Previa(v.Brand, v.ModelFamily, v.ModelYear),
+        // Precedência de VEI-09: a foto real (trocada à mão ou da última entrada, já
+        // ASSINADA por quem chamou) > prévia do modelo.
+        fotoDoCarro ?? Rotas.Previa(v.Brand, v.ModelFamily, v.ModelYear),
         Rotas.Logo(v.Brand),
         v.Category);
 }
@@ -56,6 +58,18 @@ public sealed record ClienteResumo(
 
 public sealed record OsAbertaResumo(Guid Id, int Numero, string Status, string StatusRotulo, DateTime? Prazo);
 
+/// <summary>
+/// Uma foto de entrada DESTE carro (VEI-09). A URL é do próprio backend e vai sem token: quem lê a
+/// lista ou a ficha está logado, e o download autoriza pelo tenant da chave.
+/// </summary>
+public sealed record FotoDoCarro(
+    Guid Id,
+    string Url,
+    string? Angulo,
+    string? AnguloRotulo,
+    int? OsNumero,
+    DateTime TiradaEm);
+
 /// <summary>Linha da lista de veículos (TELAS §3.15).</summary>
 public sealed record VeiculoDaLista(
     VeiculoResumo Veiculo,
@@ -63,7 +77,20 @@ public sealed record VeiculoDaLista(
     DateTime? UltimaVisita,
     VehicleStatus Status,
     bool RadarExcluido,
-    DateTime? KmAtualizadoEm);
+    DateTime? KmAtualizadoEm,
+    /// <summary>
+    /// A foto REAL deste carro, ou <c>null</c> quando só existe a do modelo. Separada de
+    /// <c>Veiculo.ImagemUrl</c> (que já cai na prévia do modelo) porque a lista precisa saber a
+    /// diferença: com foto mostra a foto, sem foto mostra a SILHUETA — e não um exemplar genérico
+    /// da Wikipedia no lugar do carro do cliente.
+    /// </summary>
+    string? FotoUrl,
+    /// <summary>
+    /// As outras fotos da MESMA entrada que deu a foto do carro — é o que o popover da lista mostra.
+    /// Vazia quando o carro nunca entrou com foto, ou quando a imagem foi trocada à mão (aí a
+    /// oficina escolheu uma imagem só, e a galeria inteira continua na ficha).
+    /// </summary>
+    IReadOnlyList<FotoDoCarro> Fotos);
 
 /// <summary>Ficha completa (TELAS §3.17). O plano preventivo é do módulo <c>manutencao</c>.</summary>
 public sealed record VeiculoFicha(
@@ -81,7 +108,11 @@ public sealed record VeiculoFicha(
     VehicleStatus Status,
     bool ImagemPropria,
     string LogoUrl,
-    PreviaDoModelo? Previa);
+    PreviaDoModelo? Previa,
+    /// <summary>A foto REAL deste carro, ou <c>null</c> quando só existe a do modelo (VEI-09).</summary>
+    string? FotoUrl,
+    /// <summary>Fotos de entrada do carro, da mais nova para a mais velha (VEI-09).</summary>
+    IReadOnlyList<FotoDoCarro> Fotos);
 
 public sealed record DadosTecnicos(
     string? Chassi,

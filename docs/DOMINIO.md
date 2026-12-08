@@ -225,7 +225,10 @@ Relações: 1:N `Vehicle`, `CustomerContact`, `CustomerConsent`, `ServiceOrder`,
 | FipeValue | decimal(12,2) | sim | |
 | FipeReferenceMonth | string(30) | sim | |
 | PreviewImageUrl | string | sim | Cacheado |
-| PreviewImageOverridden | bool | não | |
+| PreviewImageOverridden | bool | não | Trocada à mão (VEI-08): o recálculo automático não encosta |
+| PhotoStorageKey | string(400) | sim | VEI-09: CHAVE (não URL) da foto real do carro. Chave porque a URL do storage vem com `?t=` de 1 h; guardada, envelhece |
+| PhotoAttachmentId | Guid | sim | Qual anexo virou a foto — é como se sabe, ao remover uma, se era ESTA |
+| PhotoTakenAt | DateTime | sim | Quando a foto foi tirada (legenda "Entrada #1180 · 12/11") |
 | BrandLogoUrl | string | sim | |
 | Status | VehicleStatus | não | `Active` padrão |
 | RadarExcluded | bool | não | |

@@ -170,7 +170,12 @@ public sealed class PublicBookingTests
         Assert.Empty(domingo.Horarios);
 
         // Terça: 08:00–18:00 com almoço 12:00–13:00 e encaixe de 60 min → 9 faixas.
-        var terca = dias.First(d => d.Data.DayOfWeek == DayOfWeek.Tuesday && d.Data > DateOnly.FromDateTime(DateTime.UtcNow));
+        // "Hoje" é o PRIMEIRO dia da janela, e não `DateTime.UtcNow`: a janela nasce da data
+        // LOCAL da oficina. Entre 21h e meia-noite em São Paulo o UTC já virou e os dois
+        // discordam — e numa segunda à noite isso tirava a única terça da lista e quebrava o
+        // teste sem nada ter mudado no código.
+        var hoje = dias[0].Data;
+        var terca = dias.First(d => d.Data.DayOfWeek == DayOfWeek.Tuesday && d.Data > hoje);
         Assert.Equal(9, terca.Horarios.Count);
         Assert.Contains(new TimeOnly(8, 0), terca.Horarios);
         Assert.DoesNotContain(new TimeOnly(12, 0), terca.Horarios);
@@ -751,7 +756,12 @@ public sealed class PublicBookingTests
         Assert.Equal(8, dias.Count);
         Assert.Contains(dias, d => !d.Fechado && d.Horarios.Count > 0);
 
-        var terca = dias.First(d => d.Data.DayOfWeek == DayOfWeek.Tuesday && d.Data > DateOnly.FromDateTime(DateTime.UtcNow));
+        // "Hoje" é o PRIMEIRO dia da janela, e não `DateTime.UtcNow`: a janela nasce da data
+        // LOCAL da oficina. Entre 21h e meia-noite em São Paulo o UTC já virou e os dois
+        // discordam — e numa segunda à noite isso tirava a única terça da lista e quebrava o
+        // teste sem nada ter mudado no código.
+        var hoje = dias[0].Data;
+        var terca = dias.First(d => d.Data.DayOfWeek == DayOfWeek.Tuesday && d.Data > hoje);
         Assert.Equal(9, terca.Horarios.Count);
 
         var domingo = dias.First(d => d.Data.DayOfWeek == DayOfWeek.Sunday);

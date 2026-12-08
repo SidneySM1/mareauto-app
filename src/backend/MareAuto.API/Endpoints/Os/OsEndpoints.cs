@@ -746,6 +746,7 @@ public sealed class OsEndpoints : IEndpointModule
         if (falha is not null) return Falha(falha);
 
         await uow.CommitAsync(ct);
+        await AtualizarFotoDoVeiculoAsync(db, uow, tenantId, id, ct);
         return Results.Created($"/api/os/{id}/anexos/{anexo!.Id}", OsMapas.Anexo(anexo, anexos.Url(anexo)));
     }
 
@@ -766,7 +767,7 @@ public sealed class OsEndpoints : IEndpointModule
     }
 
     private static async Task<IResult> AtualizarAnexo(Guid id, Guid anexoId, HttpContext ctx, IUnitOfWork uow,
-        AttachmentService anexos, CancellationToken ct)
+        AttachmentService anexos, AppDbContext db, CancellationToken ct)
     {
         if (Permissoes.Exigir(ctx, Permissoes.Os.Ver) is { } erro) return erro;
         var tenantId = Usuario.Tenant(ctx);
@@ -785,6 +786,7 @@ public sealed class OsEndpoints : IEndpointModule
             if (falha is not null) return Falha(falha);
 
             await uow.CommitAsync(ct);
+            await AtualizarFotoDoVeiculoAsync(db, uow, tenantId, id, ct);
             return Results.Ok(OsMapas.Anexo(concluido!, anexos.Url(concluido!)));
         }
 
@@ -800,7 +802,7 @@ public sealed class OsEndpoints : IEndpointModule
     }
 
     private static async Task<IResult> RemoverAnexo(Guid id, Guid anexoId, IUnitOfWork uow, AttachmentService anexos,
-        HttpContext ctx, CancellationToken ct)
+        AppDbContext db, HttpContext ctx, CancellationToken ct)
     {
         if (Permissoes.Exigir(ctx, Permissoes.Os.Ver) is { } erro) return erro;
         var tenantId = Usuario.Tenant(ctx);
@@ -809,7 +811,27 @@ public sealed class OsEndpoints : IEndpointModule
         if (falha is not null) return Falha(falha);
 
         await uow.CommitAsync(ct);
+        await AtualizarFotoDoVeiculoAsync(db, uow, tenantId, id, ct);
         return Results.NoContent();
+    }
+
+    /// <summary>
+    /// Foto de entrada entrou ou saiu: a foto do CARRO pode ter mudado (VEI-09).
+    ///
+    /// Roda DEPOIS do commit de propósito — antes dele o anexo novo ainda não existe no banco e a
+    /// releitura escolheria a foto da entrada anterior. Só grava de novo quando mudou algo.
+    /// </summary>
+    private static async Task AtualizarFotoDoVeiculoAsync(AppDbContext db, IUnitOfWork uow, Guid tenantId,
+        Guid osId, CancellationToken ct)
+    {
+        var veiculoId = await db.ServiceOrders.AsNoTracking()
+            .Where(o => o.Id == osId && o.TenantId == tenantId)
+            .Select(o => o.VehicleId)
+            .FirstOrDefaultAsync(ct);
+        if (veiculoId == Guid.Empty) return;
+
+        if (await FotoDoVeiculo.RecalcularAsync(db, tenantId, veiculoId, ct))
+            await uow.CommitAsync(ct);
     }
 
     // ═════════════════════════════ entrega ═════════════════════════════

@@ -16,7 +16,7 @@ import { PlateBadge } from "@/components/shared/plate-badge";
 import { SkeletonCard } from "@/components/shared/skeleton-card";
 import { VehiclePreview } from "@/components/shared/vehicle-preview";
 import { ApiError, errorMessage } from "@/lib/api";
-import { type KmDoHistorico, veiculosApi, veiculosKeys } from "@/lib/api/veiculos";
+import { type FotoDoCarro, type KmDoHistorico, type PreviaDoModelo, type VeiculoFicha, veiculosApi, veiculosKeys } from "@/lib/api/veiculos";
 import { useAuth } from "@/lib/auth";
 import { kmPorSemana } from "@/lib/labels/base";
 import {
@@ -28,6 +28,7 @@ import {
     VEHICLE_STATUS_LABELS,
 } from "@/lib/labels/veiculos";
 import { notify } from "@/lib/notify";
+import { cx } from "@/utils/cx";
 import { formatKm } from "@/utils/km";
 
 type Aba = "plano" | "historico" | "dados" | "radar";
@@ -105,7 +106,7 @@ export default function VeiculoFichaPage() {
         );
     }
 
-    const { veiculo, cliente, tecnicos, fipe, km, mediaDiariaKm, osAberta, previa, status, imagemPropria } = ficha.data;
+    const { veiculo, cliente, tecnicos, fipe, km, mediaDiariaKm, osAberta, previa, status, imagemPropria, fotoUrl, fotos } = ficha.data;
     const podeEditar = can("veiculos.editar");
 
     return (
@@ -185,40 +186,16 @@ export default function VeiculoFichaPage() {
             <div className="grid gap-6 lg:grid-cols-[320px_1fr]">
                 {/* Coluna da esquerda: foto, FIPE e km. No celular vem primeiro, como pede TELAS §3.17. */}
                 <aside className="flex flex-col gap-4">
-                    <div className="flex flex-col gap-2">
-                        <VehiclePreview
-                            brand={veiculo.marca}
-                            modelFamily={veiculo.familia}
-                            year={veiculo.anoModelo}
-                            imageUrl={veiculo.imagemUrl}
-                            logoUrl={veiculo.logoUrl}
-                            category={veiculo.categoria}
-                            size="xl"
-                            caption={
-                                imagemPropria
-                                    ? "Imagem enviada pela oficina"
-                                    : previa
-                                      ? `Foto: ${previa.source === "wikipedia" ? "Wikipedia" : previa.source}${previa.title ? ` · ${previa.title}` : ""}`
-                                      : "Sem foto do modelo — mostrando a silhueta"
-                            }
-                        />
-                        {podeEditar && (
-                            <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 self-start text-sm font-semibold text-brand-secondary">
-                                <Image01 className="size-4" />
-                                {trocarImagem.isPending ? "Enviando…" : "Trocar imagem"}
-                                <input
-                                    type="file"
-                                    accept="image/*"
-                                    className="sr-only"
-                                    onChange={(e) => {
-                                        const arquivo = e.target.files?.[0];
-                                        if (arquivo) trocarImagem.mutate(arquivo);
-                                        e.target.value = "";
-                                    }}
-                                />
-                            </label>
-                        )}
-                    </div>
+                    <RetratoDoCarro
+                        veiculo={veiculo}
+                        fotoUrl={fotoUrl}
+                        fotos={fotos}
+                        previa={previa}
+                        imagemPropria={imagemPropria}
+                        podeEditar={podeEditar}
+                        enviando={trocarImagem.isPending}
+                        onTrocar={(arquivo) => trocarImagem.mutate(arquivo)}
+                    />
 
                     <Cartao titulo="Quilometragem">
                         <p className="text-display-xs font-semibold text-primary tabular-nums">{formatKm(veiculo.kmAtual)}</p>
@@ -441,6 +418,116 @@ function EvolucaoDeKm({ registros }: { registros: KmDoHistorico[] }) {
             ))}
         </div>
     );
+}
+
+/**
+ * A coluna da foto: retrato grande + a faixa de fotos de entrada (VEI-09).
+ *
+ * Componente separado porque a faixa guarda ESTADO (qual foto está no retrato) e a página tem
+ * saídas antecipadas antes da ficha carregar — hook depois de `return` é erro de render.
+ *
+ * O retrato segue a precedência do backend (trocada à mão > foto da última entrada > modelo), e a
+ * legenda DIZ qual é: ver um carro de outra cor e não saber se é o carro ou o catálogo é
+ * exatamente a confusão que esta tela existe para não ter.
+ */
+function RetratoDoCarro({
+    veiculo,
+    fotoUrl,
+    fotos,
+    previa,
+    imagemPropria,
+    podeEditar,
+    enviando,
+    onTrocar,
+}: {
+    veiculo: VeiculoFicha["veiculo"];
+    fotoUrl: string | null;
+    fotos: FotoDoCarro[];
+    previa: PreviaDoModelo | null;
+    imagemPropria: boolean;
+    podeEditar: boolean;
+    enviando: boolean;
+    onTrocar: (arquivo: File) => void;
+}) {
+    const [escolhida, setEscolhida] = useState<FotoDoCarro | null>(null);
+    const emFoco = escolhida?.url ?? fotoUrl ?? veiculo.imagemUrl;
+    const daEntrada = escolhida ?? fotos.find((f) => f.url === fotoUrl) ?? null;
+
+    const legenda = imagemPropria
+        ? "Imagem enviada pela oficina"
+        : daEntrada
+          ? legendaDaFoto(daEntrada)
+          : previa
+            ? `Foto: ${previa.source === "wikipedia" ? "Wikipedia" : previa.source}${previa.title ? ` · ${previa.title}` : ""}`
+            : "Sem foto do modelo — mostrando a silhueta";
+
+    return (
+        <div className="flex flex-col gap-2">
+            <VehiclePreview
+                brand={veiculo.marca}
+                modelFamily={veiculo.familia}
+                year={veiculo.anoModelo}
+                imageUrl={emFoco}
+                logoUrl={veiculo.logoUrl}
+                category={veiculo.categoria}
+                size="xl"
+                caption={legenda}
+            />
+
+            {fotos.length > 0 && (
+                <ul className="flex gap-1.5 overflow-x-auto pb-1">
+                    {fotos.map((foto) => {
+                        const ativa = foto.url === emFoco;
+                        return (
+                            <li key={foto.id}>
+                                <button
+                                    type="button"
+                                    onClick={() => setEscolhida(ativa ? null : foto)}
+                                    aria-pressed={ativa}
+                                    title={legendaDaFoto(foto)}
+                                    className={cx(
+                                        "block size-14 shrink-0 overflow-hidden rounded-lg ring-1 ring-secondary outline-focus-ring ring-inset focus-visible:outline-2",
+                                        ativa && "ring-2 ring-brand",
+                                    )}
+                                >
+                                    <img
+                                        src={foto.url}
+                                        alt={foto.anguloRotulo ?? "Foto do veículo"}
+                                        loading="lazy"
+                                        decoding="async"
+                                        className="size-full object-cover"
+                                    />
+                                </button>
+                            </li>
+                        );
+                    })}
+                </ul>
+            )}
+
+            {podeEditar && (
+                <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 self-start text-sm font-semibold text-brand-secondary">
+                    <Image01 className="size-4" />
+                    {enviando ? "Enviando…" : "Trocar imagem"}
+                    <input
+                        type="file"
+                        accept="image/*"
+                        className="sr-only"
+                        onChange={(e) => {
+                            const arquivo = e.target.files?.[0];
+                            if (arquivo) onTrocar(arquivo);
+                            e.target.value = "";
+                        }}
+                    />
+                </label>
+            )}
+        </div>
+    );
+}
+
+/** "Entrada #1180 · 12/11/2026 · dianteira direita" — de onde a foto veio, em uma linha. */
+function legendaDaFoto(foto: FotoDoCarro) {
+    const data = new Date(foto.tiradaEm).toLocaleDateString("pt-BR");
+    return [foto.osNumero ? `Entrada #${foto.osNumero}` : "Foto da oficina", data, foto.anguloRotulo?.toLowerCase()].filter(Boolean).join(" · ");
 }
 
 function Cartao({ titulo, children }: { titulo: string; children: ReactNode }) {

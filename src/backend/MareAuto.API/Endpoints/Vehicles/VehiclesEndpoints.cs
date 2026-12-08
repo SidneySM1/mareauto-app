@@ -57,7 +57,7 @@ public sealed class VehiclesEndpoints : IEndpointModule
     /// chassi, cor e nome do cliente (VEI-01).
     /// </summary>
     private static async Task<IResult> Listar(
-        HttpContext ctx, AppDbContext db, LeitoresDeOutrosModulos leitores, CancellationToken ct)
+        HttpContext ctx, AppDbContext db, LeitoresDeOutrosModulos leitores, IFileStorage storage, CancellationToken ct)
     {
         if (Permissoes.Exigir(ctx, Permissoes.Veiculos.Ver) is { } erro) return erro;
         var tenantId = Usuario.Tenant(ctx);
@@ -99,17 +99,20 @@ public sealed class VehiclesEndpoints : IEndpointModule
         var clientes = await leitores.ClientesAsync(tenantId, itens.Select(v => v.CustomerId).ToList(), ct);
         var visitas = await leitores.UltimasVisitasAsync(tenantId, itens.Select(v => v.Id).ToList(), ct);
         var telefoneCompleto = Permissoes.Pode(ctx, Permissoes.Clientes.TelefoneCompleto);
+        var fotosExtras = await FotosDaListaAsync(db, storage, itens, ct);
 
         var linhas = itens.Select(v =>
         {
             clientes.TryGetValue(v.CustomerId, out var cliente);
             return new VeiculoDaLista(
-                VeiculoResumo.De(v),
+                VeiculoResumo.De(v, ImagemDoCarro.Url(storage, v)),
                 Mapeamentos.Cliente(cliente, telefoneCompleto),
                 visitas.TryGetValue(v.Id, out var visita) ? visita : null,
                 v.Status,
                 v.RadarExcluded,
-                v.MileageUpdatedAt);
+                v.MileageUpdatedAt,
+                ImagemDoCarro.Url(storage, v),
+                fotosExtras.TryGetValue(v.Id, out var fotos) ? fotos : []);
         }).ToList();
 
         return Results.Ok(Paginacao.Montar(linhas, total, p));
@@ -120,7 +123,8 @@ public sealed class VehiclesEndpoints : IEndpointModule
     /// wizard segue para a consulta de placa/FIPE. Casa os dois formatos da mesma placa.
     /// </summary>
     private static async Task<IResult> PorPlaca(
-        string placa, HttpContext ctx, AppDbContext db, LeitoresDeOutrosModulos leitores, CancellationToken ct)
+        string placa, HttpContext ctx, AppDbContext db, LeitoresDeOutrosModulos leitores, IFileStorage storage,
+        CancellationToken ct)
     {
         if (Permissoes.Exigir(ctx, Permissoes.Veiculos.Ver) is { } erro) return erro;
         var tenantId = Usuario.Tenant(ctx);
@@ -142,7 +146,7 @@ public sealed class VehiclesEndpoints : IEndpointModule
 
         return Results.Ok(new
         {
-            veiculo = VeiculoResumo.De(veiculo),
+            veiculo = VeiculoResumo.De(veiculo, ImagemDoCarro.Url(storage, veiculo)),
             cliente = Mapeamentos.Cliente(cliente, Permissoes.Pode(ctx, Permissoes.Clientes.TelefoneCompleto)),
             osAberta = osAberta is null ? null : new OsAbertaResumo(osAberta.Id, osAberta.Numero, osAberta.Status, RotuloDeStatus(osAberta.Status), osAberta.Prazo),
             ultimaVisita = await leitores.UltimaVisitaAsync(tenantId, veiculo.Id, ct),
@@ -151,7 +155,7 @@ public sealed class VehiclesEndpoints : IEndpointModule
 
     private static async Task<IResult> Ficha(
         Guid id, HttpContext ctx, AppDbContext db, LeitoresDeOutrosModulos leitores,
-        IVehicleImageProvider imagens, CancellationToken ct)
+        IVehicleImageProvider imagens, IFileStorage storage, CancellationToken ct)
     {
         if (Permissoes.Exigir(ctx, Permissoes.Veiculos.Ver) is { } erro) return erro;
         var tenantId = Usuario.Tenant(ctx);
@@ -176,7 +180,7 @@ public sealed class VehiclesEndpoints : IEndpointModule
             previa = new PreviaDoModelo(Rotas.Previa(v.Brand, v.ModelFamily, v.ModelYear)!, cache.Source, cache.Title);
 
         return Results.Ok(new VeiculoFicha(
-            VeiculoResumo.De(v),
+            VeiculoResumo.De(v, ImagemDoCarro.Url(storage, v)),
             Mapeamentos.Cliente(cliente, Permissoes.Pode(ctx, Permissoes.Clientes.TelefoneCompleto)),
             new DadosTecnicos(v.Vin, v.Renavam, v.Category, v.Version, v.ModelYear, v.ManufactureYear,
                 v.FuelType, v.Transmission, v.EngineInfo, v.HasTimingBelt, v.CurrentMileage),
@@ -193,13 +197,86 @@ public sealed class VehiclesEndpoints : IEndpointModule
             v.Status,
             v.PreviewImageOverridden,
             Rotas.Logo(v.Brand),
-            previa));
+            previa,
+            ImagemDoCarro.Url(storage, v),
+            // VEI-09: as fotos que a oficina já tirou deste carro em toda entrada. Antes elas só
+            // existiam penduradas em cada OS, e o histórico visual do carro não existia em lugar
+            // nenhum — que é justamente o que resolve uma discussão de "isso já estava assim".
+            (await FotoDoVeiculo.CandidatasAsync(db, id, LimiteDaGaleria, ct)).Select(c => Foto(storage, c)).ToList()));
+    }
+
+    /// <summary>Quantas fotos de entrada a ficha mostra. Umas duas entradas e meia de histórico.</summary>
+    private const int LimiteDaGaleria = 12;
+
+    /// <summary>
+    /// Quantas fotos o popover da lista mostra por carro. Quatro porque é o padrão que a oficina
+    /// tira na entrada — os quatro cantos. O resto fica na ficha.
+    /// </summary>
+    private const int LimiteDoPopover = 4;
+
+    private static FotoDoCarro Foto(IFileStorage storage, FotoDoVeiculo.Candidata c) => new(
+        c.AnexoId,
+        ImagemDoCarro.Url(storage, c.Chave),
+        c.Slot?.ToString(),
+        c.Slot is { } slot ? Rotulos.PosicaoDaFoto(slot) : null,
+        c.OsNumero,
+        c.Quando);
+
+    /// <summary>
+    /// As outras fotos da MESMA entrada que deu a foto de cada carro da página (VEI-09) — é o que o
+    /// popover da lista mostra.
+    ///
+    /// A âncora é a foto escolhida, e não "as N fotos mais recentes destes carros", porque isso
+    /// deixa a consulta exata e limitada: no máximo uma entrada por linha da página. Sem âncora não
+    /// há como pedir "as N mais recentes de CADA carro" numa consulta só, e qualquer teto global
+    /// faria um carro com muita foto comer a cota do vizinho — o vizinho ficaria sem popover sem que
+    /// ninguém entendesse por quê.
+    ///
+    /// Carro com imagem trocada à mão fica de fora (não tem âncora): a oficina escolheu uma imagem,
+    /// e a galeria inteira continua na ficha.
+    /// </summary>
+    private static async Task<Dictionary<Guid, IReadOnlyList<FotoDoCarro>>> FotosDaListaAsync(
+        AppDbContext db, IFileStorage storage, List<Vehicle> itens, CancellationToken ct)
+    {
+        var ancoras = itens.Where(v => v.PhotoAttachmentId is not null).Select(v => v.PhotoAttachmentId!.Value).ToList();
+        if (ancoras.Count == 0) return [];
+
+        var osIds = await db.Attachments.AsNoTracking()
+            .Where(a => ancoras.Contains(a.Id) && a.ServiceOrderId != null)
+            .Select(a => a.ServiceOrderId!.Value)
+            .Distinct()
+            .ToListAsync(ct);
+        if (osIds.Count == 0) return [];
+
+        var fotos = await (
+                from a in db.Attachments.AsNoTracking()
+                join o in db.ServiceOrders.AsNoTracking() on a.ServiceOrderId equals o.Id
+                where osIds.Contains(o.Id)
+                      && a.DeletedAt == null
+                      && a.Kind == AttachmentKind.Photo
+                      && a.Stage == AttachmentStage.CheckIn
+                      && a.UploadStatus == UploadStatus.Uploaded
+                      && a.StorageKey != ""
+                select new { o.VehicleId, a.Id, a.StorageKey, a.Slot, OsId = o.Id, o.Number, Quando = a.TakenAt ?? a.CreatedAt })
+            .ToListAsync(ct);
+
+        return fotos
+            .GroupBy(f => f.VehicleId)
+            .ToDictionary(
+                g => g.Key,
+                g => (IReadOnlyList<FotoDoCarro>)g
+                    .OrderBy(f => FotoDoVeiculo.Posto(f.Slot))
+                    .ThenByDescending(f => f.Quando)
+                    .Take(LimiteDoPopover)
+                    .Select(f => Foto(storage, new FotoDoVeiculo.Candidata(f.Id, f.StorageKey, f.Slot, f.OsId, f.Number, f.Quando)))
+                    .ToList());
     }
 
     // ───────────────────────── Escrita ─────────────────────────
 
     private static async Task<IResult> Criar(
-        CriarVeiculoRequest req, HttpContext ctx, AppDbContext db, IActivityLogger log, IUnitOfWork uow, CancellationToken ct)
+        CriarVeiculoRequest req, HttpContext ctx, AppDbContext db, IActivityLogger log, IUnitOfWork uow,
+        IFileStorage storage, CancellationToken ct)
     {
         if (Permissoes.Exigir(ctx, Permissoes.Veiculos.Editar) is { } erro) return erro;
         var tenantId = Usuario.Tenant(ctx);
@@ -280,11 +357,12 @@ public sealed class VehiclesEndpoints : IEndpointModule
         });
 
         await uow.CommitAsync(ct);
-        return Results.Created($"{Rotas.Base}/{veiculo.Id}", VeiculoResumo.De(veiculo));
+        return Results.Created($"{Rotas.Base}/{veiculo.Id}", VeiculoResumo.De(veiculo, ImagemDoCarro.Url(storage, veiculo)));
     }
 
     private static async Task<IResult> Atualizar(
-        Guid id, AtualizarVeiculoRequest req, HttpContext ctx, AppDbContext db, IActivityLogger log, IUnitOfWork uow, CancellationToken ct)
+        Guid id, AtualizarVeiculoRequest req, HttpContext ctx, AppDbContext db, IActivityLogger log, IUnitOfWork uow,
+        IFileStorage storage, CancellationToken ct)
     {
         if (Permissoes.Exigir(ctx, Permissoes.Veiculos.Editar) is { } erro) return erro;
 
@@ -354,7 +432,7 @@ public sealed class VehiclesEndpoints : IEndpointModule
         });
 
         await uow.CommitAsync(ct);
-        return Results.Ok(VeiculoResumo.De(v));
+        return Results.Ok(VeiculoResumo.De(v, ImagemDoCarro.Url(storage, v)));
     }
 
     private static async Task<IResult> AlterarStatus(
@@ -517,11 +595,17 @@ public sealed class VehiclesEndpoints : IEndpointModule
 
         v.PreviewImageUrl = salvo.Url;
         v.PreviewImageOverridden = true;
+        // A foto escolhida à mão é a foto REAL deste carro, e vai pela mesma porta da foto de
+        // entrada (VEI-09): guardada como CHAVE, para quem serve assinar a URL na hora. `salvo.Url`
+        // continua gravado por compatibilidade, mas é a chave que manda.
+        v.PhotoStorageKey = salvo.Key;
+        v.PhotoAttachmentId = null;
+        v.PhotoTakenAt = DateTime.UtcNow;
 
         log.Log("Vehicle", v.Id, "veiculo.imagem_trocada", new { key = salvo.Key, contentType = tipo });
         await uow.CommitAsync(ct);
 
-        return Results.Ok(new { imagemUrl = v.PreviewImageUrl, imagemPropria = true });
+        return Results.Ok(new { imagemUrl = ImagemDoCarro.Url(storage, v), imagemPropria = true });
     }
 
     // ───────────────────────── Consulta de placa ─────────────────────────

@@ -32,6 +32,7 @@ public sealed class VehicleConfiguration : IEntityTypeConfiguration<Vehicle>
         b.Property(v => v.FipeValue).HasPrecision(12, 2);
         b.Property(v => v.FipeReferenceMonth).HasMaxLength(30);
         b.Property(v => v.PreviewImageUrl).HasMaxLength(500);
+        b.Property(v => v.PhotoStorageKey).HasMaxLength(400);
         b.Property(v => v.BrandLogoUrl).HasMaxLength(300);
         b.Property(v => v.Status).HasConversion<string>().HasMaxLength(20).IsRequired();
         b.Property(v => v.RadarExcludedReason).HasMaxLength(120);
