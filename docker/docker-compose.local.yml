@@ -47,6 +47,19 @@ services:
       Jwt__Secret: ${JWT_SECRET:-troque-este-segredo-com-pelo-menos-32-caracteres!!}
       Encryption__Key: ${ENCRYPTION_KEY:-troque-esta-chave-32-bytes-base64-ou-texto}
       Seed__Demo: ${SEED_DEMO:-true}
+      # TODO link público sai daqui: recuperação de senha, convite, aprovação de orçamento,
+      # acompanhamento da OS, link de agendamento, opt-out e as mensagens do WhatsApp. O padrão do
+      # `appsettings.json` é a 5173 (Vite + `dotnet run`), que NESTA máquina não existe — o Controle
+      # Inteligente de Aplicativos bloqueia a API local, então a pilha é toda Docker. Apontando para
+      # a 8087 a pilha fica coerente consigo mesma: front 8087 ↔ API 5187 ↔ links 8087.
+      #
+      # Quem for trabalhar no front com `npm run dev` põe APP_BASE_URL=http://localhost:5173 num
+      # `docker/.env` — aí os links nascem apontando para a aba em que a pessoa está.
+      App__BaseUrl: ${APP_BASE_URL:-http://localhost:8087}
+      # Base da API para webhook de entrada (uazapi, cobrança). A 5135 do padrão é o `dotnet run`
+      # que não roda aqui. Continua inalcançável de fora, como todo localhost — mas ao menos nomeia
+      # a porta que existe.
+      App__PublicApiBaseUrl: ${APP_API_BASE_URL:-http://localhost:5187}
       KyLLM__BaseUrl: ${KYLLM_BASE_URL:-https://tubzywibnielhcjeswww.supabase.co/functions/v1/kyllm/v1}
       KyLLM__ApiKey: ${KYLLM_API_KEY:-}
     ports:

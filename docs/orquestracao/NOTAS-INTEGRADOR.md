@@ -667,3 +667,20 @@ Três consequências para quem for mexer nisto:
 
 Como foi descoberto: abrindo a tela. Nenhum teste de backend pegaria — a resposta HTTP estava correta. O que pega isso em teste é afirmar que a URL da foto **tem `?t=`** — está em `MareAuto.Tests/Veiculos/ImagemDoCarroTests.cs`, e é o teste a estender quando outro arquivo do tenant for parar num `<img>`.
 
+### Link público apontando para uma porta que não existe
+
+Depois de um reboot o Vite (5173) não subiu de novo, e a pilha Docker continuou servindo normalmente — mas **todo link público nascia morto**: recuperação de senha, convite, aprovação de orçamento, acompanhamento da OS, link de agendamento, opt-out e os links dentro das mensagens de WhatsApp saem de `App:BaseUrl`, e o padrão do `appsettings.json` é `http://localhost:5173` (Vite + `dotnet run`).
+
+Nesta máquina **não existe API local** — o Controle Inteligente de Aplicativos do Windows bloqueia o `MareAuto.Host.exe` recém-compilado —, então a pilha é inteiramente Docker e o padrão de desenvolvimento estava errado por construção. O `docker-compose.local.yml` passou a fixar:
+
+```yaml
+App__BaseUrl: ${APP_BASE_URL:-http://localhost:8087}
+App__PublicApiBaseUrl: ${APP_API_BASE_URL:-http://localhost:5187}
+```
+
+Assim a pilha fica coerente consigo mesma (front 8087 ↔ API 5187 ↔ links 8087). Quem for trabalhar no front com `npm run dev` põe `APP_BASE_URL=http://localhost:5173` num `docker/.env`, e os links passam a nascer apontando para a aba em que a pessoa está.
+
+**O que isso não conserta:** mensagem já gravada no outbox guarda o texto como foi montado (eram 27 no demo, com link para a 5173). É histórico do que foi enviado e não se reescreve — mas vale lembrar que uma em `Retry` sai com o link velho quando o worker tentar de novo.
+
+Lição geral: **toda configuração que vira link para outra pessoa precisa valer no ambiente em que a pilha realmente roda**, não no ambiente que o `appsettings` imagina. Um link quebrado não aparece em teste nenhum — a API responde 200 e o texto sai bonito.
+
