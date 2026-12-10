@@ -1285,7 +1285,8 @@ public sealed class QuoteService
             quote.IsEstimate,
             motivoRecusa,
             itemExtra,
-            itemExtraValor);
+            itemExtraValor,
+            ItensParaMensagem.Montar(itens));
     }
 
     /// <summary>

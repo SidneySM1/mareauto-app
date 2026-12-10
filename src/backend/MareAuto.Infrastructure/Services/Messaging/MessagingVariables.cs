@@ -40,6 +40,8 @@ public static class MessagingVariables
         new("orcamento.validade", "Orçamento", "Válido até", "13/12/2026"),
         new("orcamento.itensAprovados", "Orçamento", "Itens aprovados", 2),
         new("orcamento.itensTotal", "Orçamento", "Itens do orçamento", 4),
+        new("orcamento.itens", "Orçamento", "Lista dos itens a decidir, uma por linha",
+            "1. Pastilhas de freio dianteiras — R$ 420,00\n2. Troca de óleo e filtro — R$ 310,00\n3. Alinhamento — R$ 120,00"),
         new("orcamento.itemExtra", "Orçamento", "Item adicional encontrado", "troca do rolamento dianteiro"),
         new("orcamento.itemExtraValor", "Orçamento", "Valor do item adicional", 420.00m),
         new("orcamento.motivoRecusa", "Orçamento", "Motivo da recusa em pt-BR", "Achou caro"),

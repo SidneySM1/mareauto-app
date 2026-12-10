@@ -126,7 +126,10 @@ public static class MessagingSeedDefaults
         new("quote.sent", "Orçamento enviado", GrupoCliente,
             "Orçamento enviado ao cliente. Sai sempre: nunca é coalescido.",
             [WC, IA], [Recepcao], null, JC, UmaHora, 0, false, Info,
-            [Cliente("{{cliente.primeiroNome}}, seu orçamento está pronto! 🧾 O {{veiculo.modelo}} ficou em {{orcamento.total}}, e você aprova item por item, do jeito que preferir: {{orcamento.link}} ⏳ Vale até {{orcamento.validade}}. Qualquer dúvida, é só responder. 😉"),
+            // ORC-11: a mensagem passou a MOSTRAR os itens. Antes dizia só o total e mandava o
+            // link — quem só queria dizer "pode fazer" tinha de abrir uma página para saber o que
+            // ia pagar. O bloco `{{#orcamento.itens}}` some sozinho quando não há o que decidir.
+            [Cliente("{{cliente.primeiroNome}}, seu orçamento está pronto! 🧾\n{{veiculo.modelo}} · OS #{{os.numero}}\n\n{{#orcamento.itens}}{{orcamento.itens}}\n\n{{/orcamento.itens}}Total: {{orcamento.total}} ⏳ vale até {{orcamento.validade}}\n\nVocê aprova item por item aqui: {{orcamento.link}}\nQualquer dúvida, é só responder. 😉"),
              Sino("Orçamento enviado", "OS #{{os.numero}}: {{orcamento.total}} enviado a {{cliente.primeiroNome}}.")]),
 
         new("quote.reminder", "Orçamento sem resposta", GrupoCliente,

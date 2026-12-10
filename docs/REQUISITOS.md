@@ -141,6 +141,7 @@
 | ORC-06 | Serviço terceirizado | P0 | `QuoteItem.Type=ThirdParty` com `SupplierId?`, `CostPrice`, `ExpectedReturnAt`; entra no total como serviço, fora da comissão; `BlockReason=ThirdParty` enquanto aguarda; OS vai a `WaitingParts` só quando nada mais pode andar (rótulo mantido, motivo "terceiro" no card). | — |
 | ORC-07 | Sinal/adiantamento | P1 | Com Financeiro ligado, `Payment.Kind=Advance` a partir de `Approved`; `DepositPercentForParts` (0 = não exige) mostra "sinal de R$ X" com PIX copia-e-cola no link de aprovação; entrega abate o sinal. | `payment.received` |
 | ORC-08 | Sugestão de itens por IA | P1 | Botão "Sugerir itens" (IA-02) cria itens em `Draft` com `Source=Ai` e preço do catálogo quando casar; usuário marca os que ficam. | — |
+| ORC-11 | Itens dentro da mensagem | P1 | `{{orcamento.itens}}` lista os itens a DECIDIR (`Pending`), numerados, com quantidade quando ≠ 1 e valor de cada um; linha de desconto no fim para a soma fechar com o total. Máximo 8 linhas e "+ mais N itens no link" — o corte é por linha inteira, nunca no meio de um item. Vazia quando não há o que decidir, para o bloco `{{#orcamento.itens}}` sumir. Antes a mensagem dizia só o total, e quem só queria dizer "pode fazer" precisava abrir uma página para saber o que ia pagar. | `quote.sent` |
 
 ### 2.8 EXE · Execução (pátio)
 

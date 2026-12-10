@@ -74,7 +74,13 @@ public sealed record QuoteContexto(
     bool Estimativa = false,
     string? MotivoRecusa = null,
     string? ItemExtra = null,
-    decimal? ItemExtraValor = null)
+    decimal? ItemExtraValor = null,
+    /// <summary>
+    /// Lista dos itens a decidir, já formatada para a mensagem (ORC-11). Vem pronta de
+    /// <c>ItensParaMensagem</c> porque o renderizador de template não monta lista — e porque o
+    /// corte pelo limite de 1000 caracteres tem de respeitar a linha inteira do item.
+    /// </summary>
+    string? ItensTexto = null)
 {
     /// <summary>Variáveis <c>orcamento.*</c> acrescentadas às do <see cref="OsContexto"/>.</summary>
     public void Aplicar(Dictionary<string, object?> v)
@@ -91,6 +97,7 @@ public sealed record QuoteContexto(
         v["orcamento.motivoRecusa"] = MotivoRecusa;
         v["orcamento.itemExtra"] = ItemExtra;
         v["orcamento.itemExtraValor"] = ItemExtraValor;
+        v["orcamento.itens"] = ItensTexto;
     }
 }
 
