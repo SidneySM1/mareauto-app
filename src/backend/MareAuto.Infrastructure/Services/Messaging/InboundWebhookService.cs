@@ -1,4 +1,5 @@
 using System.Text.Json;
+using MareAuto.Domain.Abstractions;
 using MareAuto.Domain.Common;
 using MareAuto.Domain.Entities;
 using MareAuto.Domain.Events;
@@ -25,13 +26,20 @@ public sealed class InboundWebhookService
     private readonly WebhookTenantKey _chaves;
     private readonly ILogger<InboundWebhookService> _logger;
 
+    /// <summary>
+    /// ORC-12. OPCIONAL de propósito: quem recebe a resposta é este módulo, quem sabe aprovar é o
+    /// de orçamento — e o webhook não pode cair numa instalação que não tenha o segundo.
+    /// </summary>
+    private readonly IAprovacaoPorResposta? _aprovacao;
+
     public InboundWebhookService(AppDbContext db, IMessagingLookup lookup, WebhookTenantKey chaves,
-        ILogger<InboundWebhookService> logger)
+        ILogger<InboundWebhookService> logger, IAprovacaoPorResposta? aprovacao = null)
     {
         _db = db;
         _lookup = lookup;
         _chaves = chaves;
         _logger = logger;
+        _aprovacao = aprovacao;
     }
 
     /// <summary>Palavras que ligam o opt-out (a mensagem precisa ser EXATAMENTE uma delas — v1 de MSG-11).</summary>
@@ -39,6 +47,14 @@ public sealed class InboundWebhookService
 
     /// <summary>Palavras de confirmação de agendamento.</summary>
     public static readonly string[] PalavrasDeConfirmacao = ["CONFIRMAR", "SIM"];
+
+    /// <summary>
+    /// Palavras que APROVAM o orçamento (ORC-12). Exatas, como as outras, e deliberadamente
+    /// inequívocas: <c>SIM</c> ficou de fora porque responde a qualquer pergunta da conversa
+    /// ("é esse o carro?", "posso ligar agora?") e aprovar serviço por engano custa dinheiro de
+    /// alguém. Quem digita APROVO está falando do orçamento.
+    /// </summary>
+    public static readonly string[] PalavrasDeAprovacao = ["APROVO", "APROVADO", "AUTORIZO"];
 
     public sealed record Resultado(bool Aceito, Guid? InboundMessageId, string? Interpretacao);
 
@@ -117,11 +133,71 @@ public sealed class InboundWebhookService
             await _lookup.MarcarClienteRespondeuAsync(tenant.Id, os.Id, agora, ct);
             _db.AddEvent(new InboundCustomerRepliedEvent(tenant.Id, os.Id, cliente.Id, cliente.PrimeiroNome,
                 os.Numero, texto, os.AgenteId, os.FilaPapel));
+
+            if (PalavrasDeAprovacao.Contains(palavra))
+                await AprovarPelaRespostaAsync(tenant, cliente, os, entrada, texto, ct);
         }
 
         entrada.ProcessedAt = agora;
         return new Resultado(true, entrada.Id, entrada.Interpretation);
     }
+
+    /// <summary>
+    /// ORC-12 — "responda APROVO". Só aprova quando o conteúdo de agora ainda é o que o cliente
+    /// leu; em qualquer outro caso a palavra vira AVISO para a recepção, nunca aprovação.
+    ///
+    /// O erro que esta função existe para não cometer: tratar "não consegui aprovar" como silêncio.
+    /// O cliente acha que autorizou e vai esperar o carro pronto; se ninguém for avisado, a OS fica
+    /// parada esperando uma decisão que, para ele, já foi tomada.
+    /// </summary>
+    private async Task AprovarPelaRespostaAsync(Tenant tenant, ClienteMensagens cliente, OsMensagens os,
+        InboundMessage entrada, string texto, CancellationToken ct)
+    {
+        if (_aprovacao is null) return;
+
+        ResultadoDaAprovacaoPorResposta r;
+        try
+        {
+            r = await _aprovacao.TentarAprovarAsync(new PedidoDeAprovacaoPorResposta(
+                tenant.Id, os.Id, cliente.Id, cliente.Nome, texto, entrada.Id, entrada.FromNumber), ct);
+        }
+        catch (Exception ex)
+        {
+            // Webhook responde 200 sempre (senão o provedor reenfileira para sempre). Falha aqui
+            // não pode derrubar o resto do processamento da mensagem.
+            _logger.LogError(ex, "Falha ao aprovar orçamento pela resposta na OS {Os}.", os.Id);
+            r = ResultadoDaAprovacaoPorResposta.Nao(MotivoDaAprovacaoPorResposta.Recusada);
+        }
+
+        if (r.Aprovou)
+        {
+            entrada.Interpretation = InboundMessage.InterpretacaoAprovacao;
+            return;
+        }
+
+        entrada.Interpretation = InboundMessage.InterpretacaoAprovacaoPendente;
+        _db.AddEvent(new GenericDomainEvent("quote.reply_needs_check", tenant.Id, "ServiceOrder", os.Id,
+            new Dictionary<string, object?>
+            {
+                ["cliente.nome"] = cliente.Nome,
+                ["cliente.primeiroNome"] = cliente.PrimeiroNome,
+                ["os.numero"] = os.Numero,
+                ["resumo.motivoAprovacao"] = MotivoEmPortugues(r.Motivo),
+                [DomainEventKeys.Link] = $"/os/{os.Id}",
+            }));
+    }
+
+    /// <summary>O motivo como a recepção precisa ler: o que fazer, não o nome do enum.</summary>
+    private static string MotivoEmPortugues(MotivoDaAprovacaoPorResposta motivo) => motivo switch
+    {
+        MotivoDaAprovacaoPorResposta.ConteudoMudouDepoisDoEnvio =>
+            "o orçamento mudou depois que foi enviado, então a resposta não vale para o que está na tela hoje. Reenvie e confirme com o cliente",
+        MotivoDaAprovacaoPorResposta.SemCarimboDeEnvio =>
+            "este orçamento foi enviado antes de a aprovação por resposta existir. Confirme com o cliente e aprove na tela",
+        MotivoDaAprovacaoPorResposta.NadaPendente => "não havia item aguardando decisão",
+        MotivoDaAprovacaoPorResposta.SemOrcamentoAguardando => "não há orçamento aguardando decisão nesta OS",
+        _ => "não foi possível aprovar automaticamente. Confira na tela",
+    };
 
     /// <summary>Tenant do <c>tenantKey</c> (slug + assinatura). <c>null</c> = chave inválida.</summary>
     public async Task<Tenant?> TenantAsync(string? tenantKey, CancellationToken ct)

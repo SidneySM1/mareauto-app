@@ -224,7 +224,7 @@ public sealed class QuoteApprovalService
 
         // Gate de papel de T15 conferido ANTES de gravar: `CanTransition` é puro (Domain, sem banco),
         // então um papel sem direito falha sem deixar aceite nem item decidido para trás.
-        var atorPublico = DecisaoVeioDoLink(pedido);
+        var atorPublico = DecisaoVeioDoCliente(pedido);
         var papelDaTransicao = pedido.Papel;
         var aplicaT15 = os.Status == ServiceOrderStatus.QuoteSent && aprovadosDepois > 0;
         if (aplicaT15)
@@ -396,10 +396,16 @@ public sealed class QuoteApprovalService
     ///
     /// A auditoria não muda: o ator do histórico e do <c>ActivityLog</c> é "Cliente" com
     /// <c>AtorId</c> nulo, o <c>AcceptanceRecord</c> guarda nome, IP, user-agent e hash do que o
-    /// cliente marcou, e <c>Quote.DecisionChannel</c> fica <c>PublicLink</c>.
+    /// cliente marcou, e <c>Quote.DecisionChannel</c> registra por onde a decisão veio.
+    ///
+    /// ORC-12 acrescentou o segundo canal do CLIENTE: a resposta APROVO no WhatsApp. Quem autoriza
+    /// é a mesma pessoa, com a mesma autoridade — muda o meio, não quem decide. O que separa isto
+    /// de um buraco de permissão é o <c>Papel is null</c>: o registro manual da recepção também usa
+    /// <c>Canal = WhatsApp</c>, mas vai SEMPRE com o papel de quem está logado, e por isso continua
+    /// passando pela checagem normal da máquina de estados.
     /// </summary>
-    private static bool DecisaoVeioDoLink(PedidoDeDecisao pedido) =>
-        pedido.Papel is null && pedido.Canal == DecisionChannel.PublicLink;
+    private static bool DecisaoVeioDoCliente(PedidoDeDecisao pedido) =>
+        pedido.Papel is null && pedido.Canal is DecisionChannel.PublicLink or DecisionChannel.WhatsApp;
 
     /// <summary>
     /// Linhas que entram no <c>DocumentHash</c> do aceite. Cada decisão aparece junto do item e do

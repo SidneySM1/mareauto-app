@@ -49,6 +49,17 @@ public class Quote : TenantEntity
     /// <summary>Quem enviou ao cliente (<c>app_users.id</c>).</summary>
     public Guid? SentById { get; set; }
 
+    /// <summary>
+    /// SHA-256 do conteúdo que FOI ENVIADO (ORC-12), carimbado no envio por
+    /// <c>ConteudoDoOrcamento.Hash</c>.
+    ///
+    /// Existe para a aprovação por RESPOSTA no WhatsApp ser defensável: "APROVO" só vale se o
+    /// conteúdo de agora ainda for o que o cliente leu. Se alguém acrescentou um item depois do
+    /// envio, a palavra não aprova nada e a recepção é avisada. Pelo link esse risco não existe —
+    /// lá o cliente vê a tela no momento de decidir.
+    /// </summary>
+    public string? SentContentHash { get; set; }
+
     /// <summary><c>SentAt + QuoteValidityDays</c> (RN-18).</summary>
     public DateTime? ValidUntil { get; set; }
 

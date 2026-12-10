@@ -21,6 +21,7 @@ public sealed class QuoteConfiguration : IEntityTypeConfiguration<Quote>
         b.HasKey(q => q.Id);
         b.ComXmin();
 
+        b.Property(q => q.SentContentHash).HasMaxLength(64);
         b.Property(q => q.Status).HasConversion<string>().HasMaxLength(20).IsRequired();
         b.Property(q => q.DecisionChannel).HasConversion<string>().HasMaxLength(20);
         b.Property(q => q.RejectionReason).HasConversion<string>().HasMaxLength(20);

@@ -142,6 +142,8 @@ public static class MessagingVariables
         new("resumo.qtdSugestoes", "Resumos", "Sugestões preparadas pelo Radar", 14),
         new("resumo.osOriginal", "Resumos", "Número da OS original (garantia)", 1180),
         new("resumo.tipoOptOut", "Resumos", "O que o cliente desativou", "mensagens de marketing"),
+        new("resumo.motivoAprovacao", "Resumos", "Por que o APROVO do cliente não valeu sozinho (ORC-12)",
+            "o orçamento mudou depois que foi enviado, então a resposta não vale para o que está na tela hoje. Reenvie e confirme com o cliente"),
     ];
 
     private static readonly HashSet<string> Conhecidas =

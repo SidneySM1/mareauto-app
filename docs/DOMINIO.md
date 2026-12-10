@@ -417,6 +417,7 @@ Relações: N:1 `Customer`, `Vehicle`, `AppUser`(mecânico, agente), `Bay`, `App
 | IsEstimate | bool | não | Estimativa sem o carro |
 | CurrentRound | int | não | 1 |
 | SentAt, SentById | | sim | |
+| SentContentHash | string(64) | sim | ORC-12: SHA-256 do que FOI ENVIADO (versão + descrição, quantidade, total e tipo de cada item). A aprovação por resposta no WhatsApp só vale enquanto o conteúdo de agora bater com este carimbo |
 | ValidUntil | DateTime | sim | |
 | DecidedAt | DateTime | sim | |
 | DecisionChannel | DecisionChannel | sim | |

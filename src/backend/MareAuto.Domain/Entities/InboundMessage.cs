@@ -29,4 +29,14 @@ public class InboundMessage : TenantEntity
     public const string InterpretacaoOptOut = "OptOut";
     public const string InterpretacaoConfirmar = "Confirm";
     public const string InterpretacaoNenhuma = "None";
+
+    /// <summary>ORC-12: APROVO que REALMENTE aprovou o orçamento.</summary>
+    public const string InterpretacaoAprovacao = "Approved";
+
+    /// <summary>
+    /// ORC-12: o cliente escreveu APROVO, mas não deu para aprovar sozinho (o orçamento mudou
+    /// depois do envio, por exemplo). Alguém da recepção precisa olhar — e é por isso que isto
+    /// é um estado próprio, e não "nenhuma": o cliente ACHA que autorizou.
+    /// </summary>
+    public const string InterpretacaoAprovacaoPendente = "ApprovalNeedsCheck";
 }

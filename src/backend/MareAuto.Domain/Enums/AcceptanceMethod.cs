@@ -13,4 +13,11 @@ public enum AcceptanceMethod
     ThirdParty,
     /// <summary>Cliente recusou assinar: exige testemunha (usuário logado).</summary>
     Refused,
+
+    /// <summary>
+    /// Cliente respondeu APROVO no WhatsApp (ORC-12). A prova é a mensagem recebida — guardada
+    /// crua em <c>InboundMessage</c> com número, texto e horário — somada ao hash do conteúdo que
+    /// tinha sido enviado, que é o que amarra a palavra ao que ele leu.
+    /// </summary>
+    WhatsAppReply,
 }

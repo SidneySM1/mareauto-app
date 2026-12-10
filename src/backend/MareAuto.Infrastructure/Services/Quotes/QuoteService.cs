@@ -879,6 +879,10 @@ public sealed class QuoteService
         quote.ValidUntil = agora.AddDays(dias);
         quote.ReminderSentAt = null;
         QuoteTotals.Recalcular(quote, itens);
+        // ORC-12: carimba O QUE foi enviado. É o que deixa o "responda APROVO" defensável — a
+        // palavra só aprova enquanto o conteúdo for o mesmo que o cliente leu. Depois do
+        // `Recalcular`, para o hash pegar os totais já fechados.
+        quote.SentContentHash = ConteudoDoOrcamento.Hash(quote, itens);
 
         var link = _links.AprovacaoDeOrcamento(os);
 
@@ -928,6 +932,7 @@ public sealed class QuoteService
         quote.CurrentRound = round;
         os.HasPendingQuote = true;
         QuoteTotals.Recalcular(quote, itens);
+        quote.SentContentHash = ConteudoDoOrcamento.Hash(quote, itens);
 
         var link = _links.AprovacaoDeOrcamento(os);
         var extra = pendentes[0];

@@ -3723,6 +3723,11 @@ namespace MareAuto.Infrastructure.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("sent_by_id");
 
+                    b.Property<string>("SentContentHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("sent_content_hash");
+
                     b.Property<Guid>("ServiceOrderId")
                         .HasColumnType("uuid")
                         .HasColumnName("service_order_id");

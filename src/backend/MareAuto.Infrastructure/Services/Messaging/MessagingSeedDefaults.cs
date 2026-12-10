@@ -25,9 +25,10 @@ public static class MessagingSeedDefaults
 {
     /// <summary>
     /// Quantas regras o catálogo tem — conferido por teste (NOTIFICACOES §3). Era 58 até o link
-    /// público de agendamento (AGE-06) acrescentar <c>appointment.public_requested</c>.
+    /// público de agendamento (AGE-06) acrescentar <c>appointment.public_requested</c>, e 63 até
+    /// a aprovação por resposta (ORC-12) acrescentar <c>quote.reply_needs_check</c>.
     /// </summary>
-    public const int TotalDeEventos = 63;
+    public const int TotalDeEventos = 64;
 
     public const string GrupoCliente = "Cliente";
     public const string GrupoEquipe = "Equipe";
@@ -129,8 +130,15 @@ public static class MessagingSeedDefaults
             // ORC-11: a mensagem passou a MOSTRAR os itens. Antes dizia só o total e mandava o
             // link — quem só queria dizer "pode fazer" tinha de abrir uma página para saber o que
             // ia pagar. O bloco `{{#orcamento.itens}}` some sozinho quando não há o que decidir.
-            [Cliente("{{cliente.primeiroNome}}, seu orçamento está pronto! 🧾\n{{veiculo.modelo}} · OS #{{os.numero}}\n\n{{#orcamento.itens}}{{orcamento.itens}}\n\n{{/orcamento.itens}}Total: {{orcamento.total}} ⏳ vale até {{orcamento.validade}}\n\nVocê aprova item por item aqui: {{orcamento.link}}\nQualquer dúvida, é só responder. 😉"),
+            [Cliente("{{cliente.primeiroNome}}, seu orçamento está pronto! 🧾\n{{veiculo.modelo}} · OS #{{os.numero}}\n\n{{#orcamento.itens}}{{orcamento.itens}}\n\n{{/orcamento.itens}}Total: {{orcamento.total}} ⏳ vale até {{orcamento.validade}}\n\nPara aprovar TUDO, responda APROVO.\nPara escolher item por item: {{orcamento.link}}\nQualquer dúvida, é só responder. 😉"),
              Sino("Orçamento enviado", "OS #{{os.numero}}: {{orcamento.total}} enviado a {{cliente.primeiroNome}}.")]),
+
+        new("quote.reply_needs_check", "Cliente respondeu APROVO e precisa de conferência", GrupoEquipe,
+            "ORC-12: o cliente escreveu APROVO no WhatsApp, mas não deu para aprovar sozinho — "
+            + "normalmente porque o orçamento mudou depois do envio. Ele ACHA que autorizou.",
+            [IA], [Recepcao], [Comercial], JN, UmaHora, 0, false, Aviso,
+            [Sino("Cliente respondeu APROVO — confira",
+                "{{cliente.primeiroNome}} respondeu APROVO na OS #{{os.numero}}, mas {{resumo.motivoAprovacao}}.")]),
 
         new("quote.reminder", "Orçamento sem resposta", GrupoCliente,
             "Lembrete após QuoteReminderHours sem resposta do cliente.",

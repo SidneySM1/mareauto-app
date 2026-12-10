@@ -59,6 +59,10 @@ public static class OrcamentoModule
 
         services.AddScoped<EstimateService>();
 
+        // ORC-12: a porta que o webhook de entrada usa para aprovar pela resposta do cliente.
+        // Quem recebe a resposta é o módulo `mensagens`; quem sabe aprovar é este.
+        services.AddScoped<IAprovacaoPorResposta, AprovacaoPorResposta>();
+
         // Jobs de tempo (IScheduledJob) — executados pelo SchedulerWorker da fundação, tick de 1 min.
         services.AddScoped<IScheduledJob, QuoteExpirationJob>();
         services.AddScoped<IScheduledJob, QuoteReminderJob>();

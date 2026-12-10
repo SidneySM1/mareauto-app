@@ -1,4 +1,5 @@
 using System.Text.Json;
+using MareAuto.Domain.Abstractions;
 using MareAuto.Domain.Entities;
 using MareAuto.Infrastructure.Services.Messaging;
 using Microsoft.EntityFrameworkCore;
@@ -43,13 +44,38 @@ public sealed class InboundWebhookTests : MensagensTestBase
     private static string Corpo(string de, string texto) =>
         JsonSerializer.Serialize(new { from = de, text = texto });
 
+    /// <summary>Porta de ORC-12: registra se foi chamada e devolve o que o teste mandar.</summary>
+    private sealed class AprovacaoFake : IAprovacaoPorResposta
+    {
+        public ResultadoDaAprovacaoPorResposta Resposta { get; set; } =
+            new(MotivoDaAprovacaoPorResposta.Aprovado, 2, 730m);
+
+        public PedidoDeAprovacaoPorResposta? Recebido { get; private set; }
+        public int Chamadas { get; private set; }
+
+        public Task<ResultadoDaAprovacaoPorResposta> TentarAprovarAsync(
+            PedidoDeAprovacaoPorResposta pedido, CancellationToken ct = default)
+        {
+            Chamadas++;
+            Recebido = pedido;
+            return Task.FromResult(Resposta);
+        }
+    }
+
     private (InboundWebhookService Servico, LookupFake Lookup, string TenantKey) Montar(
-        MareAuto.Infrastructure.Data.AppDbContext db, LookupFake lookup)
+        MareAuto.Infrastructure.Data.AppDbContext db, LookupFake lookup,
+        IAprovacaoPorResposta? aprovacao = null)
     {
         var chaves = new WebhookTenantKey(Segredo);
-        var servico = new InboundWebhookService(db, lookup, chaves, NullLogger<InboundWebhookService>.Instance);
+        var servico = new InboundWebhookService(db, lookup, chaves, NullLogger<InboundWebhookService>.Instance, aprovacao);
         return (servico, lookup, chaves.Gerar("mare", TenantId, 1));
     }
+
+    private static LookupFake ComOsAguardando(Guid clienteId, Guid osId) => new()
+    {
+        Cliente = new ClienteMensagens(clienteId, "Sidney Mota", "5585999990000", true, true, true),
+        Os = new OsMensagens(osId, 1240, clienteId, "QuoteSent", null, null, null),
+    };
 
     [Fact]
     public void Varredura_tolerante_acha_numero_e_texto_em_formatos_diferentes()
@@ -187,5 +213,95 @@ public sealed class InboundWebhookTests : MensagensTestBase
         Assert.True(chaves.Conferir(v1, "mare", TenantId, 1));
         Assert.False(chaves.Conferir(v1, "mare", TenantId, 2));
         Assert.Equal("mare", WebhookTenantKey.SlugDe(v1));
+    }
+
+    // ───────────────────────── ORC-12: "responda APROVO" ─────────────────────────
+
+    [Fact]
+    public async Task APROVO_com_orcamento_aguardando_aprova_e_marca_a_mensagem()
+    {
+        await using var db = NovoDb();
+        var clienteId = Guid.CreateVersion7();
+        var osId = Guid.CreateVersion7();
+        var aprovacao = new AprovacaoFake();
+        var (servico, _, tenantKey) = Montar(db, ComOsAguardando(clienteId, osId), aprovacao);
+
+        var r = await servico.ProcessarAsync(tenantKey, Corpo("5585999990000", "APROVO"), default);
+        await db.SaveChangesAsync();
+
+        Assert.Equal(1, aprovacao.Chamadas);
+        Assert.Equal(osId, aprovacao.Recebido!.Value.OsId);
+        // O texto exato e o número vão para a prova do aceite.
+        Assert.Equal("APROVO", aprovacao.Recebido!.Value.TextoDaResposta);
+        Assert.Equal("5585999990000", aprovacao.Recebido!.Value.Telefone);
+        Assert.Equal(InboundMessage.InterpretacaoAprovacao, r.Interpretacao);
+    }
+
+    [Fact]
+    public async Task Quando_nao_da_para_aprovar_a_recepcao_e_AVISADA()
+    {
+        // O erro que este teste existe para impedir: tratar "não consegui" como silêncio. O
+        // cliente acha que autorizou e vai esperar o carro pronto.
+        await using var db = NovoDb();
+        var clienteId = Guid.CreateVersion7();
+        var osId = Guid.CreateVersion7();
+        var aprovacao = new AprovacaoFake
+        {
+            Resposta = ResultadoDaAprovacaoPorResposta.Nao(MotivoDaAprovacaoPorResposta.ConteudoMudouDepoisDoEnvio),
+        };
+        var (servico, _, tenantKey) = Montar(db, ComOsAguardando(clienteId, osId), aprovacao);
+
+        var r = await servico.ProcessarAsync(tenantKey, Corpo("5585999990000", "APROVO"), default);
+        await db.SaveChangesAsync();
+
+        Assert.Equal(InboundMessage.InterpretacaoAprovacaoPendente, r.Interpretacao);
+        var evento = db.PendingEvents.FirstOrDefault(e => e.EventKey == "quote.reply_needs_check");
+        Assert.NotNull(evento);
+        // A recepção precisa ler O QUE FAZER, não o nome do enum.
+        Assert.Contains("mudou depois", evento!.Variables["resumo.motivoAprovacao"]!.ToString());
+    }
+
+    [Fact]
+    public async Task SIM_nao_aprova_orcamento()
+    {
+        // "SIM" responde a qualquer pergunta da conversa ("é esse o carro?", "posso ligar?").
+        // Aprovar serviço por engano custa dinheiro de alguém.
+        await using var db = NovoDb();
+        var clienteId = Guid.CreateVersion7();
+        var aprovacao = new AprovacaoFake();
+        var (servico, _, tenantKey) = Montar(db, ComOsAguardando(clienteId, Guid.CreateVersion7()), aprovacao);
+
+        await servico.ProcessarAsync(tenantKey, Corpo("5585999990000", "SIM"), default);
+
+        Assert.Equal(0, aprovacao.Chamadas);
+    }
+
+    [Fact]
+    public async Task APROVO_sem_OS_aberta_nao_tenta_aprovar_nada()
+    {
+        await using var db = NovoDb();
+        var aprovacao = new AprovacaoFake();
+        var lookup = new LookupFake
+        {
+            Cliente = new ClienteMensagens(Guid.CreateVersion7(), "Sidney Mota", "5585999990000", true, true, true),
+        };
+        var (servico, _, tenantKey) = Montar(db, lookup, aprovacao);
+
+        await servico.ProcessarAsync(tenantKey, Corpo("5585999990000", "APROVO"), default);
+
+        Assert.Equal(0, aprovacao.Chamadas);
+    }
+
+    [Fact]
+    public async Task Sem_o_modulo_de_orcamento_o_webhook_nao_quebra()
+    {
+        // A porta é opcional: uma instalação sem o módulo continua recebendo mensagem.
+        await using var db = NovoDb();
+        var clienteId = Guid.CreateVersion7();
+        var (servico, _, tenantKey) = Montar(db, ComOsAguardando(clienteId, Guid.CreateVersion7()));
+
+        var r = await servico.ProcessarAsync(tenantKey, Corpo("5585999990000", "APROVO"), default);
+
+        Assert.True(r.Aceito);
     }
 }
