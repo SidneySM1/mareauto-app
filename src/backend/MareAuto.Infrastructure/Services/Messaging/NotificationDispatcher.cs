@@ -1,3 +1,6 @@
+using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
 using MareAuto.Domain.Abstractions;
 using MareAuto.Domain.Common;
 using MareAuto.Domain.Entities;
@@ -219,6 +222,14 @@ public sealed class NotificationDispatcher : INotificationDispatcher
         if (string.IsNullOrWhiteSpace(corpo)) return 0;
 
         var mensagem = NovaMensagem(tenantId, regra, evento, telefone, corpo, cliente.Id);
+
+        // Parâmetros do template da Meta, gravados AQUI porque é aqui que o dicionário de variáveis
+        // ainda existe (ver o comentário de OutboxMessage.TemplateParamsJson): do corpo já
+        // renderizado não há como extrair os valores de volta. Grava mesmo na linha que vai nascer
+        // suprimida — é o mesmo custo e deixa a Fila mostrar o que SERIA enviado.
+        // Só o canal do CLIENTE recebe isto: equipe e grupo saem pela uazapi, em texto livre, e a
+        // Meta não tem template para eles.
+        mensagem.TemplateParamsJson = ParametrosDaMeta.Json(evento.EventKey, vars, FusoHorario.Obter(fusoId));
 
         // 3) Consentimento (NOTIFICACOES §7 item 3): sem consentimento a linha nasce suprimida, para
         //    a Fila explicar o motivo — e o in-app da equipe segue normalmente.
@@ -597,4 +608,206 @@ public sealed class NotificationDispatcher : INotificationDispatcher
 
     private static string Corta(string texto, int max) =>
         texto.Length <= max ? texto : texto[..(max - 1)].TrimEnd() + "…";
+}
+
+/// <summary>
+/// A ORDEM dos parâmetros <c>{{1}}…{{n}}</c> de cada template <c>koryumm_*</c> da Cloud API
+/// (<c>docs/meta-templates.md</c> §5) e o saneamento que a Meta exige.
+///
+/// <para>
+/// Por que um mapa escrito à mão: na Meta o corpo é FIXO e aprovado, e o envio manda só a lista de
+/// valores. Quem decide qual valor é o <c>{{3}}</c> de <c>quote.sent</c> é o template aprovado, não
+/// o texto que a oficina editou na tela de Modelos. Então esta ordem é contrato, igual ao nome do
+/// template em <c>TemplatesDaMeta</c> — e as duas listas se conferem no teste
+/// (<c>ParametrosDaMetaTests</c>): se uma crescer sem a outra, o teste quebra antes de a Meta recusar.
+/// </para>
+///
+/// <para>
+/// Os valores saem de <see cref="TemplateRenderer.Formatar"/>, o MESMO formatador do corpo, para o
+/// que a Meta monta do lado dela ser idêntico ao <c>OutboxMessage.Body</c> que fica no histórico
+/// (<c>R$ 1.289,90</c>, <c>06/12/2026</c>, hora no fuso do tenant).
+/// </para>
+/// </summary>
+public static class ParametrosDaMeta
+{
+    /// <summary>
+    /// O que entra no lugar de um valor vazio ou nulo.
+    ///
+    /// <para>
+    /// A Meta RECUSA o envio INTEIRO quando um parâmetro vem vazio — e um aviso que não sai é pior
+    /// que um aviso com um traço no lugar do dado que a oficina não preencheu. Escolhido o travessão
+    /// e não "não informado" porque o parâmetro cai no meio da frase do template aprovado
+    /// (<c>"Total: {{4}} · 🕐 retirada: {{5}}"</c>), onde "Total: —" se lê e "Total: não informado"
+    /// fica uma frase torta que ninguém escreveria. Quem precisa saber que faltou dado é a oficina,
+    /// pela Fila, não o cliente.
+    /// </para>
+    /// </summary>
+    public const string ValorAusente = "—";
+
+    /// <summary>
+    /// Teto de um parâmetro. 800 é o maior valor livre do catálogo (o texto digitado de
+    /// <c>service_order.manual_message</c>, <c>docs/meta-templates.md</c> §5) e deixa folga no
+    /// limite de 1024 do corpo da Meta.
+    /// </summary>
+    public const int TamanhoMaximoDoValor = 800;
+
+    private static readonly JsonSerializerOptions OpcoesDeJson = new()
+    {
+        // Sem escapar acentos: a coluna é lida por gente quando alguém for entender, meses depois,
+        // o que o cliente recebeu. "ç" não ajuda ninguém.
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
+
+    /// <summary>
+    /// <c>eventKey</c> → nomes das variáveis na ordem de <c>{{1}}…{{n}}</c>. São 28 eventos, os
+    /// mesmos de <c>TemplatesDaMeta.Todos</c>.
+    /// </summary>
+    private static readonly IReadOnlyDictionary<string, string[]> PorEvento =
+        new Dictionary<string, string[]>(StringComparer.Ordinal)
+        {
+            ["appointment.created"] =
+                ["cliente.primeiroNome", "agendamento.data", "agendamento.hora", "agendamento.servico",
+                 "veiculo.modelo", "oficina.nome", "oficina.endereco"],
+            ["appointment.reminder_24h"] =
+                ["agendamento.data", "agendamento.hora", "veiculo.modelo", "oficina.nome"],
+            ["appointment.rescheduled_or_cancelled"] =
+                ["cliente.primeiroNome", "agendamento.acao", "agendamento.data", "agendamento.hora"],
+
+            ["customer.birthday"] = ["cliente.primeiroNome", "oficina.nome"],
+            ["customer.tier_up"] = ["cliente.primeiroNome", "nivel.para", "oficina.nome"],
+            ["customer.vip_granted"] = ["cliente.primeiroNome", "vip.nome", "oficina.nome"],
+            ["maintenance.due"] =
+                ["cliente.primeiroNome", "veiculo.modelo", "veiculo.placa", "manutencao.item", "manutencao.previsao"],
+
+            ["payment.pending"] =
+                ["cliente.primeiroNome", "os.numero", "pagamento.valor", "parcela.vencimento", "pagamento.pix"],
+            ["payment.received"] =
+                ["pagamento.valor", "pagamento.forma", "os.numero", "cliente.primeiroNome"],
+            ["post_delivery.follow_up"] = ["cliente.primeiroNome", "veiculo.modelo"],
+
+            ["quote.additional_authorization"] =
+                ["cliente.primeiroNome", "veiculo.modelo", "orcamento.itemExtra", "orcamento.itemExtraValor"],
+            ["quote.approved"] =
+                ["cliente.primeiroNome", "os.numero", "veiculo.modelo", "os.previsao"],
+            ["quote.reminder"] = ["cliente.primeiroNome", "veiculo.modelo"],
+            // A lista item por item (`orcamento.itens`) NÃO entra: é multilinha e pode vir vazia, e a
+            // Meta proíbe as duas coisas em parâmetro. No canal Meta a itemização vive no PDF do
+            // cabeçalho e o corpo diz só QUANTOS itens são (docs/meta-templates.md §7.1).
+            ["quote.sent"] =
+                ["cliente.primeiroNome", "veiculo.modelo", "os.numero", "orcamento.itensTotal",
+                 "orcamento.total", "orcamento.validade"],
+
+            ["radar.matched"] = ["cliente.primeiroNome", "veiculo.modelo", "oficina.nome", "radar.sinal"],
+            ["receivable.overdue"] =
+                ["cliente.primeiroNome", "parcela.valor", "os.numero", "parcela.vencimento", "pagamento.pix"],
+
+            ["service_order.cancelled"] = ["cliente.primeiroNome", "os.numero", "veiculo.modelo"],
+            ["service_order.checked_in"] =
+                ["cliente.primeiroNome", "veiculo.modelo", "veiculo.placa", "oficina.nome", "os.numero"],
+            ["service_order.checkin_photos"] = ["cliente.primeiroNome", "veiculo.modelo", "os.numero"],
+            ["service_order.delivered"] = ["cliente.primeiroNome", "veiculo.modelo"],
+            ["service_order.eta_changed"] = ["cliente.primeiroNome", "veiculo.modelo", "os.previsao"],
+            ["service_order.in_progress"] =
+                ["cliente.primeiroNome", "veiculo.modelo", "os.numero", "os.previsao"],
+            // {{5}} é o texto DIGITADO pela recepção, que viaja na chave reservada `_texto` e não em
+            // variável de template — é o único parâmetro do catálogo que não é dado do sistema.
+            ["service_order.manual_message"] =
+                ["cliente.primeiroNome", "oficina.nome", "veiculo.modelo", "os.numero", DomainEventKeys.TextoPronto],
+            ["service_order.ready"] =
+                ["cliente.primeiroNome", "veiculo.modelo", "veiculo.placa", "os.total", "oficina.horario"],
+            ["service_order.ready_not_collected"] =
+                ["cliente.primeiroNome", "veiculo.modelo", "os.prontoEm", "oficina.nome"],
+            ["service_order.waiting_parts"] = ["cliente.primeiroNome", "veiculo.modelo", "os.previsao"],
+
+            ["survey.sent"] = ["cliente.primeiroNome", "oficina.nome"],
+            ["warranty.expiring"] =
+                ["cliente.primeiroNome", "garantia.descricao", "veiculo.modelo", "garantia.fim"],
+        };
+
+    /// <summary>
+    /// Segunda chance de uma variável que o template da Meta pede e o evento ainda não publica.
+    /// Hoje só <c>radar.sinal</c>: o evento <c>radar.matched</c> manda <c>radar.sugestao</c>, a frase
+    /// inteira editada por uma pessoa (docs/meta-templates.md §7.2 — a prévia do Radar ainda vai
+    /// mudar). Sem este desvio o cliente receberia "apareceu um ponto de atenção: —".
+    /// </summary>
+    private static readonly IReadOnlyDictionary<string, string> Alternativas =
+        new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["radar.sinal"] = "radar.sugestao",
+        };
+
+    /// <summary>Nomes das variáveis do evento, na ordem do template; <c>null</c> se o evento não tem template.</summary>
+    public static IReadOnlyList<string>? Nomes(string? eventKey) =>
+        eventKey is not null && PorEvento.TryGetValue(eventKey, out var nomes) ? nomes : null;
+
+    /// <summary>Eventos cobertos — serve a conferência contra <c>TemplatesDaMeta</c> no teste.</summary>
+    public static IEnumerable<string> Eventos => PorEvento.Keys;
+
+    /// <summary>
+    /// Os valores para <c>OutboxMessage.TemplateParamsJson</c>, já saneados e na ordem do template.
+    /// <c>null</c> quando o evento não tem template da Meta — e aí a linha nasce sem parâmetro, que é
+    /// o sinal usado pelo roteador para NÃO tentar a Meta com esta mensagem.
+    /// </summary>
+    public static string? Json(string eventKey, IReadOnlyDictionary<string, object?> vars, TimeZoneInfo? fuso)
+    {
+        var nomes = Nomes(eventKey);
+        if (nomes is null) return null;
+
+        var valores = new string[nomes.Count];
+        for (var i = 0; i < nomes.Count; i++) valores[i] = Valor(vars, nomes[i], fuso);
+        return JsonSerializer.Serialize(valores, OpcoesDeJson);
+    }
+
+    /// <summary>
+    /// Lê de volta o que <see cref="Json"/> gravou. Lista vazia quando a coluna está nula ou com
+    /// conteúdo inválido: quem envia decide o que fazer com isso, e nenhuma linha antiga estoura
+    /// exceção dentro do worker.
+    /// </summary>
+    public static IReadOnlyList<string> Ler(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return [];
+        try { return JsonSerializer.Deserialize<string[]>(json, OpcoesDeJson) ?? []; }
+        catch (JsonException) { return []; }
+    }
+
+    /// <summary>
+    /// Deixa um valor aceitável para a Meta: sem vazio, sem quebra de linha, sem tabulação, sem
+    /// sequência de espaços (ela recusa 4 seguidos) e dentro do teto. É a diferença entre a mensagem
+    /// sair e a Meta devolver erro para a mensagem inteira.
+    /// </summary>
+    public static string Sanear(string? valor)
+    {
+        if (string.IsNullOrWhiteSpace(valor)) return ValorAusente;
+
+        var sb = new StringBuilder(valor.Length);
+        foreach (var c in valor)
+        {
+            // \n, \r, \t e qualquer controle viram espaço; espaços repetidos colapsam em um só.
+            var ch = char.IsControl(c) || char.IsWhiteSpace(c) ? ' ' : c;
+            if (ch == ' ' && (sb.Length == 0 || sb[^1] == ' ')) continue;
+            sb.Append(ch);
+        }
+
+        var texto = sb.ToString().TrimEnd();
+        if (texto.Length == 0) return ValorAusente;
+        return texto.Length <= TamanhoMaximoDoValor
+            ? texto
+            : texto[..(TamanhoMaximoDoValor - 1)].TrimEnd() + "…";
+    }
+
+    private static string Valor(IReadOnlyDictionary<string, object?> vars, string nome, TimeZoneInfo? fuso)
+    {
+        var bruto = Buscar(vars, nome);
+        if (bruto is null && Alternativas.TryGetValue(nome, out var alternativa))
+            bruto = Buscar(vars, alternativa);
+
+        return Sanear(TemplateRenderer.Formatar(bruto, fuso));
+    }
+
+    /// <summary>Valor da variável, ou <c>null</c> quando ela não existe ou está vazia.</summary>
+    private static object? Buscar(IReadOnlyDictionary<string, object?> vars, string nome)
+    {
+        if (!vars.TryGetValue(nome, out var valor) || valor is null) return null;
+        return valor is string s && string.IsNullOrWhiteSpace(s) ? null : valor;
+    }
 }

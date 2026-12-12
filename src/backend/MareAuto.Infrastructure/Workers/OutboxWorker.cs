@@ -6,6 +6,7 @@ using MareAuto.Domain.Events;
 using MareAuto.Infrastructure.Data;
 using MareAuto.Infrastructure.Services.Common;
 using MareAuto.Infrastructure.Services.Messaging;
+using MareAuto.Infrastructure.Services.Meta;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -16,10 +17,18 @@ namespace MareAuto.Infrastructure.Workers;
 
 /// <summary>
 /// O ÚNICO lugar que envia WhatsApp (MSG-06; NOTIFICACOES §7). Tick de 15 s; por tenant: pesca até 50
-/// linhas <c>Pending</c>/<c>Retry</c> com <c>ScheduledFor &lt;= agora</c>, reserva cada uma
-/// (<c>Sending</c> + <c>Attempts+1</c>, uma por instância), confere a sessão, reconfere o opt-out,
-/// envia pelo <see cref="IWhatsAppSender"/> com pausa de 2–4 s e teto de 20/min — isso reduz o risco
-/// de o número ser bloqueado, que é o maior risco operacional do produto.
+/// linhas <c>Pending</c>/<c>Retry</c> com <c>ScheduledFor &lt;= agora</c>, pergunta ao
+/// <see cref="RoteadorDeWhatsApp"/> por onde cada uma sai, reserva (<c>Sending</c> +
+/// <c>Attempts+1</c>, uma por instância), confere o provedor escolhido, reconfere o opt-out, e
+/// envia com pausa de 2–4 s e teto de 20/min — isso reduz o risco de o número ser bloqueado, que é o
+/// maior risco operacional do produto.
+///
+/// <para>
+/// São DOIS provedores desde a entrada da Cloud API: mensagem de cliente vai por template aprovado
+/// na Meta quando a oficina a configurou, e grupo/equipe continuam na uazapi. O worker não escolhe
+/// nada disso — ele pergunta ao roteador e obedece, inclusive quando a resposta é "não há por onde:
+/// suprima com este motivo".
+/// </para>
 ///
 /// Retry em 1, 5 e 30 min; na 3ª falha a linha vira <c>Failed</c> e publica
 /// <c>integration.send_failed</c> (agregado em 30 min pelo dedupe da regra). <c>4xx</c> que não é 429
@@ -46,14 +55,22 @@ public sealed class OutboxWorker : BackgroundService
     private readonly IConfiguration _cfg;
     private readonly ILogger<OutboxWorker> _log;
 
-    /// <summary>Status da sessão em cache por tenant (não consultar a uazapi 50 vezes por lote).</summary>
-    private readonly ConcurrentDictionary<Guid, (WhatsAppStatus Status, DateTime Em)> _status = new();
+    /// <summary>
+    /// Status em cache por (tenant, provedor) — não consultar o provedor 50 vezes por lote. A chave
+    /// ganhou o provedor porque agora são dois: a sessão da uazapi pode estar fora e a Meta de pé,
+    /// e nesse caso a mensagem do cliente tem de sair.
+    /// </summary>
+    private readonly ConcurrentDictionary<(Guid Tenant, string Provedor), (WhatsAppStatus Status, DateTime Em)> _status = new();
 
-    /// <summary>Desde quando a sessão deste tenant está fora — base da tolerância de 30 min.</summary>
-    private readonly ConcurrentDictionary<Guid, DateTime> _foraDesde = new();
+    /// <summary>Desde quando este provedor está fora, por tenant — base da tolerância de 30 min.</summary>
+    private readonly ConcurrentDictionary<(Guid Tenant, string Provedor), DateTime> _foraDesde = new();
 
-    /// <summary>Horário dos últimos envios por tenant, para o teto de 20/min.</summary>
-    private readonly ConcurrentDictionary<Guid, Queue<DateTime>> _envios = new();
+    /// <summary>
+    /// Horário dos últimos envios por (tenant, provedor), para o teto de 20/min. Por provedor porque
+    /// o teto existe para não queimar a INSTÂNCIA da uazapi; a Meta tem limite próprio, muito maior,
+    /// e não faz sentido uma fila consumir a vaga da outra.
+    /// </summary>
+    private readonly ConcurrentDictionary<(Guid Tenant, string Provedor), Queue<DateTime>> _envios = new();
 
     private readonly Random _aleatorio = Random.Shared;
 
@@ -124,42 +141,71 @@ public sealed class OutboxWorker : BackgroundService
         sp.GetRequiredService<CurrentTenant>().Definir(tenantId);
 
         var db = sp.GetRequiredService<AppDbContext>();
-        var sender = sp.GetService<IWhatsAppSender>();
         var uow = sp.GetRequiredService<IUnitOfWork>();
         var lookup = sp.GetRequiredService<IMessagingLookup>();
 
-        if (sender is null)
+        var enviadores = sp.GetServices<IWhatsAppSender>().ToList();
+        if (enviadores.Count == 0)
         {
             _log.LogDebug("Nenhum IWhatsAppSender registrado (módulo integracoes ausente): fila do tenant {TenantId} intacta.", tenantId);
             return;
         }
 
-        var status = await StatusAsync(sender, tenantId, ct);
-        if (!status.Connected)
-        {
-            await TratarSessaoForaAsync(db, uow, tenantId, status, ct);
-            return;
-        }
-        _foraDesde.TryRemove(tenantId, out _);
+        // O roteador vem do contêiner quando alguém o registrou; senão é montado aqui com o que o
+        // contêiner tem. Assim o worker não depende de uma linha de registro para funcionar.
+        var roteador = sp.GetService<RoteadorDeWhatsApp>()
+                       ?? new RoteadorDeWhatsApp(
+                           enviadores,
+                           sp.GetRequiredService<ILoggerFactory>().CreateLogger<RoteadorDeWhatsApp>(),
+                           sp.GetService<IIntegrationSettingsReader>());
 
-        var ids = await CandidatosAsync(db, tenantId, ct);
-        foreach (var id in ids)
+        foreach (var candidato in await CandidatosAsync(db, tenantId, ct))
         {
             ct.ThrowIfCancellationRequested();
-            if (!await ReservarAsync(db, id, ct)) continue; // outra instância pegou esta linha
 
-            var mensagem = await db.OutboxMessages.IgnoreQueryFilters().FirstOrDefaultAsync(m => m.Id == id, ct);
+            var rota = roteador.Escolher(tenantId, candidato.Destination, candidato.CustomerId,
+                candidato.EventKey, candidato.TemplateParamsJson);
+
+            // Ninguém atende este canal: a linha morre com o motivo escrito, em vez de ser tentada
+            // num provedor que vai recusar (grupo na Meta é erro garantido).
+            if (rota.Enviador is null)
+            {
+                if (await SuprimirAsync(db, candidato.Id, rota.Motivo, ct))
+                    _log.LogWarning("Mensagem {Id} ({EventKey}) suprimida: {Motivo}", candidato.Id, candidato.EventKey, rota.Motivo);
+                continue;
+            }
+
+            var enviador = rota.Enviador;
+            var status = await StatusAsync(enviador, tenantId, ct);
+            if (!status.Connected)
+            {
+                // A linha FICA Pending: ninguém perde mensagem e nenhuma tentativa é gasta.
+                await TratarProvedorForaAsync(db, uow, tenantId, enviador, status, ct);
+                continue;
+            }
+            _foraDesde.TryRemove((tenantId, enviador.Provedor), out _);
+
+            if (!await ReservarAsync(db, candidato.Id, ct)) continue; // outra instância pegou esta linha
+
+            var mensagem = await db.OutboxMessages.IgnoreQueryFilters().FirstOrDefaultAsync(m => m.Id == candidato.Id, ct);
             if (mensagem is null) continue;
 
-            await AguardarVagaAsync(tenantId, ct);
-            await EnviarAsync(db, uow, lookup, sender, mensagem, ct);
+            await AguardarVagaAsync(tenantId, enviador.Provedor, ct);
+            await EnviarAsync(db, uow, lookup, rota, mensagem, ct);
             await PausarAsync(ct);
         }
     }
 
     // ───────────────────────── reserva (lock) ─────────────────────────
 
-    private static Task<List<Guid>> CandidatosAsync(AppDbContext db, Guid tenantId, CancellationToken ct)
+    /// <summary>
+    /// O mínimo para ROTEAR a linha antes de reservá-la: o roteador precisa saber a audiência
+    /// (destino + cliente), o evento e se os parâmetros do template estão gravados. A entidade
+    /// inteira só é carregada depois da reserva, como antes.
+    /// </summary>
+    private sealed record Candidato(Guid Id, string Destination, Guid? CustomerId, string EventKey, string? TemplateParamsJson);
+
+    private static Task<List<Candidato>> CandidatosAsync(AppDbContext db, Guid tenantId, CancellationToken ct)
     {
         var agora = DateTime.UtcNow;
         return db.OutboxMessages.IgnoreQueryFilters()
@@ -170,8 +216,37 @@ public sealed class OutboxWorker : BackgroundService
                         && m.Channel != OutboxChannel.Email)
             .OrderBy(m => m.ScheduledFor)
             .Take(TamanhoDoLote)
-            .Select(m => m.Id)
+            .Select(m => new Candidato(m.Id, m.Destination, m.CustomerId, m.EventKey, m.TemplateParamsJson))
             .ToListAsync(ct);
+    }
+
+    /// <summary>
+    /// Suprime a linha que nenhum provedor atende, com UM update condicional (como a reserva), e
+    /// SEM gastar tentativa: não houve tentativa, houve decisão. O motivo vai em <c>LastError</c>,
+    /// que é o que a Fila mostra.
+    ///
+    /// <para>
+    /// O motivo vai como <see cref="SuppressedReason.Cancelled"/> por falta de slot melhor no enum
+    /// (<c>SuppressedReason</c> nasceu para consentimento, dedupe e teto; "canal sem provedor" não
+    /// existe lá). Quem for acrescentar o valor novo mexe no Domain e na migration — a frase em
+    /// <c>LastError</c> já diz a verdade inteira.
+    /// </para>
+    /// </summary>
+    public static async Task<bool> SuprimirAsync(AppDbContext db, Guid id, string motivo, CancellationToken ct)
+    {
+        var afetadas = await db.OutboxMessages.IgnoreQueryFilters()
+            .Where(m => m.Id == id && (m.Status == OutboxStatus.Pending || m.Status == OutboxStatus.Retry))
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(m => m.Status, OutboxStatus.Suppressed)
+                .SetProperty(m => m.SuppressedReason, SuppressedReason.Cancelled)
+                .SetProperty(m => m.LastError, Corta(motivo, 400))
+                .SetProperty(m => m.UpdatedAt, DateTime.UtcNow), ct);
+
+        if (afetadas == 0) return false;
+
+        var rastreada = db.ChangeTracker.Entries<OutboxMessage>().FirstOrDefault(e => e.Entity.Id == id);
+        if (rastreada is not null) await rastreada.ReloadAsync(ct);
+        return true;
     }
 
     /// <summary>
@@ -197,9 +272,11 @@ public sealed class OutboxWorker : BackgroundService
 
     // ───────────────────────── envio ─────────────────────────
 
-    private async Task EnviarAsync(AppDbContext db, IUnitOfWork uow, IMessagingLookup lookup, IWhatsAppSender sender,
-        OutboxMessage mensagem, CancellationToken ct)
+    private async Task EnviarAsync(AppDbContext db, IUnitOfWork uow, IMessagingLookup lookup,
+        RoteadorDeWhatsApp.Rota rota, OutboxMessage mensagem, CancellationToken ct)
     {
+        var sender = rota.Enviador!;
+
         // Opt-out reconferido no momento do envio (MSG-06): o cliente pode ter pedido para sair
         // DEPOIS de a mensagem entrar na fila.
         if (mensagem.CustomerId is Guid customerId)
@@ -222,10 +299,11 @@ public sealed class OutboxWorker : BackgroundService
         SendResult resultado;
         try
         {
-            resultado = mensagem.Channel == OutboxChannel.WhatsAppMedia && mensagem.MediaUrl is { Length: > 0 }
-                ? await sender.SendMediaAsync(mensagem.TenantId, mensagem.Destination,
-                    new MediaMessage(mensagem.MediaUrl, mensagem.MediaType ?? "image", mensagem.Body, mensagem.MediaName), ct)
-                : await sender.SendTextAsync(mensagem.TenantId, mensagem.Destination, mensagem.Body, ct);
+            resultado = rota.PorTemplate
+                ? await sender.SendTemplateAsync(mensagem.TenantId, mensagem.Destination, PedidoDe(rota, mensagem), ct)
+                : mensagem.Channel == OutboxChannel.WhatsAppMedia && mensagem.MediaUrl is { Length: > 0 }
+                    ? await sender.SendMediaAsync(mensagem.TenantId, mensagem.Destination, Midia(mensagem)!, ct)
+                    : await sender.SendTextAsync(mensagem.TenantId, mensagem.Destination, mensagem.Body, ct);
         }
         catch (Exception ex)
         {
@@ -246,8 +324,33 @@ public sealed class OutboxWorker : BackgroundService
 
         // CommitAsync: salva a linha e despacha o evento de falha na MESMA transação.
         await uow.CommitAsync(ct);
-        RegistrarEnvio(mensagem.TenantId);
+        RegistrarEnvio(mensagem.TenantId, sender.Provedor);
     }
+
+    /// <summary>
+    /// O pedido de template: nome aprovado (escolhido pelo <c>eventKey</c>), os parâmetros na ordem
+    /// em que o despachante os gravou, o corpo já renderizado — que é o que um provedor de texto
+    /// livre envia e o que a tela de Mensagens mostra — e a mídia do cabeçalho quando a linha tem.
+    ///
+    /// <para>
+    /// <c>ParametroDoBotao</c> vai nulo: o token do botão de URL não existe na linha da fila (o
+    /// <c>OutboxMessage</c> guarda destino, corpo e mídia, não os links do evento). Os 9 templates
+    /// com botão de URL precisam dele, e dar o token a eles é mudança de ENTIDADE (coluna nova +
+    /// migration), fora do alcance de quem só roteia. Até lá, quem envia decide o que fazer com o
+    /// botão sem sufixo.
+    /// </para>
+    /// </summary>
+    private static PedidoDeTemplate PedidoDe(RoteadorDeWhatsApp.Rota rota, OutboxMessage mensagem) =>
+        new(rota.NomeDoTemplate!,
+            TemplatesDaMeta.Idioma,
+            ParametrosDaMeta.Ler(mensagem.TemplateParamsJson),
+            mensagem.Body,
+            Midia(mensagem));
+
+    private static MediaMessage? Midia(OutboxMessage m) =>
+        m.Channel == OutboxChannel.WhatsAppMedia && m.MediaUrl is { Length: > 0 } url
+            ? new MediaMessage(url, m.MediaType ?? "image", m.Body, m.MediaName)
+            : null;
 
     /// <summary>Aplica o resultado (NOTIFICACOES §7-e). Público para o teste de retry.</summary>
     public static void Marcar(OutboxMessage mensagem, SendResult resultado)
@@ -291,29 +394,35 @@ public sealed class OutboxWorker : BackgroundService
 
     private async Task<WhatsAppStatus> StatusAsync(IWhatsAppSender sender, Guid tenantId, CancellationToken ct)
     {
-        if (_status.TryGetValue(tenantId, out var cache) && DateTime.UtcNow - cache.Em < CacheDeStatus)
+        var chave = (tenantId, sender.Provedor);
+        if (_status.TryGetValue(chave, out var cache) && DateTime.UtcNow - cache.Em < CacheDeStatus)
             return cache.Status;
 
         WhatsAppStatus status;
         try { status = await sender.GetStatusAsync(tenantId, ct); }
         catch (Exception ex)
         {
-            _log.LogWarning(ex, "Não deu para consultar o status do WhatsApp do tenant {TenantId}.", tenantId);
+            _log.LogWarning(ex, "Não deu para consultar o status do WhatsApp ({Provedor}) do tenant {TenantId}.",
+                sender.Provedor, tenantId);
             status = new WhatsAppStatus(true, "unknown", null, ex.Message);
         }
 
-        _status[tenantId] = (status, DateTime.UtcNow);
+        _status[chave] = (status, DateTime.UtcNow);
         return status;
     }
 
     /// <summary>
-    /// Sessão fora: as linhas FICAM <c>Pending</c> (ninguém perde mensagem e nenhuma tentativa é
-    /// gasta). Passados 30 min, avisa o dono uma vez (o dedupe de 6 h da regra segura o resto).
+    /// Provedor fora: as linhas FICAM <c>Pending</c> (ninguém perde mensagem e nenhuma tentativa é
+    /// gasta). Passados 30 min, avisa o dono uma vez por provedor — e o relógio recomeça, para o
+    /// aviso não repetir a cada linha do lote.
     /// </summary>
-    private async Task TratarSessaoForaAsync(AppDbContext db, IUnitOfWork uow, Guid tenantId, WhatsAppStatus status, CancellationToken ct)
+    private async Task TratarProvedorForaAsync(AppDbContext db, IUnitOfWork uow, Guid tenantId,
+        IWhatsAppSender sender, WhatsAppStatus status, CancellationToken ct)
     {
-        var desde = _foraDesde.GetOrAdd(tenantId, DateTime.UtcNow);
+        var chave = (tenantId, sender.Provedor);
+        var desde = _foraDesde.GetOrAdd(chave, DateTime.UtcNow);
         if (DateTime.UtcNow - desde < ToleranciaDeSessaoFora) return;
+        _foraDesde[chave] = DateTime.UtcNow;
 
         var pendentes = await db.OutboxMessages.IgnoreQueryFilters()
             .CountAsync(m => m.TenantId == tenantId && m.Status == OutboxStatus.Pending, ct);
@@ -321,7 +430,7 @@ public sealed class OutboxWorker : BackgroundService
         db.AddEvent(new GenericDomainEvent("integration.session_down", tenantId, "IntegrationSetting", Guid.Empty,
             new Dictionary<string, object?>
             {
-                ["integracao.nome"] = "WhatsApp (uazapi)",
+                ["integracao.nome"] = $"WhatsApp ({sender.Provedor})",
                 ["integracao.erro"] = status.Configured ? status.State : "não configurado",
                 ["fila.pendentes"] = pendentes,
                 [DomainEventKeys.Link] = "/integracoes",
@@ -333,9 +442,9 @@ public sealed class OutboxWorker : BackgroundService
     // ───────────────────────── ritmo ─────────────────────────
 
     /// <summary>Espera até caber no teto de 20 envios por minuto (a fila espera, não descarta).</summary>
-    private async Task AguardarVagaAsync(Guid tenantId, CancellationToken ct)
+    private async Task AguardarVagaAsync(Guid tenantId, string provedor, CancellationToken ct)
     {
-        var fila = _envios.GetOrAdd(tenantId, _ => new Queue<DateTime>());
+        var fila = _envios.GetOrAdd((tenantId, provedor), _ => new Queue<DateTime>());
         lock (fila)
         {
             var limite = DateTime.UtcNow.AddMinutes(-1);
@@ -355,9 +464,9 @@ public sealed class OutboxWorker : BackgroundService
         }
     }
 
-    private void RegistrarEnvio(Guid tenantId)
+    private void RegistrarEnvio(Guid tenantId, string provedor)
     {
-        var fila = _envios.GetOrAdd(tenantId, _ => new Queue<DateTime>());
+        var fila = _envios.GetOrAdd((tenantId, provedor), _ => new Queue<DateTime>());
         lock (fila) fila.Enqueue(DateTime.UtcNow);
     }
 

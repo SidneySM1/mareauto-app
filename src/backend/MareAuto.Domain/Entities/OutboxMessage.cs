@@ -29,6 +29,25 @@ public class OutboxMessage : TenantEntity
     public Guid? CustomerId { get; set; }
     public Guid? TemplateId { get; set; }
 
+    /// <summary>
+    /// Os valores das variáveis do template, EM ORDEM, como JSON (<c>["Ana","Civic","#91"]</c>).
+    /// Nulo quando o envio não é por template.
+    /// </summary>
+    /// <remarks>
+    /// Existe porque <see cref="Body"/> guarda o texto JÁ RENDERIZADO, e da Cloud API da Meta a
+    /// gente não manda texto: manda o nome do template aprovado mais os parâmetros, que ela
+    /// substitui do lado dela. Do texto pronto não há como extrair os valores de volta — "Oi,
+    /// Ana!" não diz onde acabava a variável.
+    ///
+    /// Quem preenche é o <c>NotificationDispatcher</c>, no mesmo ponto em que renderiza o corpo,
+    /// porque é ali que o dicionário de variáveis ainda existe. Depois dali, a informação some.
+    ///
+    /// O <see cref="Body"/> CONTINUA sendo gravado: é o que a uazapi envia, é o que a tela de
+    /// Mensagens mostra na prévia, e é o que sobra de legível quando alguém for entender, meses
+    /// depois, o que o cliente recebeu.
+    /// </remarks>
+    public string? TemplateParamsJson { get; set; }
+
     /// <summary>Conta no teto semanal e exige opt-in (NOTIFICACOES §0 item 2).</summary>
     public bool IsMarketing { get; set; }
 

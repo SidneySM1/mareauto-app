@@ -2872,6 +2872,10 @@ namespace MareAuto.Infrastructure.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("template_id");
 
+                    b.Property<string>("TemplateParamsJson")
+                        .HasColumnType("text")
+                        .HasColumnName("template_params_json");
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");

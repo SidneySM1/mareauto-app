@@ -42,6 +42,17 @@ public sealed record IntegrationSnapshot<TConfig, TSecrets>(
 public static class IntegrationProviders
 {
     public const string Uazapi = "uazapi";
+
+    /// <summary>
+    /// WhatsApp Cloud API oficial da Meta. CONVIVE com a uazapi, não a substitui: a Cloud API
+    /// não envia para GRUPO, então o canal de grupo e o de equipe continuam na uazapi de
+    /// qualquer jeito. O que migra é a mensagem para o CLIENTE.
+    ///
+    /// A diferença que manda no desenho: na uazapi (sessão) qualquer texto vai a qualquer hora;
+    /// na Meta, toda mensagem que a oficina INICIA precisa de um template aprovado. Os 27
+    /// eventos de cliente são todos proativos, logo todos passam por template.
+    /// </summary>
+    public const string Meta = "meta";
     public const string KyLlm = "kyllm";
     public const string Plate = "plate";
     public const string Fipe = "fipe";
@@ -54,5 +65,5 @@ public static class IntegrationProviders
     public const string WebPush = "webpush";
 
     public static readonly IReadOnlyList<string> Todos =
-        [Uazapi, KyLlm, Plate, Fipe, Images, Pix, Storage, Email, Fiscal, Webhooks, WebPush];
+        [Uazapi, Meta, KyLlm, Plate, Fipe, Images, Pix, Storage, Email, Fiscal, Webhooks, WebPush];
 }

@@ -1,0 +1,171 @@
+using MareAuto.Domain.Abstractions;
+using MareAuto.Domain.Common;
+using MareAuto.Domain.Entities;
+using MareAuto.Infrastructure.Services.Meta;
+using Microsoft.Extensions.Logging;
+
+namespace MareAuto.Infrastructure.Services.Messaging;
+
+/// <summary>
+/// Decide POR ONDE cada linha da fila sai, agora que existem dois provedores de WhatsApp
+/// (<c>docs/meta-templates.md</c> §7.6). Não é substituição de um pelo outro, é roteamento por canal:
+///
+/// <list type="bullet">
+///   <item><b>Cliente</b> → Cloud API da Meta, por TEMPLATE aprovado, quando a integração
+///   <c>meta</c> está configurada e habilitada; senão, uazapi em texto livre. O sistema não pode
+///   parar de mandar mensagem porque a Meta não foi configurada.</item>
+///   <item><b>Grupo</b> → SEMPRE uazapi, porque a Cloud API não envia para grupo
+///   (<see cref="IWhatsAppSender.AtendeGrupo"/> é falso nela). Sem uazapi atendendo, a mensagem é
+///   suprimida com o motivo escrito — nunca tentada na Meta, que é erro garantido.</item>
+///   <item><b>Equipe</b> → uazapi. São números de funcionário e não há template aprovado para eles;
+///   o catálogo da Meta cobre só as 28 mensagens ao cliente.</item>
+/// </list>
+///
+/// <para>
+/// A escolha é por <see cref="IWhatsAppSender.Provedor"/> sobre <c>IEnumerable&lt;IWhatsAppSender&gt;</c>,
+/// como <c>PlateLookupService</c> e <c>PaymentChargeService</c> já fazem com os provedores deles:
+/// com duas implementações registradas, injetar uma só deixa de servir.
+/// </para>
+/// </summary>
+public sealed class RoteadorDeWhatsApp
+{
+    /// <summary>
+    /// Quem recebe. <c>OutboxChannel</c> diz só a FORMA (texto, mídia, e-mail), então a audiência sai
+    /// de onde a linha foi gravada: JID de grupo no destino → grupo; <c>CustomerId</c> preenchido →
+    /// cliente; o resto → equipe. É a mesma leitura que o <c>NotificationDispatcher</c> grava na
+    /// chave de dedupe.
+    /// </summary>
+    public enum Audiencia
+    {
+        Cliente,
+        Equipe,
+        Grupo,
+    }
+
+    /// <summary>
+    /// O caminho escolhido. <see cref="Enviador"/> nulo significa SUPRIMIR, e <see cref="Motivo"/>
+    /// é a frase que a Fila mostra — ninguém descobre depois por que a mensagem não saiu.
+    /// </summary>
+    public sealed record Rota(IWhatsAppSender? Enviador, Audiencia Audiencia, string? NomeDoTemplate, string Motivo)
+    {
+        /// <summary>Envia com <c>SendTemplateAsync</c> e o nome aprovado (único jeito na Meta).</summary>
+        public bool PorTemplate => Enviador is not null && NomeDoTemplate is not null;
+
+        /// <summary>Não há por onde mandar: a linha nasce (ou morre) suprimida com o motivo.</summary>
+        public bool Suprimir => Enviador is null;
+    }
+
+    private readonly IReadOnlyList<IWhatsAppSender> _enviadores;
+    private readonly IIntegrationSettingsReader? _integracoes;
+    private readonly ILogger<RoteadorDeWhatsApp> _log;
+
+    public RoteadorDeWhatsApp(
+        IEnumerable<IWhatsAppSender> enviadores,
+        ILogger<RoteadorDeWhatsApp> log,
+        IIntegrationSettingsReader? integracoes = null)
+    {
+        _enviadores = enviadores as IReadOnlyList<IWhatsAppSender> ?? enviadores.ToList();
+        _log = log;
+        _integracoes = integracoes;
+    }
+
+    /// <summary>Há algum provedor registrado (sem o módulo <c>integracoes</c> não há nenhum).</summary>
+    public bool TemEnviador => _enviadores.Count > 0;
+
+    public static Audiencia AudienciaDe(OutboxMessage mensagem) =>
+        AudienciaDe(mensagem.Destination, mensagem.CustomerId);
+
+    public static Audiencia AudienciaDe(string destino, Guid? customerId) =>
+        Telefone.EhGrupo(destino) ? Audiencia.Grupo
+        : customerId is not null ? Audiencia.Cliente
+        : Audiencia.Equipe;
+
+    public Rota Escolher(OutboxMessage mensagem) =>
+        Escolher(mensagem.TenantId, mensagem.Destination, mensagem.CustomerId, mensagem.EventKey, mensagem.TemplateParamsJson);
+
+    /// <summary>
+    /// A decisão. <paramref name="templateParamsJson"/> entra porque template sem parâmetro é envio
+    /// recusado pela Meta: linha gravada antes desta migração (ou por um caminho que não passa pelo
+    /// despachante) não tem os valores, e sai pela uazapi, onde o <c>Body</c> renderizado basta.
+    /// </summary>
+    public Rota Escolher(Guid tenantId, string destino, Guid? customerId, string eventKey, string? templateParamsJson)
+    {
+        var audiencia = AudienciaDe(destino, customerId);
+        var sessao = Sessao();
+
+        if (audiencia is Audiencia.Grupo)
+        {
+            if (sessao is null || !sessao.AtendeGrupo)
+                return Suprimida(audiencia,
+                    "O grupo da oficina só recebe pela uazapi, e nenhum provedor de sessão está ativo. " +
+                    "A Cloud API da Meta não envia para grupo.");
+
+            if (_integracoes is not null && !_integracoes.IsConfigured(tenantId, IntegrationProviders.Uazapi))
+                return Suprimida(audiencia,
+                    "A integração uazapi está desligada nesta oficina, e o grupo só sai por ela — " +
+                    "a Cloud API da Meta não envia para grupo. Ligue a uazapi em Integrações › WhatsApp.");
+
+            return new Rota(sessao, audiencia, null, "Grupo da oficina pela uazapi.");
+        }
+
+        if (audiencia is Audiencia.Cliente && MetaHabilitada(tenantId) is { } meta)
+        {
+            var template = TemplatesDaMeta.PorEventKey(eventKey);
+            if (template is null)
+            {
+                // Evento sem template aprovado NÃO pode sumir em silêncio. Cai na uazapi, que manda
+                // texto livre e já mandava este evento antes da migração: o cliente recebe o aviso.
+                // Suprimir aqui seria apagar a mensagem por causa de uma lacuna do catálogo, e um
+                // aviso de OS pronta não pode depender de um ciclo de aprovação da Meta.
+                _log.LogWarning(
+                    "Evento {EventKey} não tem template aprovado na Meta: a mensagem ao cliente sai pela uazapi.",
+                    eventKey);
+            }
+            else if (ParametrosDaMeta.Ler(templateParamsJson).Count == 0)
+            {
+                _log.LogWarning(
+                    "Mensagem de {EventKey} sem TemplateParamsJson: sai pela uazapi, porque template sem parâmetro a Meta recusa.",
+                    eventKey);
+            }
+            else
+            {
+                return new Rota(meta, audiencia, template.Nome, $"Cliente pela Meta, template {template.Nome}.");
+            }
+        }
+
+        if (sessao is null)
+            return Suprimida(audiencia,
+                audiencia is Audiencia.Cliente
+                    ? "Nenhum provedor de WhatsApp atende o cliente: a Meta não está configurada e não há sessão uazapi ativa."
+                    : "Nenhum provedor de WhatsApp atende a equipe: o aviso da equipe sai pela uazapi, que não está ativa.");
+
+        return new Rota(sessao, audiencia, null,
+            audiencia is Audiencia.Cliente
+                ? "Cliente pela uazapi (a Meta não está configurada ou o evento não tem template)."
+                : "Equipe pela uazapi.");
+    }
+
+    /// <summary>
+    /// O enviador da Meta, só quando a oficina configurou E habilitou a integração <c>meta</c>.
+    /// Sem o módulo de integrações (<see cref="_integracoes"/> nulo) a resposta é não: na dúvida vale
+    /// a uazapi, que manda texto livre e não depende de template aprovado.
+    /// </summary>
+    private IWhatsAppSender? MetaHabilitada(Guid tenantId)
+    {
+        var meta = _enviadores.FirstOrDefault(e =>
+            string.Equals(e.Provedor, IntegrationProviders.Meta, StringComparison.OrdinalIgnoreCase));
+
+        if (meta is null || _integracoes is null) return null;
+        return _integracoes.IsConfigured(tenantId, IntegrationProviders.Meta) ? meta : null;
+    }
+
+    /// <summary>
+    /// O provedor de sessão: a uazapi pelo nome e, se um dia houver outra, qualquer um que atenda
+    /// grupo — é o que caracteriza uma sessão de WhatsApp comum.
+    /// </summary>
+    private IWhatsAppSender? Sessao() =>
+        _enviadores.FirstOrDefault(e => string.Equals(e.Provedor, IntegrationProviders.Uazapi, StringComparison.OrdinalIgnoreCase))
+        ?? _enviadores.FirstOrDefault(e => e.AtendeGrupo);
+
+    private static Rota Suprimida(Audiencia audiencia, string motivo) => new(null, audiencia, null, motivo);
+}

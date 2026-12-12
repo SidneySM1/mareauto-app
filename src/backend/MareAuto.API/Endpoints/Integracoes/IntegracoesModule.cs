@@ -2,6 +2,8 @@ using MareAuto.Domain.Abstractions;
 using MareAuto.Infrastructure.Data.Seed;
 using MareAuto.Infrastructure.Services.Ai;
 using MareAuto.Infrastructure.Services.Integrations;
+using MareAuto.Infrastructure.Services.Messaging;
+using MareAuto.Infrastructure.Services.Meta;
 using MareAuto.Infrastructure.Services.Payments;
 using MareAuto.Infrastructure.Services.Security;
 using MareAuto.Infrastructure.Services.Storage;
@@ -56,9 +58,33 @@ public static class IntegracoesModule
         services.AddScoped<IntegrationSettingsService>();
         services.AddScoped<IntegrationTester>();
 
-        // ── WhatsApp: uazapi é a ÚNICA implementação da v1 (PLANO §6 decisão 55) ──
+        // ── WhatsApp: DOIS provedores, e cada um faz uma coisa ──────────────
+        //
+        // A Cloud API da Meta manda para o CLIENTE, com template aprovado. A uazapi (sessão)
+        // responde pelo GRUPO da oficina e pelos avisos de equipe, porque a Cloud API **não
+        // envia para grupo** — não é redundância, é a única que atende aquele canal.
+        //
+        // A ORDEM AQUI É CARREGADA DE SENTIDO, e é o tipo de coisa que não dá erro quando está
+        // errada. Com duas implementações registradas, `GetRequiredService<IWhatsAppSender>()`
+        // devolve a ÚLTIMA. Vários chamadores ainda pedem assim — o worker de saúde da
+        // integração, o testador, o Radar e os endpoints de Integrações — e todos eles querem
+        // falar de SESSÃO: estado do pareamento, lista de grupos, QR code. Se a Meta ficasse por
+        // último, a tela de Integrações passaria a perguntar o estado da sessão para quem não
+        // tem sessão, e a lista de grupos voltaria vazia sem nenhum erro.
+        //
+        // Quem precisa escolher de verdade usa o `RoteadorDeWhatsApp`, que recebe
+        // `IEnumerable<IWhatsAppSender>` e decide pelo público da mensagem.
+        services.AddHttpClient(MetaCloudClient.HttpClientName, c => c.Timeout = MetaCloudClient.Timeout)
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
+            .ConfigureHttpClient(c => c.DefaultRequestHeaders.UserAgent.ParseAdd("MareAuto/1.0"));
+
+        services.AddScoped<MetaCloudClient>();
+        services.AddScoped<IWhatsAppSender, MetaWhatsAppSender>();
+
         services.AddScoped<IUazapiClient, UazapiClient>();
-        services.AddScoped<IWhatsAppSender, UazapiWhatsAppSender>();
+        services.AddScoped<IWhatsAppSender, UazapiWhatsAppSender>();   // por último: é o padrão de quem pede um só
+
+        services.AddScoped<RoteadorDeWhatsApp>();
 
         // ── IA ──────────────────────────────────────────────────────────────
         services.AddSingleton<IAiCallLogger, AiCallLogger>();

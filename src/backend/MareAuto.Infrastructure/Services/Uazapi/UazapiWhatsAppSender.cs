@@ -31,8 +31,26 @@ public sealed class UazapiWhatsAppSender : IWhatsAppSender
         _log = log;
     }
 
+    public string Provedor => IntegrationProviders.Uazapi;
+
+    /// <summary>
+    /// A uazapi FALA COM GRUPO, e é por isso que ela continua no sistema depois da Meta entrar:
+    /// a Cloud API não tem envio para grupo, nem vai ter. O aviso da equipe no grupo da oficina
+    /// depende daqui.
+    /// </summary>
+    public bool AtendeGrupo => true;
+
     public Task<SendResult> SendTextAsync(Guid tenantId, string destination, string text, CancellationToken ct) =>
         ExecutarAsync(tenantId, () => _uazapi.SendTextAsync(tenantId, destination, text, ct));
+
+    /// <summary>
+    /// Sessão não conhece template: manda o corpo já renderizado, que é exatamente o que este
+    /// provedor sempre fez. Com mídia, manda a mídia com o corpo de legenda.
+    /// </summary>
+    public Task<SendResult> SendTemplateAsync(Guid tenantId, string destination, PedidoDeTemplate pedido, CancellationToken ct) =>
+        pedido.Midia is { } midia
+            ? SendMediaAsync(tenantId, destination, midia with { Caption = midia.Caption ?? pedido.CorpoRenderizado }, ct)
+            : SendTextAsync(tenantId, destination, pedido.CorpoRenderizado, ct);
 
     public Task<SendResult> SendMediaAsync(Guid tenantId, string destination, MediaMessage media, CancellationToken ct) =>
         ExecutarAsync(tenantId, () => _uazapi.SendMediaAsync(tenantId, destination, media, ct));

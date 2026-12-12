@@ -18,6 +18,15 @@ namespace MareAuto.Infrastructure.Services.Messaging;
 /// <item>responde <c>200</c> sempre, inclusive com <c>tenantKey</c> inválido, para não vazar quais
 ///   oficinas existem.</item>
 /// </list>
+///
+/// <b>Não é mais só da uazapi.</b> A interpretação (opt-out, confirmação, aprovação) vive em
+/// <see cref="ProcessarMensagemAsync"/>, que recebe número e conteúdo JÁ extraídos. A Cloud API da
+/// Meta tem outro formato de envelope — lido em <c>Services/Meta/WebhookDaMeta.cs</c> — e entra por
+/// essa porta. O ganho é justamente não haver segunda cópia das palavras: o
+/// <c>button.payload</c> de um template da Meta normalizado é comparado com as MESMAS
+/// <see cref="PalavrasDeAprovacao"/>, de modo que um botão escrito "Aprovar tudo" que entrega
+/// <c>APROVO</c> aprova igual ao APROVO digitado — e <c>SIM</c> continua não aprovando em nenhum
+/// dos dois canais.
 /// </summary>
 public sealed class InboundWebhookService
 {
@@ -73,6 +82,24 @@ public sealed class InboundWebhookService
         }
 
         var (numero, texto) = Varrer(corpoCru);
+        return await ProcessarMensagemAsync(tenant, numero, texto, corpoCru, ct);
+    }
+
+    /// <summary>
+    /// A interpretação propriamente dita, com número e conteúdo já extraídos — é por aqui que entra
+    /// o webhook da Meta, cujo envelope é outro (<c>entry[].changes[].value.messages[]</c>) e cujo
+    /// conteúdo pode ser o <c>payload</c> de um botão em vez de texto digitado.
+    ///
+    /// <paramref name="conteudo"/> é tratado exatamente como texto digitado: normalizado com
+    /// <c>Trim().ToUpperInvariant()</c> e comparado com as mesmas listas de palavras. Nenhuma lista
+    /// mudou para o botão existir — nem precisa, porque na Cloud API o rótulo que o cliente lê e o
+    /// payload que chega ao backend são campos separados.
+    ///
+    /// Não dá <c>SaveChanges</c>: quem chama usa o <c>IUnitOfWork</c>.
+    /// </summary>
+    public async Task<Resultado> ProcessarMensagemAsync(Tenant tenant, string? numero, string? conteudo,
+        string corpoCru, CancellationToken ct)
+    {
         var telefone = Telefone.Normalizar(numero);
         var agora = DateTime.UtcNow;
 
@@ -80,7 +107,7 @@ public sealed class InboundWebhookService
         {
             TenantId = tenant.Id,
             FromNumber = telefone ?? (numero ?? string.Empty),
-            Text = texto,
+            Text = conteudo,
             ReceivedAt = agora,
             RawJson = Json(corpoCru),
             Interpretation = InboundMessage.InterpretacaoNenhuma,
@@ -89,7 +116,7 @@ public sealed class InboundWebhookService
 
         if (telefone is null)
         {
-            // Evento de status/entrega da própria uazapi, não mensagem de cliente: guardado e pronto.
+            // Evento de status/entrega do provedor, não mensagem de cliente: guardado e pronto.
             entrada.ProcessedAt = agora;
             return new Resultado(true, entrada.Id, entrada.Interpretation);
         }
@@ -110,7 +137,11 @@ public sealed class InboundWebhookService
         // então texto nulo dá palavra vazia e nunca casa com APROVO. Mas provar isso exige ler
         // duas linhas distantes e confiar que ninguém vai mexer em nenhuma delas; o aviso some
         // de verdade quando o tipo diz o que o código já garante.
-        var recebido = texto ?? string.Empty;
+        //
+        // `conteudo` é o texto digitado na uazapi e, na Meta, o `button.payload` do template. Daqui
+        // para baixo o código não sabe (nem precisa saber) de qual dos dois veio: é a normalização
+        // única que faz o botão "Aprovar tudo" valer como a palavra APROVO.
+        var recebido = conteudo ?? string.Empty;
         var palavra = recebido.Trim().ToUpperInvariant();
 
         // SAIR / PARAR exatamente: opt-out de marketing (o restante da interpretação é fase 2).

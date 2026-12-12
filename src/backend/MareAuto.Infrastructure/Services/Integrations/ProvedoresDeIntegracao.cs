@@ -283,3 +283,68 @@ public sealed class WebhooksSecrets
 public sealed class ConfigVazia;
 
 public sealed class SegredosVazios;
+
+// ───────────────────────── WhatsApp Cloud API (Meta) ─────────────────────────
+// Acrescentado pelo cliente da Meta (INTEGRACOES §1-b). CONVIVE com a uazapi: a Cloud API não
+// envia para GRUPO, então o canal de grupo e o de equipe continuam na uazapi. O que migra é a
+// mensagem para o CLIENTE — e lá toda mensagem iniciada pela oficina exige template aprovado.
+
+/// <summary>
+/// Configuração não secreta da Cloud API. <see cref="PhoneNumberId"/> é o id do número de
+/// telefone (o que vai no caminho do <c>POST .../messages</c>), não o telefone em si.
+/// </summary>
+public sealed class MetaConfig
+{
+    /// <summary>Versão usada quando a oficina não informa nada. Subir isto é decisão consciente.</summary>
+    public const string ApiVersionPadrao = "v21.0";
+
+    /// <summary>
+    /// <c>phone_number_id</c> do WhatsApp Manager — só dígitos. É o que identifica o remetente;
+    /// sem ele não existe envio.
+    /// </summary>
+    public string? PhoneNumberId { get; set; }
+
+    /// <summary>
+    /// Id da conta (WABA). OPCIONAL para enviar: só é necessário para administrar template
+    /// (<c>POST /{waba-id}/message_templates</c>). Fica guardado aqui para a tela de Integrações
+    /// mostrar de qual conta é o número, e para quando a submissão dos 28 templates for feita.
+    /// </summary>
+    public string? WabaId { get; set; }
+
+    public string ApiVersion { get; set; } = ApiVersionPadrao;
+
+    /// <summary>
+    /// A versão a usar de fato: vazio ou fora do formato <c>v{maior}.{menor}</c> cai no padrão.
+    /// A validação não é preciosismo — este valor entra no CAMINHO da URL, e texto livre ali
+    /// viraria um jeito de a configuração apontar o cliente para outra rota da Graph API.
+    /// </summary>
+    public string VersaoEfetiva => global::MareAuto.Infrastructure.Services.Meta.MetaCloudClient.VersaoValida(ApiVersion);
+}
+
+/// <summary>
+/// Segredos da Cloud API — decifrados pelo mesmo caminho da uazapi (<c>IntegrationSettingsReader</c>)
+/// e nunca devolvidos pelo <c>GET /api/integracoes</c>, que mostra só o resumo mascarado.
+/// </summary>
+public sealed class MetaSecrets
+{
+    /// <summary>
+    /// Token de acesso do app/usuário de sistema (<c>Authorization: Bearer</c>). Token de usuário
+    /// de sistema não expira; token temporário do painel expira em 24 h e devolve 401 — é o erro
+    /// de configuração mais comum aqui, e por isso não se repete o envio.
+    /// </summary>
+    public string? Token { get; set; }
+
+    /// <summary>
+    /// <c>App Secret</c>, usado só para conferir a assinatura <c>X-Hub-Signature-256</c> dos
+    /// webhooks de entrada. Não participa de nenhum envio; mora aqui porque é segredo do mesmo
+    /// provedor.
+    /// </summary>
+    public string? AppSecret { get; set; }
+
+    /// <summary>
+    /// O token que a Meta devolve no <c>GET</c> de verificação do webhook. Segredo e não
+    /// configuração: quem o conhece consegue fazer a Meta aceitar uma URL de webhook como sendo
+    /// desta oficina.
+    /// </summary>
+    public string? WebhookVerifyToken { get; set; }
+}

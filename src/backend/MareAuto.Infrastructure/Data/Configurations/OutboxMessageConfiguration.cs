@@ -19,6 +19,9 @@ public sealed class OutboxMessageConfiguration : IEntityTypeConfiguration<Outbox
         b.Property(m => m.EventKey).HasMaxLength(60).IsRequired();
         b.Property(m => m.EntityType).HasMaxLength(40);
         b.Property(m => m.DedupeKey).HasMaxLength(200).IsRequired();
+        // Parâmetros do template da Meta em JSON (ParametrosDaMeta): sem teto de tamanho, como o
+        // Body — são até 7 valores de até 800 caracteres, e a coluna é lida inteira ou não é lida.
+        b.Property(m => m.TemplateParamsJson).HasColumnType("text");
         b.Property(m => m.Status).HasConversion<string>().HasMaxLength(20);
         b.Property(m => m.SuppressedReason).HasConversion<string>().HasMaxLength(20);
         b.Property(m => m.LastError).HasMaxLength(400);
