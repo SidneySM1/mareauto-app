@@ -3,13 +3,17 @@ name: Testes e imagem
 # Testa e publica a imagem do backend. NÃO faz deploy: quem implanta é o `neohub`, que é onde
 # mora o compose — o mesmo arranjo do Assinko e do Koryum.
 #
-# O build acontece AQUI, e não na EC2, porque a máquina de staging é compartilhada com vários
+# O build acontece AQUI, e não na EC2, porque a máquina da AWS é compartilhada com vários
 # sistemas: compilar .NET lá rouba CPU de todo mundo por minutos a cada deploy.
+# `main` é a branch do projeto, e a única que sai desta máquina. `staging` existe só no
+# computador do Sidney, para experimentar antes de publicar — por isso NÃO está aqui: um
+# gatilho numa branch que nunca é empurrada é instrução morta, e quem ler depois vai procurar
+# um ambiente de staging que não existe neste produto.
 on:
   push:
-    branches: [staging, main]
+    branches: [main]
   pull_request:
-    branches: [staging]
+    branches: [main]
   workflow_dispatch:
 
 concurrency:
