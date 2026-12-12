@@ -79,7 +79,7 @@ public static partial class SeedData
             pix.Enabled = true;
             pix.ConfigJson = JsonSerializer.Serialize(new PixConfig
             {
-                Chave = "demo@mareauto.local",
+                Chave = SeedData.DemoEmail,
                 NomeRecebedor = "MARE AUTO DEMO",
                 Cidade = "FORTALEZA",
             }, JsonIntegracoes);

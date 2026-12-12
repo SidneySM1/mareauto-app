@@ -43,6 +43,9 @@ public sealed class RadarEndpoints : IEndpointModule
     private const int UltimasMensagensDoPainel = 5;
     private const int SugestoesAnterioresDoPainel = 5;
 
+    /// <summary>Quantas sugestões a aba Radar da ficha do veículo mostra.</summary>
+    private const int SugestoesDaFichaDoVeiculo = 20;
+
     public void MapEndpoints(IEndpointRouteBuilder app)
     {
         var g = app.MapGroup("/api/radar")
@@ -51,6 +54,7 @@ public sealed class RadarEndpoints : IEndpointModule
 
         g.MapGet("/fila", Fila);
         g.MapGet("/sugestoes/{id:guid}", Detalhe);
+        g.MapGet("/veiculos/{veiculoId:guid}/sugestoes", DoVeiculo);
         g.MapPost("/sugestoes/{id:guid}/exibida", Exibida);
         g.MapGet("/sugestoes/{id:guid}/previa", Previa);
         g.MapPost("/sugestoes/{id:guid}/regenerar", Regenerar).RequireRateLimiting(LimiteDeRequisicoes.Ia);
@@ -159,6 +163,35 @@ public sealed class RadarEndpoints : IEndpointModule
                 .ToList(),
             mensagens.Select(RadarMapas.Mensagem).ToList(),
             anteriores.Select(RadarMapas.Anterior).ToList()));
+    }
+
+    /// <summary>
+    /// <c>GET /api/radar/veiculos/{veiculoId}/sugestoes</c> — o histórico de Radar DAQUELE veículo,
+    /// que é o que a aba "Radar" da ficha mostra.
+    /// </summary>
+    /// <remarks>
+    /// A aba existia desde a Onda 1 como <c>EmptyState</c> fixo dizendo "aparece aqui quando o
+    /// módulo Radar estiver ligado" — e continuava dizendo isso com o módulo ligado e o veículo
+    /// com sugestão viva na fila (12/12/2026). Faltava a rota: o painel do deck já lia o histórico
+    /// por veículo, mas só a partir de UMA sugestão, e a ficha não tem sugestão de onde partir.
+    ///
+    /// Devolve TODOS os estados, não só os vivos: a pergunta que a ficha responde é "o que o Radar
+    /// já falou deste carro", e "sugerimos e o cliente recusou" é parte da resposta.
+    /// </remarks>
+    private static async Task<IResult> DoVeiculo(HttpContext ctx, Guid veiculoId, AppDbContext db, CancellationToken ct)
+    {
+        if (await RadarAcesso.ExigirAsync(ctx, db, Permissoes.Radar.Ver, ct) is { } erro) return erro;
+
+        var existe = await db.Vehicles.AsNoTracking().AnyAsync(v => v.Id == veiculoId, ct);
+        if (!existe) return Erros.NotFound("Veículo não encontrado.");
+
+        var sugestoes = await db.RadarSuggestions.AsNoTracking()
+            .Where(s => s.VehicleId == veiculoId)
+            .OrderByDescending(s => s.GeneratedAt)
+            .Take(SugestoesDaFichaDoVeiculo)
+            .ToListAsync(ct);
+
+        return Results.Ok(sugestoes.Select(RadarMapas.Anterior).ToList());
     }
 
     /// <summary><c>POST /api/radar/sugestoes/{id}/exibida</c> — contador de exibição, em lote.</summary>

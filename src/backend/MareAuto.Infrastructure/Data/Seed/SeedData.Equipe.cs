@@ -9,7 +9,7 @@ namespace MareAuto.Infrastructure.Data.Seed;
 /// Seed do módulo <c>equipe</c> (PLANO §3.2/§4.1), registrado em <c>AddEquipe()</c> na lista
 /// <see cref="SeedData.Demo"/>. Idempotente: roda a cada arranque com <c>Seed:Demo=true</c>.
 ///
-/// A fundação JÁ cria o Owner <c>demo@mareauto.local</c> e um usuário por papel
+/// A fundação JÁ cria o Owner <c>rubens@mareauto.site</c> e um usuário por papel
 /// (<see cref="SeedData.UsuariosDemo"/>: gerente@, recepcao@, comercial@, mecanico@, auxiliar@,
 /// financeiro@, estoque@ — mesma senha <see cref="SeedData.DemoSenha"/>), então aqui NÃO se repete isso:
 /// só o que falta para a tela <c>/equipe</c> nascer com os quatro estados do Badge visíveis

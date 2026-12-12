@@ -169,6 +169,32 @@ public sealed class RadarGenerator
             novas.Add(Montar(candidato, texto, tenantId, batchId, agora, settings, texto.Fallback ? null : modelo));
         }
 
+        // ÚLTIMA CONFERÊNCIA, IMEDIATAMENTE ANTES DE GRAVAR.
+        //
+        // A lista de elegíveis foi calculada lá no começo, e entre lá e aqui passaram SEGUNDOS: a
+        // geração de texto é serializada (1 s entre chamadas de IA), então um lote de 25 cartões
+        // leva mais de 13 s. Nesse intervalo outro pedido pode ter ocupado os mesmos carros — um
+        // segundo clique em "Gerar mais", o refil da fila, o job das 03:00.
+        //
+        // Sem isto, quem recebia a conta era o índice `ux_radar_viva_por_veiculo`, e o usuário via
+        // "Erro interno no servidor" por ter clicado duas vezes (medido em 12/12/2026). O índice
+        // continua lá como última linha de defesa, e o middleware agora traduz o que escapar em
+        // 409; esta conferência é o que faz o caso normal nem chegar perto dele.
+        //
+        // `Add` devolvendo false serve a dois propósitos de uma vez: descarta quem já tem sugestão
+        // viva no banco E qualquer repetição dentro do próprio lote.
+        var ocupados = (await _db.RadarSuggestions.AsNoTracking()
+                .Where(s => s.Status == RadarSuggestionStatus.Queued || s.Status == RadarSuggestionStatus.Snoozed)
+                .Select(s => s.VehicleId)
+                .ToListAsync(ct))
+            .ToHashSet();
+
+        var descartadas = novas.RemoveAll(s => !ocupados.Add(s.VehicleId));
+        if (descartadas > 0)
+            _logger.LogInformation(
+                "Radar: {Descartadas} sugestão(ões) do lote {Lote} descartadas — o veículo ganhou sugestão viva enquanto o lote era montado.",
+                descartadas, batchId);
+
         if (novas.Count == 0) return RadarLoteGerado.Vazio(batchId);
 
         _db.RadarSuggestions.AddRange(novas);

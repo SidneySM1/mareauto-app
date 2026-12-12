@@ -2,6 +2,7 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using MareAuto.Domain.Entities;
 using MareAuto.Domain.Enums;
+using MareAuto.Infrastructure.Data.Seed;
 using MareAuto.Infrastructure.Services.Security;
 using Microsoft.Extensions.Configuration;
 using Microsoft.IdentityModel.Tokens;
@@ -115,10 +116,10 @@ public class JwtServiceTests
     {
         var senhas = new PasswordService();
         var u = new AppUser { Name = "x", Email = "x@x" };
-        u.PasswordHash = senhas.Hash(u, "Demo@123");
-        Assert.True(senhas.Verify(u, "Demo@123"));
+        u.PasswordHash = senhas.Hash(u, SeedData.DemoSenha);
+        Assert.True(senhas.Verify(u, SeedData.DemoSenha));
         Assert.False(senhas.Verify(u, "demo@123"));
-        Assert.Null(senhas.ValidarPolitica("Demo@123"));
+        Assert.Null(senhas.ValidarPolitica(SeedData.DemoSenha));
         Assert.NotNull(senhas.ValidarPolitica("curta"));
         Assert.NotNull(senhas.ValidarPolitica("semnumeros"));
         Assert.NotNull(senhas.ValidarPolitica(""));

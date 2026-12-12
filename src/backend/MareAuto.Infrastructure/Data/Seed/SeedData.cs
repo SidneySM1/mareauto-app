@@ -47,9 +47,20 @@ public static partial class SeedData
 
     public const string DemoSlug = "demo";
     public const string DemoNome = "Maré Auto Demo";
-    public const string DemoEmail = "demo@mareauto.local";
-    public const string DemoSenha = "Demo@123";
-    public const string DemoDominio = "mareauto.local";
+    public const string DemoDominio = "mareauto.site";
+    public const string DemoEmail = $"rubens@{DemoDominio}";
+    public const string DemoSenha = "Rubens@123";
+
+    /// <summary>
+    /// O login do Owner ANTES de 12/12/2026 (<c>demo@mareauto.local</c> / <c>Demo@123</c>), e o
+    /// domínio que os demais usavam. Existe só para <see cref="RenomearLoginsAntigosAsync"/>
+    /// converter um demo já semeado — some quando não houver mais banco daquela época.
+    /// </summary>
+    /// <summary>O dono da oficina de demonstração — é o nome que aparece no topo da tela.</summary>
+    public const string DemoOwnerNome = "Rubens Levi";
+
+    private const string DemoEmailAntigo = "demo@mareauto.local";
+    private const string DemoDominioAntigo = "mareauto.local";
 
     /// <summary>
     /// Arranque: <c>MigrateAsync</c> e, com <c>Seed:Demo=true</c>, o tenant de demonstração.
@@ -376,7 +387,55 @@ public static partial class SeedData
     ];
 
     /// <summary>
-    /// Cria (se não existir) o tenant "Maré Auto Demo" com Owner <c>demo@mareauto.local / Demo@123</c>
+    /// Converte um demo semeado ANTES de 12/12/2026, quando o Owner era
+    /// <c>demo@mareauto.local / Demo@123</c> e a equipe usava <c>@mareauto.local</c>.
+    /// </summary>
+    /// <remarks>
+    /// Sem isto, trocar as constantes não mudaria nada num banco que já existe: a criação de
+    /// usuário é idempotente POR E-MAIL, então o login antigo continuaria valendo, o novo nunca
+    /// nasceria, e o log diria "tenant pronto (rubens@… / Rubens@123)" — uma credencial que não
+    /// entra. Mesma armadilha que o bloco dos nomes "… Demo" logo abaixo resolve, e mesma
+    /// estreiteza: só o tenant de demonstração, só os endereços daquela época.
+    ///
+    /// A SENHA É REESCRITA JUNTO. O hash depende do usuário, então mudar só o e-mail deixaria a
+    /// senha antiga valendo com o endereço novo — pior que não mexer, porque o que está escrito
+    /// na documentação passaria a ser falso sem erro nenhum.
+    /// </remarks>
+    private static async Task RenomearLoginsAntigosAsync(
+        AppDbContext db, Guid tenantId, PasswordService senhas, CancellationToken ct)
+    {
+        var sufixoAntigo = "@" + DemoDominioAntigo;
+        var antigos = await db.AppUsers.IgnoreQueryFilters()
+            .Where(u => u.TenantId == tenantId && u.Email.EndsWith(sufixoAntigo))
+            .ToListAsync(ct);
+        if (antigos.Count == 0) return;
+
+        // Se o endereço novo já existir (demo semeado do zero e depois reaberto com um resíduo do
+        // antigo), renomear criaria DOIS usuários com o mesmo e-mail — e o índice único derruba o
+        // arranque inteiro. Nesse caso o resíduo é deixado como está, sem login válido.
+        var jaExistem = await db.AppUsers.IgnoreQueryFilters()
+            .Where(u => u.TenantId == tenantId && u.Email.EndsWith("@" + DemoDominio))
+            .Select(u => u.Email).ToListAsync(ct);
+
+        foreach (var u in antigos)
+        {
+            var novo = u.Email.Equals(DemoEmailAntigo, StringComparison.OrdinalIgnoreCase)
+                ? DemoEmail
+                : u.Email[..^sufixoAntigo.Length] + "@" + DemoDominio;
+
+            if (jaExistem.Contains(novo, StringComparer.OrdinalIgnoreCase)) continue;
+
+            u.Email = novo;
+            if (novo.Equals(DemoEmail, StringComparison.OrdinalIgnoreCase)) u.Name = DemoOwnerNome;
+            u.PasswordHash = senhas.Hash(u, DemoSenha);
+            u.UpdatedAt = DateTime.UtcNow;
+        }
+
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>
+    /// Cria (se não existir) o tenant "Maré Auto Demo" com Owner <c>rubens@mareauto.site / Rubens@123</c>
     /// e um usuário por papel com a mesma senha; depois roda os hooks <see cref="Demo"/> (idempotentes).
     /// </summary>
     public static async Task<Guid> SeedDemoAsync(AppDbContext db, CancellationToken ct)
@@ -386,7 +445,7 @@ public static partial class SeedData
         {
             var r = await ProvisionarTenantAsync(db, new NovoTenant(
                 Nome: DemoNome,
-                OwnerNome: "Sidney Mota",
+                OwnerNome: DemoOwnerNome,
                 OwnerEmail: DemoEmail,
                 Slug: DemoSlug,
                 NomeFantasia: DemoNome,
@@ -397,6 +456,8 @@ public static partial class SeedData
         }
 
         var senhas = new PasswordService();
+        await RenomearLoginsAntigosAsync(db, tenant.Id, senhas, ct);
+
         var filial = await db.Branches.IgnoreQueryFilters()
             .Where(b => b.TenantId == tenant.Id && b.IsDefault).Select(b => (Guid?)b.Id).FirstOrDefaultAsync(ct);
         var existentes = await db.AppUsers.IgnoreQueryFilters()

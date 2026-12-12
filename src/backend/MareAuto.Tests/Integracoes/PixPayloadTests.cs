@@ -5,7 +5,7 @@ namespace MareAuto.Tests.Integracoes;
 /// <summary>BR Code estático com CRC16 válido (INTEGRACOES §7 e §12) e o QR em SVG.</summary>
 public sealed class PixPayloadTests
 {
-    private static readonly PixDados Dados = new("demo@mareauto.local", "MARE AUTO DEMO", "FORTALEZA");
+    private static readonly PixDados Dados = new("rubens@mareauto.site", "MARE AUTO DEMO", "FORTALEZA");
 
     [Fact]
     public void Br_code_tem_crc_valido()

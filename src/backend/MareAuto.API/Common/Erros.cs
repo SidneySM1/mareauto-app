@@ -23,6 +23,7 @@ public static class Erros
         public const string LinkInvalido = "link_invalido";
         public const string LinkExpirado = "link_expirado";
         public const string ConflitoEdicao = "conflito_edicao";
+        public const string ConflitoDeUnicidade = "conflito_unicidade";
         public const string TransicaoInvalida = "transicao_invalida";
         public const string EmailJaCadastrado = "email_ja_cadastrado";
         public const string ArquivoGrande = "arquivo_grande";
@@ -108,6 +109,13 @@ public static class Erros
 
     public static IResult ConflitoEdicao() =>
         Conflict("Este registro foi alterado por outra pessoa. Recarregue a página e tente de novo.", Codigos.ConflitoEdicao);
+
+    /// <summary>
+    /// Índice único do banco recusou a gravação: outra pessoa (ou outra aba) criou o mesmo
+    /// registro enquanto esta operação rodava. É CONFLITO, não defeito — 409, não 500.
+    /// </summary>
+    public static IResult ConflitoDeUnicidade() =>
+        Conflict("Outra pessoa acabou de criar este registro. Recarregue a página e tente de novo.", Codigos.ConflitoDeUnicidade);
 
     public static IResult Gone(string mensagem, string code) =>
         Results.Json(new { error = mensagem, code }, statusCode: StatusCodes.Status410Gone);
