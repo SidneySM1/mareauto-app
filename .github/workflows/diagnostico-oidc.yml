@@ -4,8 +4,7 @@ name: Diagnóstico OIDC
 # `ref` — para comparar com a política de confiança da role na AWS.
 #
 # Existe porque "Not authorized to perform sts:AssumeRoleWithWebIdentity" não diz O QUE não bateu,
-# e o resto (provedor, audience, ARN da variável, política) já foi conferido um a um. Em vez de
-# continuar adivinhando, este workflow mede.
+# e o resto (provedor, audience, ARN da variável, política) já foi conferido um a um.
 #
 # NÃO assume role nenhuma e não toca na AWS: só lê o próprio token. Apagar depois de usar.
 on:
@@ -19,21 +18,18 @@ jobs:
       contents: read
     steps:
       - name: Mostrar os claims do token
+        shell: python
         run: |
-          RESP=$(curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
-            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com")
-          JWT=$(echo "$RESP" | python3 -c "import sys,json;print(json.load(sys.stdin)['value'])")
-          CORPO=$(echo "$JWT" | cut -d. -f2)
-          # base64url -> base64, com o preenchimento que o Python exige
-          PAD=$(( (4 - ${#CORPO} % 4) % 4 ))
-          CORPO="$CORPO$(printf '=%.0s' $(seq 1 $PAD))"
-          echo "$CORPO" | tr '_-' '/+' | base64 -d 2>/dev/null | python3 -c "
-import sys,json
-d=json.load(sys.stdin)
-print('sub        =', d.get('sub'))
-print('aud        =', d.get('aud'))
-print('repository =', d.get('repository'))
-print('ref        =', d.get('ref'))
-print('event_name =', d.get('event_name'))
-print('iss        =', d.get('iss'))
-"
+          import base64, json, os, urllib.request
+
+          url = os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"] + "&audience=sts.amazonaws.com"
+          req = urllib.request.Request(url)
+          req.add_header("Authorization", "bearer " + os.environ["ACTIONS_ID_TOKEN_REQUEST_TOKEN"])
+          jwt = json.load(urllib.request.urlopen(req))["value"]
+
+          corpo = jwt.split(".")[1]
+          corpo += "=" * (-len(corpo) % 4)          # base64url sem preenchimento
+          d = json.loads(base64.urlsafe_b64decode(corpo))
+
+          for chave in ("sub", "aud", "repository", "repository_owner", "ref", "event_name", "iss"):
+              print(f"{chave:17} = {d.get(chave)}")
