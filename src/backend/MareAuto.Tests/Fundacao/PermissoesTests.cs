@@ -12,8 +12,13 @@ public class PermissoesTests
     [Fact]
     public void Matriz_cobre_todas_as_linhas_de_REQUISITOS_3_sem_repetir()
     {
-        // 81 = as 75 originais + 4 de `niveis` (NIVEIS.md) + 2 de `tecnico` (biblioteca técnica).
-        Assert.Equal(81, Permissoes.Chaves.Count);
+        // 83 = as 75 originais + 4 de `niveis` (NIVEIS.md) + 2 de `tecnico` (biblioteca técnica)
+        // + 2 de `portfolio` (a vitrine pública).
+        //
+        // O NÚMERO CRAVADO É O PONTO deste teste, não um detalhe a manter: chave nova obriga quem a
+        // criou a passar por aqui e, de passagem, a conferir se pôs a linha na matriz. Foi o que
+        // pegou as duas de portfolio em 12/12/2026.
+        Assert.Equal(83, Permissoes.Chaves.Count);
         Assert.Equal(Permissoes.Chaves.Count, Permissoes.Chaves.Distinct().Count());
         Assert.All(Permissoes.Chaves, c => Assert.Matches("^[a-z]+\\.[a-z_]+$", c));
     }

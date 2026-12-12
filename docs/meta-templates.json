@@ -1,0 +1,857 @@
+[
+  {
+    "name": "koryumm_appointment_created",
+    "language": "pt_BR",
+    "category": "UTILITY",
+    "components": [
+      {
+        "type": "BODY",
+        "text": "Agendado, {{1}}! ✅\n{{2}} às {{3}} para {{4}} no {{5}}, aqui na {{6}}.\n📍 {{7}}\nAté lá!",
+        "example": {
+          "body_text": [
+            [
+              "Sidney",
+              "09/12/2026",
+              "14:30",
+              "revisão de 10 mil",
+              "Civic",
+              "Maré Auto",
+              "Av. Beira Mar, 1200 — Fortaleza/CE"
+            ]
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "koryumm_appointment_reminder_24h",
+    "language": "pt_BR",
+    "category": "UTILITY",
+    "components": [
+      {
+        "type": "BODY",
+        "text": "⏰ Lembrete: amanhã, {{1}} às {{2}}, seu {{3}} tem horário na {{4}}.\nDá para confirmar? Se precisar remarcar, é só dizer — sem problema nenhum. 😉",
+        "example": {
+          "body_text": [
+            [
+              "09/12/2026",
+              "14:30",
+              "Civic",
+              "Maré Auto"
+            ]
+          ]
+        }
+      },
+      {
+        "type": "BUTTONS",
+        "buttons": [
+          {
+            "type": "QUICK_REPLY",
+            "text": "Confirmar"
+          },
+          {
+            "type": "QUICK_REPLY",
+            "text": "Preciso remarcar"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "koryumm_appointment_rescheduled_or_cancelled",
+    "language": "pt_BR",
+    "category": "UTILITY",
+    "components": [
+      {
+        "type": "BODY",
+        "text": "Oi, {{1}}! Seu horário foi {{2}}: 📅 {{3}} às {{4}}.\nQualquer coisa, fale com a gente. 😊",
+        "example": {
+          "body_text": [
+            [
+              "Sidney",
+              "remarcado",
+              "11/12/2026",
+              "09:00"
+            ]
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "koryumm_customer_birthday",
+    "language": "pt_BR",
+    "category": "MARKETING",
+    "components": [
+      {
+        "type": "BODY",
+        "text": "Feliz aniversário, {{1}}! 🎉🎂\nA equipe da {{2}} deseja um dia ótimo — e estrada livre! 🚗",
+        "example": {
+          "body_text": [
+            [
+              "Sidney",
+              "Maré Auto"
+            ]
+          ]
+        }
+      },
+      {
+        "type": "FOOTER",
+        "text": "Não quer mais receber? Toque em Parar promoções."
+      },
+      {
+        "type": "BUTTONS",
+        "buttons": [
+          {
+            "type": "QUICK_REPLY",
+            "text": "Parar promoções"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "koryumm_customer_tier_up",
+    "language": "pt_BR",
+    "category": "MARKETING",
+    "components": [
+      {
+        "type": "BODY",
+        "text": "Oi, {{1}}! Você subiu para {{2}}! 🏆\nObrigado por confiar na {{3}} — a partir de agora você tem as vantagens desse nível.",
+        "example": {
+          "body_text": [
+            [
+              "Sidney",
+              "Cliente Ouro",
+              "Maré Auto"
+            ]
+          ]
+        }
+      },
+      {
+        "type": "FOOTER",
+        "text": "Não quer mais receber? Toque em Parar promoções."
+      },
+      {
+        "type": "BUTTONS",
+        "buttons": [
+          {
+            "type": "QUICK_REPLY",
+            "text": "Parar promoções"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "koryumm_customer_vip_granted",
+    "language": "pt_BR",
+    "category": "MARKETING",
+    "components": [
+      {
+        "type": "BODY",
+        "text": "Oi, {{1}}! Agora você é {{2}} na {{3}}! ⭐\nÉ o nosso jeito de agradecer quem é de casa.",
+        "example": {
+          "body_text": [
+            [
+              "Sidney",
+              "Cliente+",
+              "Maré Auto"
+            ]
+          ]
+        }
+      },
+      {
+        "type": "FOOTER",
+        "text": "Não quer mais receber? Toque em Parar promoções."
+      },
+      {
+        "type": "BUTTONS",
+        "buttons": [
+          {
+            "type": "QUICK_REPLY",
+            "text": "Parar promoções"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "koryumm_maintenance_due",
+    "language": "pt_BR",
+    "category": "MARKETING",
+    "components": [
+      {
+        "type": "BODY",
+        "text": "Oi, {{1}}! 🔧 Pelo nosso registro, o {{2}} ({{3}}) está chegando na hora da {{4}} ({{5}}).\nQuer agendar? Toque aqui embaixo ou responda esta mensagem. 🗓️",
+        "example": {
+          "body_text": [
+            [
+              "Sidney",
+              "Civic",
+              "ABC-1D23",
+              "troca de óleo e filtro",
+              "em 15 dias ou 800 km"
+            ]
+          ]
+        }
+      },
+      {
+        "type": "FOOTER",
+        "text": "Não quer mais receber? Toque em Parar promoções."
+      },
+      {
+        "type": "BUTTONS",
+        "buttons": [
+          {
+            "type": "QUICK_REPLY",
+            "text": "Quero agendar"
+          },
+          {
+            "type": "QUICK_REPLY",
+            "text": "Parar promoções"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "koryumm_payment_pending",
+    "language": "pt_BR",
+    "category": "UTILITY",
+    "components": [
+      {
+        "type": "BODY",
+        "text": "Oi, {{1}}, combinado! 🤝\nO pagamento da OS {{2}} ({{3}}) fica para {{4}}.\nSe quiser adiantar, o PIX é este:\n{{5}}\nObrigado pela confiança!",
+        "example": {
+          "body_text": [
+            [
+              "Sidney",
+              "1234",
+              "R$ 600,00",
+              "20/12/2026",
+              "oficina@mareauto.com.br"
+            ]
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "koryumm_payment_received",
+    "language": "pt_BR",
+    "category": "UTILITY",
+    "components": [
+      {
+        "type": "BODY",
+        "text": "Pagamento confirmado! ✅\nRecebemos {{1}} via {{2}} da OS {{3}}.\nObrigado, {{4}}! 🙏",
+        "example": {
+          "body_text": [
+            [
+              "R$ 600,00",
+              "PIX",
+              "1234",
+              "Sidney"
+            ]
+          ]
+        }
+      },
+      {
+        "type": "BUTTONS",
+        "buttons": [
+          {
+            "type": "URL",
+            "text": "Ver o recibo",
+            "url": "https://mareauto.site/p/os/{{1}}",
+            "example": [
+              "https://mareauto.site/p/os/7f3a9c2b5e"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "koryumm_post_delivery_follow_up",
+    "language": "pt_BR",
+    "category": "UTILITY",
+    "components": [
+      {
+        "type": "BODY",
+        "text": "Oi, {{1}}! Tudo certo com o {{2}} depois do serviço? 🙂\nSe aparecer qualquer coisa, é só responder aqui que a gente resolve.",
+        "example": {
+          "body_text": [
+            [
+              "Sidney",
+              "Civic"
+            ]
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "koryumm_quote_additional_authorization",
+    "language": "pt_BR",
+    "category": "UTILITY",
+    "components": [
+      {
+        "type": "HEADER",
+        "format": "DOCUMENT",
+        "example": {
+          "header_handle": [
+            "SUBSTITUIR_PELO_HANDLE_DO_UPLOAD_RESUMABLE"
+          ]
+        }
+      },
+      {
+        "type": "BODY",
+        "text": "Oi, {{1}}, uma coisinha 🔍\nDurante o serviço no {{2}} a gente encontrou {{3}} ({{4}}).\nAutoriza? O PDF aqui em cima mostra o detalhe — e qualquer dúvida, é só responder. 😉",
+        "example": {
+          "body_text": [
+            [
+              "Sidney",
+              "Civic",
+              "a troca do rolamento dianteiro",
+              "R$ 420,00"
+            ]
+          ]
+        }
+      },
+      {
+        "type": "BUTTONS",
+        "buttons": [
+          {
+            "type": "URL",
+            "text": "Ver e autorizar",
+            "url": "https://mareauto.site/p/orcamento/{{1}}",
+            "example": [
+              "https://mareauto.site/p/orcamento/7f3a9c2b5e"
+            ]
+          },
+          {
+            "type": "QUICK_REPLY",
+            "text": "Autorizo"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "koryumm_quote_approved",
+    "language": "pt_BR",
+    "category": "UTILITY",
+    "components": [
+      {
+        "type": "BODY",
+        "text": "Obrigado pela confiança, {{1}}! 🙌\nOrçamento da OS {{2}} aprovado — seu {{3}} já entrou na fila da equipe.\nPrevisão: {{4}}.\nAvisamos assim que ficar pronto! 🔧",
+        "example": {
+          "body_text": [
+            [
+              "Sidney",
+              "1234",
+              "Civic",
+              "amanhã às 18:00"
+            ]
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "koryumm_quote_reminder",
+    "language": "pt_BR",
+    "category": "UTILITY",
+    "components": [
+      {
+        "type": "BODY",
+        "text": "Oi, {{1}}, tudo bem? 😊\nO orçamento do seu {{2}} ainda está esperando seu ok. Ficou alguma dúvida? A gente explica com todo o gosto. 🙂",
+        "example": {
+          "body_text": [
+            [
+              "Sidney",
+              "Civic"
+            ]
+          ]
+        }
+      },
+      {
+        "type": "BUTTONS",
+        "buttons": [
+          {
+            "type": "URL",
+            "text": "Ver o orçamento",
+            "url": "https://mareauto.site/p/orcamento/{{1}}",
+            "example": [
+              "https://mareauto.site/p/orcamento/7f3a9c2b5e"
+            ]
+          },
+          {
+            "type": "QUICK_REPLY",
+            "text": "Aprovo"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "koryumm_quote_sent",
+    "language": "pt_BR",
+    "category": "UTILITY",
+    "components": [
+      {
+        "type": "HEADER",
+        "format": "DOCUMENT",
+        "example": {
+          "header_handle": [
+            "SUBSTITUIR_PELO_HANDLE_DO_UPLOAD_RESUMABLE"
+          ]
+        }
+      },
+      {
+        "type": "BODY",
+        "text": "Oi, {{1}}, seu orçamento está pronto! 🧾\n{{2}} · OS #{{3}}\n\nItens para você decidir: {{4}}. O PDF aqui em cima mostra um por um, com valor.\nTotal: {{5}} ⏳ vale até {{6}}\n\nSe estiver tudo certo, toque em Aprovar tudo. Para escolher item por item, use o outro botão. 😉",
+        "example": {
+          "body_text": [
+            [
+              "Sidney",
+              "Civic",
+              "1234",
+              "3",
+              "R$ 1.289,90",
+              "13/12/2026"
+            ]
+          ]
+        }
+      },
+      {
+        "type": "BUTTONS",
+        "buttons": [
+          {
+            "type": "URL",
+            "text": "Escolher item por item",
+            "url": "https://mareauto.site/p/orcamento/{{1}}",
+            "example": [
+              "https://mareauto.site/p/orcamento/7f3a9c2b5e"
+            ]
+          },
+          {
+            "type": "QUICK_REPLY",
+            "text": "Aprovar tudo"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "koryumm_radar_matched",
+    "language": "pt_BR",
+    "category": "MARKETING",
+    "components": [
+      {
+        "type": "BODY",
+        "text": "Oi, {{1}}! 👋 Dando uma olhada no histórico do seu {{2}} aqui na {{3}}, apareceu um ponto de atenção: {{4}}.\nQuer que a gente organize um horário para dar uma olhada, sem compromisso?",
+        "example": {
+          "body_text": [
+            [
+              "Sidney",
+              "Civic",
+              "Maré Auto",
+              "a revisão de 40 mil está vencida"
+            ]
+          ]
+        }
+      },
+      {
+        "type": "FOOTER",
+        "text": "Não quer mais receber? Toque em Parar promoções."
+      },
+      {
+        "type": "BUTTONS",
+        "buttons": [
+          {
+            "type": "QUICK_REPLY",
+            "text": "Quero agendar"
+          },
+          {
+            "type": "QUICK_REPLY",
+            "text": "Parar promoções"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "koryumm_receivable_overdue",
+    "language": "pt_BR",
+    "category": "UTILITY",
+    "components": [
+      {
+        "type": "BODY",
+        "text": "Oi, {{1}}, tudo bem? 🙂\nFicou um valor em aberto de {{2}} da OS {{3}}, vencido em {{4}}.\nDá para resolver pelo PIX aqui:\n{{5}}\nSe já pagou, desconsidere — e nos avise! 🙏",
+        "example": {
+          "body_text": [
+            [
+              "Sidney",
+              "R$ 289,90",
+              "1234",
+              "20/12/2026",
+              "oficina@mareauto.com.br"
+            ]
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "koryumm_service_order_cancelled",
+    "language": "pt_BR",
+    "category": "UTILITY",
+    "components": [
+      {
+        "type": "BODY",
+        "text": "Oi, {{1}}! A OS {{2}} do seu {{3}} foi cancelada conforme combinado.\nQuando precisar, a porta está aberta — é só chamar! 👋",
+        "example": {
+          "body_text": [
+            [
+              "Sidney",
+              "1234",
+              "Civic"
+            ]
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "koryumm_service_order_checked_in",
+    "language": "pt_BR",
+    "category": "UTILITY",
+    "components": [
+      {
+        "type": "BODY",
+        "text": "Oi, {{1}}! 🚗 Seu {{2}} ({{3}}) já está com a gente aqui na {{4}} — OS nº {{5}}.\nVocê acompanha tudo em tempo real no botão aqui embaixo. 😉",
+        "example": {
+          "body_text": [
+            [
+              "Sidney",
+              "Civic",
+              "ABC-1D23",
+              "Maré Auto",
+              "1234"
+            ]
+          ]
+        }
+      },
+      {
+        "type": "BUTTONS",
+        "buttons": [
+          {
+            "type": "URL",
+            "text": "Acompanhar a OS",
+            "url": "https://mareauto.site/p/os/{{1}}",
+            "example": [
+              "https://mareauto.site/p/os/7f3a9c2b5e"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "koryumm_service_order_checkin_photos",
+    "language": "pt_BR",
+    "category": "UTILITY",
+    "components": [
+      {
+        "type": "HEADER",
+        "format": "IMAGE",
+        "example": {
+          "header_handle": [
+            "SUBSTITUIR_PELO_HANDLE_DO_UPLOAD_RESUMABLE"
+          ]
+        }
+      },
+      {
+        "type": "BODY",
+        "text": "Oi, {{1}}! 📸 Registramos o seu {{2}} na entrada (OS {{3}}).\nTodas as fotos ficam guardadas no álbum da OS — o botão aqui embaixo abre.",
+        "example": {
+          "body_text": [
+            [
+              "Sidney",
+              "Civic",
+              "1234"
+            ]
+          ]
+        }
+      },
+      {
+        "type": "BUTTONS",
+        "buttons": [
+          {
+            "type": "URL",
+            "text": "Ver todas as fotos",
+            "url": "https://mareauto.site/p/os/{{1}}",
+            "example": [
+              "https://mareauto.site/p/os/7f3a9c2b5e"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "koryumm_service_order_delivered",
+    "language": "pt_BR",
+    "category": "UTILITY",
+    "components": [
+      {
+        "type": "BODY",
+        "text": "Obrigado pela confiança, {{1}}! 🤝\nSeu {{2}} foi entregue — boa estrada! 🛣️\nO resumo do serviço, as garantias e o recibo ficam guardados no botão aqui embaixo.",
+        "example": {
+          "body_text": [
+            [
+              "Sidney",
+              "Civic"
+            ]
+          ]
+        }
+      },
+      {
+        "type": "BUTTONS",
+        "buttons": [
+          {
+            "type": "URL",
+            "text": "Ver o resumo",
+            "url": "https://mareauto.site/p/os/{{1}}",
+            "example": [
+              "https://mareauto.site/p/os/7f3a9c2b5e"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "koryumm_service_order_eta_changed",
+    "language": "pt_BR",
+    "category": "UTILITY",
+    "components": [
+      {
+        "type": "BODY",
+        "text": "Oi, {{1}}! A previsão de entrega do seu {{2}} mudou para {{3}} ⏱️\nDesculpe o transtorno, tá? Qualquer dúvida, estamos aqui. 🙏",
+        "example": {
+          "body_text": [
+            [
+              "Sidney",
+              "Civic",
+              "sexta às 18:00"
+            ]
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "koryumm_service_order_in_progress",
+    "language": "pt_BR",
+    "category": "UTILITY",
+    "components": [
+      {
+        "type": "BODY",
+        "text": "Oi, {{1}}, mão na massa! 🔧\nComeçamos o serviço no seu {{2}} (OS {{3}}). Previsão: {{4}}.\nAcompanhe pelo botão aqui embaixo. 😉",
+        "example": {
+          "body_text": [
+            [
+              "Sidney",
+              "Civic",
+              "1234",
+              "amanhã às 18:00"
+            ]
+          ]
+        }
+      },
+      {
+        "type": "BUTTONS",
+        "buttons": [
+          {
+            "type": "URL",
+            "text": "Acompanhar a OS",
+            "url": "https://mareauto.site/p/os/{{1}}",
+            "example": [
+              "https://mareauto.site/p/os/7f3a9c2b5e"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "koryumm_service_order_manual_message",
+    "language": "pt_BR",
+    "category": "UTILITY",
+    "components": [
+      {
+        "type": "BODY",
+        "text": "Oi, {{1}}! Mensagem da {{2}} sobre o seu {{3}} (OS {{4}}):\n\n{{5}}\n\nSe precisar, é só responder por aqui que a gente continua. 😉",
+        "example": {
+          "body_text": [
+            [
+              "Sidney",
+              "Maré Auto",
+              "Civic",
+              "1234",
+              "O seu carro já subiu no elevador e a gente te avisa assim que o alinhamento terminar."
+            ]
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "koryumm_service_order_ready",
+    "language": "pt_BR",
+    "category": "UTILITY",
+    "components": [
+      {
+        "type": "BODY",
+        "text": "Boa notícia, {{1}}! 🎉\nSeu {{2}} ({{3}}) está prontinho.\nTotal: {{4}} · 🕐 retirada: {{5}}\nOs detalhes estão no botão aqui embaixo.",
+        "example": {
+          "body_text": [
+            [
+              "Sidney",
+              "Civic",
+              "ABC-1D23",
+              "R$ 1.289,90",
+              "seg a sex, 8h às 18h"
+            ]
+          ]
+        }
+      },
+      {
+        "type": "BUTTONS",
+        "buttons": [
+          {
+            "type": "URL",
+            "text": "Ver os detalhes",
+            "url": "https://mareauto.site/p/os/{{1}}",
+            "example": [
+              "https://mareauto.site/p/os/7f3a9c2b5e"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "koryumm_service_order_ready_not_collected",
+    "language": "pt_BR",
+    "category": "UTILITY",
+    "components": [
+      {
+        "type": "BODY",
+        "text": "Oi, {{1}}! 🚗 Seu {{2}} está pronto desde {{3}} e esperando você aqui na {{4}}.\nQuer combinar um horário para a retirada? 🕐",
+        "example": {
+          "body_text": [
+            [
+              "Sidney",
+              "Civic",
+              "02/12/2026",
+              "Maré Auto"
+            ]
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "koryumm_service_order_waiting_parts",
+    "language": "pt_BR",
+    "category": "UTILITY",
+    "components": [
+      {
+        "type": "BODY",
+        "text": "Oi, {{1}}! Seu {{2}} está esperando a chegada das peças 📦\nNova previsão: {{3}} — assim que chegarem, retomamos e te avisamos!",
+        "example": {
+          "body_text": [
+            [
+              "Sidney",
+              "Civic",
+              "sexta às 18:00"
+            ]
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "koryumm_survey_sent",
+    "language": "pt_BR",
+    "category": "UTILITY",
+    "components": [
+      {
+        "type": "BODY",
+        "text": "Oi, {{1}}! De 0 a 10, quanto você recomendaria a {{2}}? ⭐\nLeva 10 segundinhos e ajuda muito a gente. 🙏",
+        "example": {
+          "body_text": [
+            [
+              "Sidney",
+              "Maré Auto"
+            ]
+          ]
+        }
+      },
+      {
+        "type": "BUTTONS",
+        "buttons": [
+          {
+            "type": "URL",
+            "text": "Responder a pesquisa",
+            "url": "https://mareauto.site/p/pesquisa/{{1}}",
+            "example": [
+              "https://mareauto.site/p/pesquisa/7f3a9c2b5e"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "koryumm_warranty_expiring",
+    "language": "pt_BR",
+    "category": "MARKETING",
+    "components": [
+      {
+        "type": "BODY",
+        "text": "Oi, {{1}}, um aviso de amigo 🛡️\nA garantia de {{2}} do seu {{3}} vence em {{4}}.\nQuer uma checagem antes, sem compromisso?",
+        "example": {
+          "body_text": [
+            [
+              "Sidney",
+              "pastilhas de freio",
+              "Civic",
+              "20/12/2026"
+            ]
+          ]
+        }
+      },
+      {
+        "type": "FOOTER",
+        "text": "Não quer mais receber? Toque em Parar promoções."
+      },
+      {
+        "type": "BUTTONS",
+        "buttons": [
+          {
+            "type": "QUICK_REPLY",
+            "text": "Quero agendar"
+          },
+          {
+            "type": "QUICK_REPLY",
+            "text": "Parar promoções"
+          }
+        ]
+      }
+    ]
+  }
+]

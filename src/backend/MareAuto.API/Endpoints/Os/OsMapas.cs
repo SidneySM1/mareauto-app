@@ -72,10 +72,16 @@ public static class OsMapas
     /// continuarem chamando este mapeador sem mudar: quem monta lista, Kanban ou detalhe passa o selo;
     /// a resposta de uma transição não precisa dele, porque a tela recarrega a linha.
     /// </summary>
+    /// <remarks>
+    /// <paramref name="fotoDoCarro"/>, quando vem, é a foto REAL daquele carro (URL já assinada) e
+    /// substitui a imagem do modelo. Opcional porque a maioria dos chamadores não tem o storage à
+    /// mão — esquecer custa a foto real naquela tela, nunca uma imagem quebrada.
+    /// </remarks>
     public static OsResumo Resumo(ServiceOrder os, Customer? cliente, Vehicle? veiculo, AppUser? mecanico,
-        bool telefoneCompleto, uint? rowVersion = null, SeloDoClienteResponse? selo = null) =>
+        bool telefoneCompleto, uint? rowVersion = null, SeloDoClienteResponse? selo = null,
+        string? fotoDoCarro = null) =>
         new(os.Id, os.Number, os.Status, Rotulos.Status(os.Status), os.Origin,
-            Cliente(cliente, telefoneCompleto, selo), Veiculo(veiculo), Usuario(mecanico),
+            Cliente(cliente, telefoneCompleto, selo), Veiculo(veiculo, fotoDoCarro), Usuario(mecanico),
             os.PromisedAt, os.EstaAtrasada(DateTime.UtcNow), os.CustomerWaiting, os.Total,
             os.HasPendingQuote, os.UpdatedAt ?? os.CreatedAt, os.Priority, os.CheckInIncomplete, rowVersion);
 

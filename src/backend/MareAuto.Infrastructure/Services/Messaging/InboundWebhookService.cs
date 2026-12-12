@@ -103,7 +103,15 @@ public sealed class InboundWebhookService
         }
         entrada.CustomerId = cliente.Id;
 
-        var palavra = (texto ?? string.Empty).Trim().ToUpperInvariant();
+        // UMA variável não-nula para o texto, usada daqui para baixo.
+        //
+        // Antes `texto` (que é `string?`) seguia direto para `AprovarPelaRespostaAsync`, e o
+        // compilador avisava (CS8604). Não era defeito vivo — `palavra` nasce de `texto ?? ""`,
+        // então texto nulo dá palavra vazia e nunca casa com APROVO. Mas provar isso exige ler
+        // duas linhas distantes e confiar que ninguém vai mexer em nenhuma delas; o aviso some
+        // de verdade quando o tipo diz o que o código já garante.
+        var recebido = texto ?? string.Empty;
+        var palavra = recebido.Trim().ToUpperInvariant();
 
         // SAIR / PARAR exatamente: opt-out de marketing (o restante da interpretação é fase 2).
         if (PalavrasDeOptOut.Contains(palavra))
@@ -132,10 +140,10 @@ public sealed class InboundWebhookService
             entrada.MatchedServiceOrderId = os.Id;
             await _lookup.MarcarClienteRespondeuAsync(tenant.Id, os.Id, agora, ct);
             _db.AddEvent(new InboundCustomerRepliedEvent(tenant.Id, os.Id, cliente.Id, cliente.PrimeiroNome,
-                os.Numero, texto, os.AgenteId, os.FilaPapel));
+                os.Numero, recebido, os.AgenteId, os.FilaPapel));
 
             if (PalavrasDeAprovacao.Contains(palavra))
-                await AprovarPelaRespostaAsync(tenant, cliente, os, entrada, texto, ct);
+                await AprovarPelaRespostaAsync(tenant, cliente, os, entrada, recebido, ct);
         }
 
         entrada.ProcessedAt = agora;

@@ -1,5 +1,6 @@
 using MareAuto.API.Common;
 using MareAuto.API.Hospedagem;
+using MareAuto.Domain.Abstractions;
 using MareAuto.Domain.Entities;
 using MareAuto.Domain.Enums;
 using MareAuto.Infrastructure.Data;
@@ -58,7 +59,8 @@ public sealed class ExecucaoEndpoints : IEndpointModule
 
     // ═════════════════════════════ pátio ═════════════════════════════
 
-    private static async Task<IResult> Patio(AppDbContext db, PatioService patio, HttpContext ctx, CancellationToken ct)
+    private static async Task<IResult> Patio(AppDbContext db, PatioService patio, IFileStorage storage,
+        HttpContext ctx, CancellationToken ct)
     {
         // Mecânico/auxiliar entram por `os.ver` no modo próprio; gerente, dono e recepção pelo
         // `execucao.patio_geral` (REQUISITOS §3).
@@ -74,7 +76,11 @@ public sealed class ExecucaoEndpoints : IEndpointModule
         var telefone = await PodeVerTelefoneAsync(db, ctx, ct);
 
         return Results.Ok(new PatioResposta(
-            resultado.Cards.Select(c => ExecucaoMapas.Card(c, telefone)).ToList(),
+            // A FOTO DAQUELE CARRO, quando a oficina já tirou uma no check-in. Sem isto o pátio
+            // caía na imagem do MODELO — útil para reconhecer de longe, mas é um Argo genérico, não
+            // o Argo que está no elevador. A URL precisa ser assinada: `<img src>` não manda
+            // `Authorization`, e sem assinatura a rota de arquivo responde 404 em silêncio.
+            resultado.Cards.Select(c => ExecucaoMapas.Card(c, telefone, ImagemDoCarro.Url(storage, c.Veiculo))).ToList(),
             geral ? resultado.Cargas.Select(ExecucaoMapas.Carga).ToList() : [],
             NomeDoFiltro(filtro),
             geral));

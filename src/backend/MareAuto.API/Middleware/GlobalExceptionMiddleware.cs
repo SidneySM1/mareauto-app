@@ -96,7 +96,10 @@ public sealed class GlobalExceptionMiddleware
                 title = "Internal Server Error",
                 status = 500,
                 // `error` além de `title`: é o campo que o client.ts lê.
-                error = "Erro interno no servidor. Informe o código abaixo ao suporte.",
+                // "o código", e não "o código abaixo": o front mostra o `traceId` ENTRE PARÊNTESES
+                // na própria frase. Enquanto dizia "abaixo", mandava o usuário procurar na tela um
+                // código que nenhuma tela desenhava.
+                error = "Erro interno no servidor. Informe o código ao suporte.",
                 code = Erros.Codigos.ErroInterno,
                 traceId = ctx.TraceIdentifier,
             });

@@ -203,6 +203,23 @@ public static class Permissoes
         public const string Modulos = "configuracoes.modulos";
     }
 
+    /// <summary>
+    /// Portfólio público da oficina (`/port/{slug}`): a vitrine montada a partir do catálogo ativo.
+    ///
+    /// Chave PRÓPRIA e não `configuracoes.editar`: isto é peça de divulgação, não ajuste de sistema,
+    /// e quem cuida dela na oficina é quem fala com cliente. Por isso o Comercial edita e o
+    /// Financeiro não — enquanto a mesma pessoa não deveria poder mexer em imposto e fuso horário
+    /// só porque precisa corrigir o texto da vitrine.
+    ///
+    /// Publicar vive junto de editar de propósito: separar daria um fluxo de aprovação que ninguém
+    /// pediu, numa página que a própria oficina reescreve quando quiser.
+    /// </summary>
+    public static class Portfolio
+    {
+        public const string Ver = "portfolio.ver";
+        public const string Editar = "portfolio.editar";
+    }
+
     public static class Auditoria
     {
         public const string Ver = "auditoria.ver";
@@ -292,6 +309,8 @@ public static class Permissoes
         (Equipe.Editar,                     "XX------"),
         (Equipe.Convidar,                   "XX------"),
         (Configuracoes.Editar,              "XX------"),
+        (Portfolio.Ver,                     "XXXX----"),
+        (Portfolio.Editar,                  "XX-X----"),
         (Configuracoes.Modulos,             "X-------"),
         (Auditoria.Ver,                     "XX------"),
         (Niveis.Ver,                        "XXXXXXXL"),

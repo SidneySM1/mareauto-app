@@ -3,6 +3,7 @@ using MareAuto.API.Endpoints.Auditoria;
 using MareAuto.API.Endpoints.Auth;
 using MareAuto.API.Endpoints.Busca;
 using MareAuto.API.Endpoints.Catalogo;
+using MareAuto.API.Endpoints.Portfolio;
 using MareAuto.API.Endpoints.Clientes;
 using MareAuto.API.Endpoints.Configuracoes;
 using MareAuto.API.Endpoints.Equipe;
@@ -85,6 +86,7 @@ try
     // fora da fila de hooks — ver SeedData.RecalcularPlanoPreventivoAsync.
     builder.Services.AddManutencao();
     builder.Services.AddCatalogo();
+    builder.Services.AddPortfolio();
     builder.Services.AddOs();
     // O adaptador vem ANTES de AddAgenda: a agenda registra a implementação neutra com
     // TryAddScoped, que então não faz nada. Registrar depois também funcionaria (o último vence),
