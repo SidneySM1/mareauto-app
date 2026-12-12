@@ -26,11 +26,11 @@ concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: true
 
-# A IMAGEM NÃO PODE SAIR DAQUI: `github.repository_owner` devolve o nome como foi
-# cadastrado — `SidneySM1`, com maiúsculas —, e nome de repositório no registro Docker tem de
-# ser MINÚSCULO. A publicação falhava com "repository name must be lowercase" DEPOIS de rodar
-# os 2514 testes, que é o pior lugar para descobrir isso. O nome passa a ser montado em
-# minúsculas num passo do job (`${VAR,,}` do bash).
+# O registro é o ECR da conta, em sa-east-1. O endereço completo vem do próprio
+# `amazon-ecr-login`, então não há nome de conta nem região repetidos aqui dentro.
+#
+# (Antes era o GHCR, e o nome da imagem precisava ser forçado para minúsculas porque a conta é
+# `SidneySM1`. O ECR não tem esse problema: o caminho é `mareauto/app`, escolhido por nós.)
 
 jobs:
   testes:
@@ -56,28 +56,42 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
-      packages: write
+      # `id-token: write` é o que permite o OIDC. Sem esta linha o Actions não consegue pedir o
+      # token de identidade, e o `configure-aws-credentials` falha dizendo que não encontrou
+      # credencial — sem mencionar que o problema é esta permissão.
+      id-token: write
     steps:
       - uses: actions/checkout@v4
-      - name: Nome da imagem, em minúsculas
-        run: echo "IMAGEM=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/mareauto-app" >> "$GITHUB_ENV"
+
+      # ── POR QUE OIDC E NÃO CHAVE DE ACESSO ──────────────────────────────────
+      #
+      # O caminho comum seria gerar um par de chaves de um usuário IAM e guardar como segredo
+      # aqui. Chave assim não expira: vaza uma vez e vale para sempre, e ninguém descobre que
+      # vazou. Com OIDC não existe chave guardada — o GitHub prova quem é a cada execução e a
+      # AWS devolve uma credencial temporária, válida por minutos e só para este repositório.
+      #
+      # `AWS_ROLE_ARN` é VARIÁVEL e não segredo porque ARN de role não é segredo: ele aparece em
+      # qualquer mensagem de erro do IAM. Quem protege é a política de confiança da role, que
+      # aceita apenas este repositório.
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: sa-east-1
+
+      - uses: aws-actions/amazon-ecr-login@v2
+        id: ecr
 
       - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
 
-      # Duas tags: o SHA (imutável — é o que o deploy usa e o que permite voltar atrás) e
-      # `latest` (conveniência para subir à mão sem precisar do SHA).
+      # Duas tags: o SHA (é o que o deploy usa e o que permite voltar atrás) e `latest`
+      # (conveniência para subir à mão sem precisar do SHA).
       - uses: docker/build-push-action@v6
         with:
           context: .
           file: docker/Dockerfile
           push: true
           tags: |
-            ${{ env.IMAGEM }}:${{ github.sha }}
-            ${{ env.IMAGEM }}:latest
+            ${{ steps.ecr.outputs.registry }}/mareauto/app:${{ github.sha }}
+            ${{ steps.ecr.outputs.registry }}/mareauto/app:latest
           cache-from: type=gha
           cache-to: type=gha,mode=max
