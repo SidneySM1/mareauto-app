@@ -48,9 +48,15 @@ public sealed class QuoteService
     private readonly ITierReader _niveisDoCliente;
     private readonly ITeamLevelReader _niveisDaEquipe;
 
+    /// <summary>
+    /// ORC-13. Opcional: sem ele a mensagem sai como texto com o link, que é o que ela era antes.
+    /// </summary>
+    private readonly OrcamentoPdfService? _pdf;
+
     public QuoteService(AppDbContext db, IUnitOfWork uow, IActivityLogger log, IServiceOrderService os,
         OsLinks links, ILogger<QuoteService> logger, ICatalogSearchService? catalogo = null,
-        ITierReader? niveisDoCliente = null, ITeamLevelReader? niveisDaEquipe = null)
+        ITierReader? niveisDoCliente = null, ITeamLevelReader? niveisDaEquipe = null,
+        OrcamentoPdfService? pdf = null)
     {
         _db = db;
         _uow = uow;
@@ -67,6 +73,7 @@ public sealed class QuoteService
         // módulo de níveis inteiro sem erro nenhum.
         _niveisDoCliente = niveisDoCliente ?? new TierReaderNeutro();
         _niveisDaEquipe = niveisDaEquipe ?? new TeamLevelReaderNeutro();
+        _pdf = pdf;
     }
 
     // ═════════════════════════════ leitura ═════════════════════════════
@@ -898,6 +905,7 @@ public sealed class QuoteService
                 Contexto(os, quote, itens, link),
                 pedido.AtorId);
             AjustarDestino(evento, pedido.Telefone, pedido.Mensagem, pedido.IdempotencyKey);
+            AnexarPdf(evento, await PdfDoEnvioAsync(os, quote, itens, link, ct));
             _db.AddEvent(evento);
         }
 
@@ -1299,6 +1307,49 @@ public sealed class QuoteService
     /// prévia editável). As chaves reservadas são as de <c>DomainEventKeys</c> — é como o
     /// despachante aceita sobrepor template e destinatário sem rota nova.
     /// </summary>
+    /// <summary>
+    /// O PDF do orçamento para anexar à mensagem (ORC-13), ou <c>null</c>.
+    ///
+    /// Engole a falha de propósito: gerar documento é a parte que mais pode dar errado (fonte,
+    /// disco, storage remoto fora do ar) e a mensagem com o link funciona sem ele. Orçamento
+    /// parado porque o anexo não saiu seria um preço alto demais — o erro vai para o log e a vida
+    /// segue em texto.
+    /// </summary>
+    private async Task<OrcamentoPdfService.Arquivo?> PdfDoEnvioAsync(ServiceOrder os, Quote quote,
+        IReadOnlyCollection<QuoteItem> itens, string? link, CancellationToken ct)
+    {
+        if (_pdf is null) return null;
+        try
+        {
+            var comoAprovar = link is null
+                ? "Para aprovar, responda APROVO no WhatsApp."
+                : $"Para aprovar tudo, responda APROVO no WhatsApp. Para escolher item por item: {link}";
+            return await _pdf.GerarAsync(os.TenantId, os, quote, itens, comoAprovar, ct);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Falha ao gerar o PDF do orçamento da OS {Os}; a mensagem sai em texto.", os.Id);
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Pendura o PDF do orçamento (ORC-13) na mensagem que vai ao cliente. O despachante vê as
+    /// chaves de mídia e troca o canal para <c>WhatsAppMedia</c>; a uazapi busca o arquivo pela URL
+    /// na hora de enviar, por isso ela sai com validade de sete dias.
+    ///
+    /// Melhor esforço de propósito: se a geração falhar, a mensagem sai como TEXTO com o link, que
+    /// é exatamente o que ela era antes. Orçamento parado porque o PDF não gerou seria um preço
+    /// alto demais por um anexo.
+    /// </summary>
+    private static void AnexarPdf(QuoteEvent evento, OrcamentoPdfService.Arquivo? pdf)
+    {
+        if (pdf is null || evento.Variables is not Dictionary<string, object?> v) return;
+        v[DomainEventKeys.MidiaUrl] = pdf.Url;
+        v[DomainEventKeys.MidiaTipo] = "document";
+        v[DomainEventKeys.MidiaNome] = pdf.Nome;
+    }
+
     private static void AjustarDestino(QuoteEvent evento, string? telefone, string? mensagem, string? idempotencyKey)
     {
         if (evento.Variables is not Dictionary<string, object?> v) return;

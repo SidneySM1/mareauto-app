@@ -2,6 +2,8 @@ using MareAuto.API.Common;
 using MareAuto.API.Hospedagem;
 using MareAuto.Domain.Entities;
 using MareAuto.Domain.Enums;
+using MareAuto.Domain.Abstractions;
+using Microsoft.Extensions.DependencyInjection;
 using MareAuto.Infrastructure.Data;
 using MareAuto.Infrastructure.Services.Quotes;
 using MareAuto.Infrastructure.Services.ServiceOrders;
@@ -36,6 +38,7 @@ public sealed class OrcamentoEndpoints : IEndpointModule
 
         g.MapGet("", Obter);
         g.MapGet("/versoes/{versao:int}", ObterVersao);
+        g.MapGet("/pdf", Pdf);
         g.MapPost("", Criar);
 
         g.MapPost("/itens", AdicionarItem);
@@ -406,6 +409,35 @@ public sealed class OrcamentoEndpoints : IEndpointModule
 
         return Results.Ok(OrcamentoMapas.Quote(quote!, links.AprovacaoDeOrcamento(os), os.HasPendingQuote,
             quotes.RowVersion(quote!)));
+    }
+
+    /// <summary>
+    /// ORC-13 — <c>GET /api/os/{id}/orcamento/pdf</c>. O documento que o cliente arquiva e
+    /// encaminha; a tela baixa e a recepção reenvia por onde quiser.
+    ///
+    /// Devolve o arquivo em linha (<c>inline</c>), e não como download forçado: no celular, abrir
+    /// é o que a pessoa quer fazer primeiro.
+    /// </summary>
+    private static async Task<IResult> Pdf(Guid osId, HttpContext ctx, AppDbContext db,
+        OrcamentoPdfService pdfs, OsLinks links, CancellationToken ct)
+    {
+        if (Permissoes.Exigir(ctx, Permissoes.Os.Ver) is { } erro) return erro;
+        var tenantId = Usuario.Tenant(ctx);
+
+        var os = await db.ServiceOrders.AsNoTracking().FirstOrDefaultAsync(o => o.Id == osId && o.TenantId == tenantId, ct);
+        if (os is null) return Erros.NotFound("OS não encontrada.");
+        if (!PodeVerEstaOs(os, ctx)) return Erros.Forbidden();
+
+        var link = links.AprovacaoDeOrcamento(os);
+        var arquivo = await pdfs.GerarAsync(tenantId, osId,
+            $"Para aprovar tudo, responda APROVO no WhatsApp. Para escolher item por item: {link}", ct);
+        if (arquivo is null) return Erros.NotFound("Esta OS não tem orçamento.");
+
+        var conteudo = await ctx.RequestServices.GetRequiredService<IFileStorage>().OpenAsync(arquivo.Chave, ct);
+        if (conteudo is null) return Erros.NotFound("Arquivo não encontrado.");
+
+        ctx.Response.Headers.ContentDisposition = $"inline; filename=\"{arquivo.Nome}\"";
+        return Results.Stream(conteudo.Content, "application/pdf");
     }
 
     // ═════════════════════════════ decisões internas ═════════════════════════════

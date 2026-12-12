@@ -94,6 +94,14 @@ public sealed class OrcamentoBanco : IDisposable
         public bool ValidateAccessToken(string key, string? token) => true;
 
         public int Quantidade => _arquivos.Count;
+
+        /// <summary>
+        /// Quantos arquivos têm o trecho na chave. Contar TUDO ficou frágil quando o envio do
+        /// orçamento passou a guardar o PDF (ORC-13): o teste da assinatura quer saber da
+        /// assinatura, não de quantos arquivos existem no mundo.
+        /// </summary>
+        public int QuantidadeCom(string trecho) =>
+            _arquivos.Keys.Count(k => k.Contains(trecho, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>PNG 1×1 válido em base64, para a assinatura do balcão passar pela validação de aceite.</summary>
@@ -280,7 +288,15 @@ public sealed class OrcamentoBanco : IDisposable
     }
 
     /// <summary>Monta os serviços do orçamento (e os da OS de que eles dependem) sobre um contexto.</summary>
-    public Servicos Montar(AppDbContext db)
+    /// <summary>
+    /// Serviços SEM o gerador de PDF (ORC-13): é como uma instalação que não o tem, e prova que o
+    /// envio do orçamento continua funcionando em texto.
+    /// </summary>
+    public Servicos MontarSemPdf(AppDbContext db) => Montar(db, comPdf: false);
+
+    public Servicos Montar(AppDbContext db) => Montar(db, comPdf: true);
+
+    private Servicos Montar(AppDbContext db, bool comPdf)
     {
         var despachante = new DespachanteFake();
         var uow = new UnitOfWork(db, despachante);
@@ -298,7 +314,8 @@ public sealed class OrcamentoBanco : IDisposable
         // As portas REAIS de `niveis`: o teste do desconto do nível e do limite de desconto exercita
         // a leitura de verdade (escada, estado do cliente, degrau da equipe), não um fake.
         var quotes = new QuoteService(db, uow, log, os, links, NullLogger<QuoteService>.Instance, catalogo,
-            new TierReader(db), new TeamLevelReader(db));
+            new TierReader(db), new TeamLevelReader(db),
+            comPdf ? new OrcamentoPdfService(db, Storage) : null);
         var aprovacao = new QuoteApprovalService(db, uow, log, os, quotes, aceites, links);
         var estimativas = new EstimateService(db, uow, log, os, quotes);
         var expiracao = new QuoteExpirationJob(db, uow, log, os, quotes, NullLogger<QuoteExpirationJob>.Instance);

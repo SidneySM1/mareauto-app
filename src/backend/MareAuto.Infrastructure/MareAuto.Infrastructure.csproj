@@ -20,6 +20,9 @@
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
     <PackageReference Include="System.IdentityModel.Tokens.Jwt" Version="8.25.0" />
+    <!-- ORC-13: PDF do orçamento. Licença Community (gratuita para empresa com faturamento
+         anual abaixo de US$ 1 milhão), registrada em `OrcamentoPdf`. -->
+    <PackageReference Include="QuestPDF" Version="2026.9.2" />
   </ItemGroup>
 
   <ItemGroup>

@@ -38,11 +38,20 @@ public sealed class RadarDataLoader
 
     private readonly AppDbContext _db;
     private readonly IMaintenancePlanCalculator _plano;
+    private readonly TimeProvider _relogio;
 
-    public RadarDataLoader(AppDbContext db, IMaintenancePlanCalculator plano)
+    /// <summary>
+    /// O relógio vem de fora como no resto do Radar. Ler <c>DateTime.UtcNow</c> aqui dentro
+    /// furava a costura: o gerador recebia um relógio fixo e o carregador continuava no relógio
+    /// real, então as janelas (cooldown, teto semanal de marketing) eram medidas contra OUTRA
+    /// hora. O teste do teto semanal passou dois dias e quebrou no terceiro, sem nada mudar no
+    /// código — que é como esse tipo de furo aparece.
+    /// </summary>
+    public RadarDataLoader(AppDbContext db, IMaintenancePlanCalculator plano, TimeProvider? relogio = null)
     {
         _db = db;
         _plano = plano;
+        _relogio = relogio ?? TimeProvider.System;
     }
 
     /// <summary>
@@ -52,7 +61,7 @@ public sealed class RadarDataLoader
     public async Task<IReadOnlyList<RadarVeiculoContexto>> CarregarAsync(Guid tenantId, DateOnly hoje,
         TenantSettings settings, int limiteDeVeiculos, CancellationToken ct)
     {
-        var agora = DateTime.UtcNow;
+        var agora = _relogio.GetUtcNow().UtcDateTime;
         var elegiveis = await IdsElegiveisAsync(tenantId, hoje, settings, agora, limiteDeVeiculos, ct);
         if (elegiveis.Count == 0) return [];
 
@@ -132,7 +141,7 @@ public sealed class RadarDataLoader
         if (cliente is null) return null;
 
         var ids = new List<Guid> { vehicleId };
-        var agora = DateTime.UtcNow;
+        var agora = _relogio.GetUtcNow().UtcDateTime;
         var projecao = await _plano.ProjetarAsync(tenantId, vehicleId, ct);
         var pesquisas = await PesquisasAsync([cliente.Id], agora, ct);
         var pesquisa = pesquisas.GetValueOrDefault(cliente.Id);

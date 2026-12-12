@@ -254,7 +254,7 @@ public sealed class RadarBanco : IDisposable
         var plano = new PlanoFake(db);
         var registros = new RegistrosFake(db);
         var consentimento = new ConsentimentoFake();
-        var dados = new RadarDataLoader(db, plano);
+        var dados = new RadarDataLoader(db, plano, relogio);
         var clienteIa = ia ?? new KyLlmFake();
         var textos = new RadarTextService(clienteIa, new RadarFactsBuilder(), new IntegracoesFake(),
             NullLogger<RadarTextService>.Instance);

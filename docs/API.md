@@ -304,6 +304,7 @@ Token: ver `REQUISITOS.md` FUN-11. Inválido → resposta genérica sem dados.
 |---|---|---|---|
 | GET | `/api/os/{osId}/orcamento` | `os.ver` | Quote vigente + versões anteriores (resumo) |
 | GET | `/api/os/{osId}/orcamento/versoes/{versao}` | `os.ver` | Versão específica completa |
+| GET | `/api/os/{osId}/orcamento/pdf` | `os.ver` | ORC-13: `application/pdf` inline (`orcamento-os-{numero}.pdf`); `404` quando a OS não tem orçamento. O mesmo documento que vai anexado na mensagem do envio |
 | POST | `/api/os/{osId}/orcamento` | `orcamento.editar` | Cria Quote `Draft` v1 (ou `{estimativa:true}` em Contact/Scheduled) |
 | POST | `/api/os/{osId}/orcamento/itens` | `orcamento.editar` | Adiciona item (catálogo, peça, kit, avulso); em `InProgress`/`WaitingParts` entra no `Round+1` |
 | PUT | `/api/os/{osId}/orcamento/itens/{itemId}` | `orcamento.editar` | Quantidade, preço, desconto, urgência, explicação, sourcing, fornecedor/custo (ThirdParty), executor; item `Approved` só G/O e com `Highlight` |

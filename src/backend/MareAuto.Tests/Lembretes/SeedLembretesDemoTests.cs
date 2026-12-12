@@ -24,10 +24,10 @@ public sealed class SeedLembretesDemoTests
         banco.OsEntregue(db, 2001, diasAtras: 5);
         await db.SaveChangesAsync();
 
-        await SeedData.SeedLembretesDemoAsync(db, banco.TenantId, default);
+        await SeedData.SeedLembretesDemoAsync(db, banco.TenantId, default, LembretesBanco.AgoraUtc);
         var depoisDaPrimeira = await db.Reminders.IgnoreQueryFilters().CountAsync();
 
-        await SeedData.SeedLembretesDemoAsync(db, banco.TenantId, default);
+        await SeedData.SeedLembretesDemoAsync(db, banco.TenantId, default, LembretesBanco.AgoraUtc);
         var depoisDaSegunda = await db.Reminders.IgnoreQueryFilters().CountAsync();
 
         Assert.True(depoisDaPrimeira > 0);
@@ -45,7 +45,7 @@ public sealed class SeedLembretesDemoTests
         banco.OsEntregue(db, 2002, diasAtras: 5);
         await db.SaveChangesAsync();
 
-        await SeedData.SeedLembretesDemoAsync(db, banco.TenantId, default);
+        await SeedData.SeedLembretesDemoAsync(db, banco.TenantId, default, LembretesBanco.AgoraUtc);
 
         var tipos = await db.Reminders.IgnoreQueryFilters()
             .Where(r => r.TenantId == banco.TenantId)
@@ -68,7 +68,7 @@ public sealed class SeedLembretesDemoTests
         var garantia = banco.Garantia(db, diasParaVencer: 9);
         await db.SaveChangesAsync();
 
-        await SeedData.SeedLembretesDemoAsync(db, banco.TenantId, default);
+        await SeedData.SeedLembretesDemoAsync(db, banco.TenantId, default, LembretesBanco.AgoraUtc);
 
         var semeado = await db.Reminders.IgnoreQueryFilters()
             .FirstAsync(r => r.Type == ReminderType.WarrantyExpiring);
@@ -88,7 +88,7 @@ public sealed class SeedLembretesDemoTests
         banco.OsEntregue(db, 2004, diasAtras: 9);
         await db.SaveChangesAsync();
 
-        await SeedData.SeedLembretesDemoAsync(db, banco.TenantId, default);
+        await SeedData.SeedLembretesDemoAsync(db, banco.TenantId, default, LembretesBanco.AgoraUtc);
 
         var posEntrega = await db.Reminders.IgnoreQueryFilters()
             .Where(r => r.Type == ReminderType.PostDeliveryFollowUp)
@@ -106,7 +106,7 @@ public sealed class SeedLembretesDemoTests
         using var db = banco.NovoSemTenant();
 
         // Oficina nova: nenhum plano, nenhuma garantia, nenhuma entrega.
-        await SeedData.SeedLembretesDemoAsync(db, banco.TenantId, default);
+        await SeedData.SeedLembretesDemoAsync(db, banco.TenantId, default, LembretesBanco.AgoraUtc);
 
         var lembretes = await db.Reminders.IgnoreQueryFilters()
             .Where(r => r.TenantId == banco.TenantId)

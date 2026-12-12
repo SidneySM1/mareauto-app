@@ -42,7 +42,7 @@ public static partial class SeedData
         // `Demo` (ele precisa dos veículos e do histórico de OS). Na fila comum, num banco novo, a
         // consulta de planos vinha vazia e o demo nascia sem lembrete de preventiva — sem erro, e
         // sem segunda chance, porque a guarda de idempotência já considerava o seed feito.
-        DemoAposPlano.Add(SeedLembretesDemoAsync);
+        DemoAposPlano.Add((db, tenantId, ct) => SeedLembretesDemoAsync(db, tenantId, ct));
     }
 
     /// <summary>Quantos lembretes de cada tipo a demonstração cria.</summary>
@@ -50,12 +50,18 @@ public static partial class SeedData
     public const int GarantiasVencendoDemo = 3;
     public const int PosEntregasDemo = 2;
 
-    public static async Task SeedLembretesDemoAsync(AppDbContext db, Guid tenantId, CancellationToken ct)
+    /// <param name="agoraUtc">
+    /// Relógio. Nulo = agora. Existe porque o teste monta garantias e entregas em volta de um
+    /// instante FIXO: com o seed lendo o relógio real, a janela de 15 dias era medida contra
+    /// outra data e o lembrete de garantia sumia dias depois, sem nada mudar no código.
+    /// </param>
+    public static async Task SeedLembretesDemoAsync(AppDbContext db, Guid tenantId, CancellationToken ct,
+        DateTime? agoraUtc = null)
     {
         var jaTem = await db.Reminders.IgnoreQueryFilters().AnyAsync(r => r.TenantId == tenantId, ct);
         if (jaTem) return;
 
-        var agora = DateTime.UtcNow;
+        var agora = agoraUtc ?? DateTime.UtcNow;
         var hoje = DateOnly.FromDateTime(agora);
         var novos = new List<Reminder>();
 

@@ -29,6 +29,9 @@ public static class OrcamentoModule
 
     public static IServiceCollection AddOrcamento(this IServiceCollection services)
     {
+        // ORC-13: o PDF do orçamento. Vem ANTES do QuoteService porque ele o recebe.
+        services.AddScoped<OrcamentoPdfService>();
+
         // ICatalogSearchService é do módulo `catalogo`: sem ele, item de catálogo e kit respondem
         // `nao_encontrado` e o item avulso continua funcionando — por isso GetService.
         services.AddScoped(sp => new QuoteService(
@@ -46,7 +49,8 @@ public static class OrcamentoModule
             // primeiro, venceria, e o módulo de níveis inteiro viraria selo decorativo outra vez —
             // sem erro nenhum, que é o pior tipo de falha. Nula aqui = porta neutra no serviço.
             sp.GetService<ITierReader>(),
-            sp.GetService<ITeamLevelReader>()));
+            sp.GetService<ITeamLevelReader>(),
+            sp.GetRequiredService<OrcamentoPdfService>()));
 
         services.AddScoped(sp => new QuoteApprovalService(
             sp.GetRequiredService<AppDbContext>(),

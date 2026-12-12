@@ -322,7 +322,9 @@ public class QuoteApprovalTests
         Assert.True(comAssinatura.Ok, comAssinatura.Erro?.Mensagem);
         Assert.Equal(DecisionChannel.Counter, comAssinatura.Quote!.DecisionChannel);
         Assert.NotNull(comAssinatura.Aceite!.SignatureAttachmentId);
-        Assert.Equal(1, banco.Storage.Quantidade);
+        // Conta SÓ assinatura: o envio do orçamento também guarda um arquivo agora (o PDF de
+        // ORC-13), e contar tudo faria este teste falhar por motivo que não é o dele.
+        Assert.Equal(1, banco.Storage.QuantidadeCom("os-assinaturas"));
     }
 
     [Fact]
