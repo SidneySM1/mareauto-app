@@ -1,9 +1,0 @@
-<svg width="176" height="32" viewBox="0 0 176 32" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Maré Auto">
-  <!-- Marca: onda em azul-petróleo (#0e7490, Brand/600 do tema .theme-mare) -->
-  <rect width="32" height="32" rx="8" fill="#0e7490"/>
-  <path d="M5 20c3-3.6 6-3.6 9 0s6 3.6 9 0 6-3.6 9 0" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round" fill="none"/>
-  <path d="M5 14c3-3.6 6-3.6 9 0s6 3.6 9 0 6-3.6 9 0" stroke="#ffffff" stroke-opacity="0.45" stroke-width="2.6" stroke-linecap="round" fill="none"/>
-  <!-- Wordmark -->
-  <text x="42" y="22.5" font-family="Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="19" font-weight="700" letter-spacing="-0.4" fill="#0f3f52">Maré</text>
-  <text x="97" y="22.5" font-family="Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="19" font-weight="500" letter-spacing="-0.3" fill="#0e7490">Auto</text>
-</svg>

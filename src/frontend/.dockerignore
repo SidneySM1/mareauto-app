@@ -1,8 +1,0 @@
-# Contexto de build da imagem do front (o compose aponta para esta pasta).
-# `node_modules` do Windows tem binários nativos que não rodam no Linux, e
-# copiá-lo faria o `npm ci` do Dockerfile partir de um estado inconsistente.
-node_modules/
-dist/
-.vite/
-coverage/
-*.log
