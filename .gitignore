@@ -4,8 +4,15 @@ obj/
 *.user
 *.suo
 .vs/
-logs/
-storage/
+# ANCORADOS, e isto não é preciosismo: `storage/` solto (sem a barra inicial) casa em
+# QUALQUER nível, e estava engolindo `src/backend/MareAuto.Infrastructure/Services/Storage/` —
+# o código-fonte do `LocalFileStorage` e do `S3FileStorage`. Os dois arquivos nunca foram
+# commitados, e ninguém viu porque todo build local usa a árvore de trabalho. O defeito só
+# apareceria no primeiro build de um clone limpo: CI ou servidor.
+/logs/
+/storage/
+**/MareAuto.Host/logs/
+**/MareAuto.Host/storage/
 TestResults/
 
 # Node
