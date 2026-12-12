@@ -158,10 +158,33 @@ docker stats --no-stream
 
 Se a memória livre ficar abaixo de ~200 MB, as saídas, em ordem de preferência:
 
-1. apontar o Maré Auto para o Postgres que já existe na EC2 (um banco `mare_auto` à parte) —
-   economiza ~300 MB e é só trocar a `ConnectionStrings__Default`;
-2. subir a instância para t3.medium;
-3. mover o Maré Auto para uma EC2 própria.
+1. **subir a instância para t3.medium** (4 GB) — resolve sem acoplar nada;
+2. **mover o Maré Auto para uma EC2 própria** — mais caro, isolamento total;
+3. *(só se as duas acima estiverem fora)* apontar o Maré Auto para o Postgres que já existe na
+   EC2, com um banco `mare_auto` à parte. Economiza ~300 MB e é trocar uma linha
+   (`ConnectionStrings__Default`), **mas acopla os dois sistemas**: mesma instância de banco,
+   mesma credencial, mesma janela de manutenção — e um `pg_restore` errado no neohub passa a
+   poder derrubar a oficina. Fica por último de propósito.
+
+## 8.1. O que é do Maré Auto NÃO entra no neohub
+
+Decisão do dono, e o desenho já a respeita:
+
+| | Onde fica | Confirmado por |
+|---|---|---|
+| Variáveis de ambiente | `/opt/mare-auto/docker/.env.staging` | o Compose só lê o que vem no `--env-file`; nada do `/opt/neohub` |
+| Projeto Compose | `mare-auto-staging` | `name:` no topo do compose |
+| Rede | `mare-auto-staging_default` | própria; nenhum `external:` no arquivo |
+| Volumes | `mare-auto-staging_*` | prefixados pelo projeto |
+| Containers | `mare-auto-*-staging` | sem colisão de nome |
+| Segredos | gerados só para este sistema | `.env.staging.example` manda gerar novos |
+
+O único recurso REALMENTE compartilhado é o **nginx do host** (uma instância só pode escutar a
+porta 443). Ainda assim, o Maré Auto vive num arquivo próprio em `sites-available/mareauto.site`
+— mexer nele não toca a configuração do neohub, e vice-versa.
+
+E segredo não se reaproveita entre os dois: `JWT_SECRET` e `ENCRYPTION_KEY` são gerados novos
+aqui. Compartilhar significaria que vazar um sistema entrega o outro junto.
 
 ## 9. A uazapi manda mensagem de verdade
 
