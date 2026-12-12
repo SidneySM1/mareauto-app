@@ -1,4 +1,4 @@
-# mare-app
+# mareauto-app
 
 O **backend** do Maré Auto (sistema de gestão para oficina mecânica / autocenter).
 .NET 10, PostgreSQL, schema `auto`.
@@ -30,11 +30,11 @@ dotnet test MareAuto.slnx
 ## Imagem
 
 ```bash
-docker build -f docker/Dockerfile -t mare-app .
+docker build -f docker/Dockerfile -t mareauto-app .
 ```
 
 O contexto é a raiz deste repositório. O build de verdade acontece no GitHub Actions
-(`.github/workflows/build.yml`), que publica em `ghcr.io/<owner>/mare-app` com duas tags: o SHA
+(`.github/workflows/build.yml`), que publica em `ghcr.io/<owner>/mareauto-app` com duas tags: o SHA
 do commit e `latest`.
 
 **Por que não se constrói no servidor:** a EC2 de staging é compartilhada com vários sistemas, e
@@ -54,12 +54,12 @@ As duas apontam para o mesmo commit: a produção ainda não existe. O trabalho 
 
 | | repositório |
 |---|---|
-| front do Maré Auto | `mare-web` |
+| front do Maré Auto | `mareauto-web` |
 | infraestrutura (compose, nginx do edge, deploy) | `neohub`, branch `staging` |
 | especificação do produto | **aqui**, em `docs/` |
 
 A especificação ficou aqui, e não no `neohub`, porque descreve o domínio — e é o backend que o
-implementa. `docs/API.md` é o contrato que o `mare-web` consome.
+implementa. `docs/API.md` é o contrato que o `mareauto-web` consome.
 
 ## Documentação
 
