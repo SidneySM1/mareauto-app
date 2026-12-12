@@ -2,8 +2,17 @@
 #
 #   docker compose -f docker/docker-compose.staging.yml --env-file docker/.env.staging up -d --build
 #
-# Segue o modelo que o neohub já usa nessa máquina: Compose na própria EC2, nginx do host com
-# certbot terminando o TLS, Route 53 apontando para o EIP. Sem ECR — o build acontece no servidor.
+# nginx do host com certbot terminando o TLS, Route 53 apontando para o EIP — como o neohub.
+#
+# MAS O BUILD NÃO ACONTECE AQUI. A EC2 é t3.large compartilhada com vários sistemas, e compilar
+# .NET + Vite nela rouba CPU de todo mundo por alguns minutos a cada deploy. Quem constrói é o
+# GitHub Actions, que publica as imagens no GHCR; a EC2 só faz `pull`.
+#
+# Os dois jeitos convivem no MESMO arquivo, de propósito:
+#   `image:` + `build:` juntos  →  `docker compose up -d`            usa a imagem publicada
+#                                  `docker compose up -d --build`    constrói aqui e marca com a
+#                                                                    mesma tag (primeira subida,
+#                                                                    ou emergência sem Actions).
 #
 # ────────────────────────────────────────────────────────────────────────────────────────────
 # QUATRO DIFERENÇAS DELIBERADAS EM RELAÇÃO AO `docker-compose.local.yml`, e cada uma existe por um
@@ -19,14 +28,14 @@
 #    para o mundo — uma porta de API publicada ali seria a API inteira exposta sem TLS.
 #
 # 3. O BANCO NÃO É DESTE COMPOSE. O Maré Auto usa o Postgres que já roda na EC2 (o do neohub),
-#    num banco `mare_auto` com usuário próprio. Dois Postgres numa t3.small de 2 GB custariam
-#    ~300 MB sem contrapartida. O serviço `db` segue aqui atrás do perfil `banco-proprio`, para
+#    num banco `mare_auto` com usuário próprio. Dois Postgres na mesma máquina custariam
+#    ~300 MB sem contrapartida nenhuma. O serviço `db` segue aqui atrás do perfil `banco-proprio`, para
 #    o dia em que a decisão mudar.
 #
-# 4. LIMITE DE MEMÓRIA EM TODO SERVIÇO. A instância é t3.small (2 GB) e JÁ carrega o neohub
-#    (API .NET + Redis + RabbitMQ + Postgres + nginx). Sem teto, o .NET cresce até a máquina
-#    inteira travar — e quem morre primeiro não é necessariamente quem cresceu, é quem o OOM
-#    killer escolher. Com teto, o processo que estourar morre sozinho e reinicia.
+# 4. LIMITE DE MEMÓRIA EM TODO SERVIÇO. A instância é t3.large (8 GB) e divide a casa com
+#    vários sistemas. Teto não é reserva: não tira memória de ninguém, só impede que UM processo
+#    com vazamento leve a máquina inteira junto — e quem o OOM killer mata não é necessariamente
+#    quem cresceu, pode ser o vizinho.
 # ────────────────────────────────────────────────────────────────────────────────────────────
 name: mare-auto-staging
 
@@ -37,7 +46,7 @@ x-log: &log
 services:
   # ── BANCO PRÓPRIO: DESLIGADO POR PADRÃO (decisão do dono em 12/12/2026) ──
   #
-  # A EC2 de staging já roda o Postgres do neohub, e dois Postgres numa t3.small de 2 GB é
+  # A EC2 de staging já roda o Postgres do neohub, e um segundo Postgres na mesma máquina é
   # desperdício de ~300 MB em troca de nada. O Maré Auto usa um BANCO à parte (`mare_auto`) na
   # instância que já existe, com usuário próprio — ver `docs/DEPLOY.md` §2.1.
   #
@@ -78,6 +87,9 @@ services:
     logging: *log
 
   api:
+    # A tag é o SHA do commit (`MARE_IMAGE_TAG`), não `latest`: é o que permite voltar atrás
+    # trocando UMA variável, sem reconstruir nada e sem depender do estado do git na EC2.
+    image: ghcr.io/${GHCR_OWNER:-sidneysm1}/mare-auto-api:${MARE_IMAGE_TAG:-latest}
     build:
       context: ..
       dockerfile: docker/Dockerfile.api
@@ -134,11 +146,12 @@ services:
     deploy:
       resources:
         limits:
-          memory: 768M
+          memory: ${API_MEM_LIMIT:-1g}
     restart: unless-stopped
     logging: *log
 
   front:
+    image: ghcr.io/${GHCR_OWNER:-sidneysm1}/mare-auto-front:${MARE_IMAGE_TAG:-latest}
     build:
       context: ..
       dockerfile: docker/Dockerfile.front
@@ -160,7 +173,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 128M
+          memory: ${FRONT_MEM_LIMIT:-192m}
     restart: unless-stopped
     logging: *log
 

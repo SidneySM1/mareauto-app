@@ -1,14 +1,20 @@
 name: Deploy staging (mareauto.site)
 
 # Quando roda:
-#  • push na `main` que toque em código, Docker ou workflow;
-#  • à mão, pelo botão "Run workflow" (útil para reimplantar sem commit novo).
+#  • push na `main` que toque em código, Docker ou neste workflow;
+#  • à mão, pelo botão "Run workflow".
 #
-# O que NÃO acontece aqui, de propósito:
-#  • não há `docker build` no runner. A EC2 constrói. É o modelo que o neohub já usa (sem ECR),
-#    e enviar imagem de 300 MB do GitHub para a EC2 a cada push custaria mais tempo do que
-#    construir lá.
-#  • não há `--force` em nada. Deploy que precisa de força não é deploy, é torcida.
+# ─────────────────────────────────────────────────────────────────────────────────────────────
+# O BUILD ACONTECE AQUI, NÃO NA EC2.
+#
+# A instância é compartilhada com vários sistemas. Compilar .NET + Vite nela rouba CPU de todo
+# mundo por alguns minutos a cada deploy — e o vizinho que fica lento não tem como saber por quê.
+# O runner constrói, publica no GHCR, e a EC2 só faz `pull`: segundos, sem CPU.
+#
+# De quebra, isso dá o rollback que importa: a imagem é marcada com o SHA do commit, então voltar
+# é subir a tag anterior. Não reconstrói, não depende do estado do git na EC2, e funciona mesmo
+# se o commit ruim já tiver sido apagado.
+# ─────────────────────────────────────────────────────────────────────────────────────────────
 on:
   push:
     branches: [main]
@@ -19,17 +25,20 @@ on:
   workflow_dispatch:
 
 concurrency:
-  # Dois deploys ao mesmo tempo na mesma EC2 brigam pelo mesmo diretório e pelo mesmo Compose.
-  # `cancel-in-progress: false` porque abortar no meio de uma migration é pior que esperar.
+  # Dois deploys ao mesmo tempo brigam pelo mesmo Compose. `cancel-in-progress: false` porque
+  # abortar no meio de uma migration é pior que esperar.
   group: deploy-staging
   cancel-in-progress: false
 
+env:
+  REGISTRO: ghcr.io
+  IMAGEM_API: ghcr.io/${{ github.repository_owner }}/mare-auto-api
+  IMAGEM_FRONT: ghcr.io/${{ github.repository_owner }}/mare-auto-front
+
 jobs:
-  # ── PORTÃO 1: o que der para provar ANTES de tocar no servidor, prova-se aqui ──
-  # Um deploy que sobe código quebrado e só descobre no health check deixa o site fora do ar
-  # enquanto alguém investiga. Barato aqui, caro lá.
+  # ── PORTÃO 1: o que der para provar antes de construir, prova-se aqui ──
   testes:
-    name: Testes e build
+    name: Testes
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -53,63 +62,104 @@ jobs:
         working-directory: src/frontend
         run: npm ci
 
-      - name: Frontend — tipos, testes e build
+      - name: Frontend — tipos e testes
         working-directory: src/frontend
         run: |
           npx tsc -b
           npx vitest run
-          npx vite build
 
-  # ── PORTÃO 2: só então encosta na EC2 ──
+  # ── PORTÃO 2: constrói e publica ──
+  imagens:
+    name: Construir e publicar imagens
+    needs: testes
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Entrar no GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRO }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Duas tags em cada imagem: o SHA (imutável, é o que o deploy usa e o que permite voltar) e
+      # `latest` (conveniência para subir à mão na EC2 sem precisar do SHA).
+      - name: API
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile.api
+          push: true
+          tags: |
+            ${{ env.IMAGEM_API }}:${{ github.sha }}
+            ${{ env.IMAGEM_API }}:latest
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,mode=max,scope=api
+
+      - name: Front
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile.front
+          push: true
+          tags: |
+            ${{ env.IMAGEM_FRONT }}:${{ github.sha }}
+            ${{ env.IMAGEM_FRONT }}:latest
+          cache-from: type=gha,scope=front
+          cache-to: type=gha,mode=max,scope=front
+
+  # ── PORTÃO 3: só então encosta na EC2 ──
   deploy:
     name: Deploy na EC2
-    needs: testes
+    needs: imagens
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: staging
     steps:
       - name: Conectar e implantar
         uses: appleboy/ssh-action@v1.2.0
+        env:
+          TAG: ${{ github.sha }}
         with:
           host: ${{ secrets.EC2_HOST }}
           username: ${{ secrets.EC2_USER }}
           key: ${{ secrets.EC2_SSH_KEY }}
           port: ${{ secrets.EC2_PORT || 22 }}
+          envs: TAG
           command_timeout: 20m
           script: |
             set -euo pipefail
 
-            APP_DIR="${{ secrets.EC2_APP_DIR }}"
+            cd "${{ secrets.EC2_APP_DIR }}"
             COMPOSE="docker compose -f docker/docker-compose.staging.yml --env-file docker/.env.staging"
 
-            cd "$APP_DIR"
-
-            # O `.env.staging` vive NA EC2 e nunca no repositório. Sem ele o Compose recusa subir
-            # (as variáveis de segredo são obrigatórias), e é melhor parar aqui com uma frase
-            # legível do que deixar o Compose falhar com erro de interpolação.
             if [ ! -f docker/.env.staging ]; then
-              echo "✗ docker/.env.staging não existe em $APP_DIR."
-              echo "  Copie de docker/.env.staging.example e preencha os segredos."
+              echo "✗ docker/.env.staging não existe. Copie de docker/.env.staging.example e preencha."
               exit 1
             fi
 
-            # Guarda a versão que está NO AR antes de qualquer coisa: é para onde voltamos se o
-            # health check reprovar. Sem isto, "rollback" vira "descobrir o commit anterior no
-            # celular, às onze da noite".
-            ANTERIOR=$(git rev-parse HEAD)
-            echo "→ versão atual: $ANTERIOR"
+            # A tag que está NO AR agora: é para onde voltamos se o health check reprovar.
+            # Guardada em arquivo porque o container pode nem existir na primeira vez.
+            ANTERIOR=$(cat .tag-no-ar 2>/dev/null || echo "latest")
+            echo "→ no ar: $ANTERIOR"
+            echo "→ nova:  $TAG"
 
-            git fetch --all --prune
-            git reset --hard origin/main
-            NOVA=$(git rev-parse HEAD)
-            echo "→ versão nova:  $NOVA"
+            # O compose só muda quando `docker/` muda; o git pull é por causa dele, não do código.
+            git fetch --all --prune && git reset --hard origin/main
 
             subir() {
-              $COMPOSE up -d --build --remove-orphans
+              MARE_IMAGE_TAG="$1" $COMPOSE pull --quiet
+              MARE_IMAGE_TAG="$1" $COMPOSE up -d --remove-orphans
             }
 
-            # Health check com paciência: a primeira subida roda migrations antes de responder.
-            # 60 tentativas de 5 s = 5 minutos, que é o `start_period` do compose com folga.
+            # Paciência: a primeira subida roda migrations antes de responder.
             esperar_saude() {
               for i in $(seq 1 60); do
                 if curl -fsS --max-time 4 "http://127.0.0.1:${{ secrets.EC2_FRONT_PORT || 8090 }}/api/health" >/dev/null 2>&1; then
@@ -121,20 +171,19 @@ jobs:
               return 1
             }
 
-            subir
+            subir "$TAG"
 
             if esperar_saude; then
-              echo "✓ deploy de $NOVA concluído"
-              # Imagem órfã do build anterior ocupa disco, e disco cheio na EC2 derruba TUDO que
-              # roda nela — inclusive o neohub. Limpa só imagem sem tag e sem container usando.
+              echo "$TAG" > .tag-no-ar
+              echo "✓ deploy de $TAG concluído"
+              # Imagem órfã ocupa disco, e disco cheio na EC2 derruba TODOS os sistemas dela.
               docker image prune -f >/dev/null 2>&1 || true
             else
-              echo "✗ não ficou saudável em 5 minutos — VOLTANDO para $ANTERIOR"
+              echo "✗ não ficou saudável em 5 min — VOLTANDO para $ANTERIOR"
               $COMPOSE logs --tail 80 api || true
-              git reset --hard "$ANTERIOR"
-              subir
+              subir "$ANTERIOR"
               if esperar_saude; then
-                echo "✓ voltou para $ANTERIOR e está saudável"
+                echo "✓ voltou para $ANTERIOR"
               else
                 echo "✗ NEM A VERSÃO ANTERIOR SUBIU. Precisa de gente."
               fi
@@ -142,9 +191,9 @@ jobs:
             fi
 
       - name: Conferir pela internet
-        # O health check de dentro da EC2 prova que o container responde. Este prova que o
-        # caminho inteiro responde — DNS, nginx do host, TLS e proxy. É comum o container
-        # estar perfeito e o site, fora do ar, por causa de certificado vencido.
+        # O health de dentro prova que o container responde. Este prova o caminho inteiro — DNS,
+        # nginx do host, TLS e proxy. É comum o container estar perfeito e o site fora do ar por
+        # causa de certificado vencido.
         run: |
           set -e
           for i in $(seq 1 10); do
@@ -156,6 +205,5 @@ jobs:
             echo "tentativa $i: HTTP ${codigo:-sem resposta}"
             sleep 6
           done
-          echo "✗ o site não respondeu 200 pela internet."
-          echo "  Os containers podem estar de pé: confira nginx do host, DNS e certificado."
+          echo "✗ não respondeu 200 pela internet — confira nginx do host, DNS e certificado."
           exit 1

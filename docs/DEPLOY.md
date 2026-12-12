@@ -1,7 +1,13 @@
 # Subir o Maré Auto · staging (`mareauto.site`)
 
-Modelo igual ao que o neohub já usa nessa EC2: **Compose na própria máquina, nginx do host com
-certbot, Route 53 apontando para o EIP, sem ECR**. O build acontece no servidor.
+Compose na EC2, nginx do host com certbot, Route 53 apontando para o EIP — como o neohub.
+
+**O build NÃO acontece no servidor.** A EC2 (t3.large) é compartilhada com vários sistemas, e
+compilar .NET + Vite nela rouba CPU de todo mundo por minutos a cada deploy. Quem constrói é o
+GitHub Actions, que publica as imagens no GHCR; a EC2 só faz `pull` — segundos, sem CPU.
+
+De quebra, é o que dá um rollback decente: a imagem leva o SHA do commit como tag, então voltar é
+subir a tag anterior. Não reconstrói e não depende do estado do git na máquina.
 
 > **Antes de tudo, leia a seção "A uazapi manda mensagem de verdade" no fim.** É o único passo
 > deste documento que, se pulado, causa dano fora do servidor.
@@ -57,6 +63,19 @@ GRANT  CONNECT ON DATABASE <banco_do_neohub> TO <usuário_do_neohub>;
 > inclusive do próprio neohub, se ele depender do `PUBLIC`. Rodar só a primeira derruba o neohub.
 
 ### 2.2. Subir o Maré Auto
+
+**Na primeira vez, construindo na própria EC2** — é o jeito de ver rodando antes de existir
+workflow, imagem publicada ou segredo de registro:
+
+```bash
+docker compose -f docker/docker-compose.staging.yml --env-file docker/.env.staging up -d --build
+```
+
+O `--build` constrói aqui e marca com a mesma tag que o compose espera, então o resultado é
+idêntico ao que viria do GHCR. **Depois do primeiro deploy pelo Actions, não use mais `--build`**:
+o `pull` traz a imagem pronta e o build local só gasta CPU da máquina compartilhada.
+
+Daqui em diante:
 
 ```bash
 # na EC2
@@ -128,6 +147,32 @@ Segredos a cadastrar em *Settings › Secrets and variables › Actions*:
 | `EC2_PORT` | `22` | opcional |
 | `EC2_FRONT_PORT` | `8090` | opcional, precisa casar com o `.env.staging` |
 
+As imagens vão para o **GHCR** (`ghcr.io/<owner>/mare-auto-api` e `-front`), autenticadas pelo
+`GITHUB_TOKEN` que o próprio Actions fornece — não precisa criar segredo para publicar.
+
+**Mas a EC2 precisa conseguir BAIXAR.** Pacote de repositório privado nasce privado, e `docker
+pull` anônimo falha com `denied`. Duas saídas:
+
+- **Token de leitura na EC2** (recomendado): crie um *classic PAT* só com `read:packages` e,
+  uma vez, na máquina:
+  ```bash
+  echo "$TOKEN" | docker login ghcr.io -u SidneySM1 --password-stdin
+  ```
+  O Docker guarda em `~/.docker/config.json` e o deploy nem percebe.
+- **Tornar os pacotes públicos** em *Packages › Package settings*. Mais simples, mas publica o
+  código compilado e os assets do front para qualquer pessoa.
+
+### 4.1. Voltar atrás, com imagem
+
+```bash
+cd /opt/mare-auto
+cat .tag-no-ar                     # o que está no ar (o deploy grava aqui)
+MARE_IMAGE_TAG=<sha-anterior> docker compose -f docker/docker-compose.staging.yml   --env-file docker/.env.staging up -d
+```
+
+Segundos, sem reconstruir, e funciona mesmo que o commit ruim já tenha sido apagado do git. O
+workflow faz isso sozinho quando o health check reprova em 5 minutos.
+
 Chave de deploy dedicada:
 
 ```bash
@@ -137,23 +182,35 @@ ssh-keygen -t ed25519 -C "deploy mare-auto" -f ~/.ssh/mare-auto-deploy -N ""
 
 ## 5. Atualizar à mão (quando precisar)
 
+Normalmente não precisa: o push na `main` já faz. Quando precisar, puxe a imagem — **sem
+`--build`**, que gastaria CPU da máquina compartilhada à toa:
+
 ```bash
-cd /opt/mare-auto && git pull
-docker compose -f docker/docker-compose.staging.yml --env-file docker/.env.staging up -d --build
+cd /opt/mare-auto && git pull           # por causa do compose, não do código
+docker compose -f docker/docker-compose.staging.yml --env-file docker/.env.staging pull
+docker compose -f docker/docker-compose.staging.yml --env-file docker/.env.staging up -d
 ```
+
+Isso sobe a `latest`. Para uma versão específica, use `MARE_IMAGE_TAG=<sha>` na frente.
+
+`--build` só em duas situações: a **primeira subida** (§2.2) e emergência com o Actions fora.
 
 ## 6. Voltar atrás
 
+**Código:** §4.1 — troca a tag da imagem, em segundos.
+
+**Banco: migration não volta sozinha.** Se o commit ruim criou coluna ou tabela, voltar a imagem
+não desfaz o esquema. Em staging com dados de teste isso raramente importa; no dia em que
+importar, o caminho é restaurar o backup (§7) — por isso ele existe antes de precisar.
+
+**Configuração** (compose, nginx, `.env`): essa sim mora no git da EC2.
+
 ```bash
 cd /opt/mare-auto
-git log --oneline -5             # escolha o commit bom
+git log --oneline -5
 git reset --hard <commit>
-docker compose -f docker/docker-compose.staging.yml --env-file docker/.env.staging up -d --build
+docker compose -f docker/docker-compose.staging.yml --env-file docker/.env.staging up -d
 ```
-
-**Migration não volta sozinha.** Se o commit ruim criou coluna ou tabela, voltar o código não
-desfaz o banco. Em staging com dados de teste isso raramente importa; no dia em que importar, o
-caminho é restaurar o backup (seção 7) — por isso ele existe antes de precisar.
 
 ## 7. Backup
 
@@ -181,12 +238,16 @@ gunzip -c ~/mare-auto-2026-12-12.sql.gz | docker exec -i neohub-db-staging psql 
 
 ## 8. Convivendo com o neohub na mesma EC2
 
-A instância é **t3.small (2 GB)** e já roda a API .NET do neohub, Redis, RabbitMQ, Postgres e
-nginx. O Maré Auto acrescenta outra API .NET e outro Postgres.
+A instância é **t3.large (8 GB)** e divide a casa com vários sistemas — o neohub entre eles. O
+Maré Auto acrescenta uma API .NET e um nginx (o Postgres é compartilhado, §2.1).
 
-O compose põe **teto de memória** em cada serviço (API 768 MB, banco 384 MB, front 128 MB) justo
-por isso: sem teto, o .NET cresce até travar a máquina, e quem o OOM killer mata não é
-necessariamente quem cresceu — pode ser o neohub.
+O compose põe **teto de memória** em cada serviço (API 1 GB, front 192 MB; ajustáveis por
+`API_MEM_LIMIT`/`FRONT_MEM_LIMIT`). Teto não é reserva: não tira memória de ninguém, só impede
+que um processo com vazamento leve a máquina junto — e quem o OOM killer mata não é
+necessariamente quem cresceu, pode ser o vizinho.
+
+E é por a máquina ser compartilhada que **o build saiu dela** (§4): compilar rouba CPU de todo
+mundo, e o vizinho que fica lento não tem como saber por quê.
 
 **Meça antes de confiar**, logo depois da primeira subida e de novo com o sistema em uso:
 
