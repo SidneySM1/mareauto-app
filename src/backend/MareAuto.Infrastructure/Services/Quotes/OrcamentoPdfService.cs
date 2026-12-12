@@ -1,4 +1,5 @@
 using MareAuto.Domain.Abstractions;
+using MareAuto.Domain.Common;
 using MareAuto.Domain.Entities;
 using MareAuto.Domain.Enums;
 using MareAuto.Infrastructure.Data;
@@ -76,7 +77,9 @@ public sealed class OrcamentoPdfService
 
         var dados = new OrcamentoPdf.Dados(
             OficinaNome: tenant?.NomeExibicao ?? "Oficina",
-            OficinaTelefone: tenant?.Phone,
+            // Formatado, não os dígitos crus do banco: é um documento que o cliente lê e
+            // encaminha, e "5585999990000" num papel timbrado parece defeito.
+            OficinaTelefone: Telefone.Formatar(tenant?.Phone),
             OficinaEndereco: Endereco(tenant),
             NumeroDaOs: os.Number,
             ClienteNome: cliente?.NomeExibicao ?? "Cliente",
