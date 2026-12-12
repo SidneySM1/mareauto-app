@@ -1,0 +1,161 @@
+name: Deploy staging (mareauto.site)
+
+# Quando roda:
+#  • push na `main` que toque em código, Docker ou workflow;
+#  • à mão, pelo botão "Run workflow" (útil para reimplantar sem commit novo).
+#
+# O que NÃO acontece aqui, de propósito:
+#  • não há `docker build` no runner. A EC2 constrói. É o modelo que o neohub já usa (sem ECR),
+#    e enviar imagem de 300 MB do GitHub para a EC2 a cada push custaria mais tempo do que
+#    construir lá.
+#  • não há `--force` em nada. Deploy que precisa de força não é deploy, é torcida.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "docker/**"
+      - ".github/workflows/deploy-staging.yml"
+  workflow_dispatch:
+
+concurrency:
+  # Dois deploys ao mesmo tempo na mesma EC2 brigam pelo mesmo diretório e pelo mesmo Compose.
+  # `cancel-in-progress: false` porque abortar no meio de uma migration é pior que esperar.
+  group: deploy-staging
+  cancel-in-progress: false
+
+jobs:
+  # ── PORTÃO 1: o que der para provar ANTES de tocar no servidor, prova-se aqui ──
+  # Um deploy que sobe código quebrado e só descobre no health check deixa o site fora do ar
+  # enquanto alguém investiga. Barato aqui, caro lá.
+  testes:
+    name: Testes e build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Backend — testes
+        working-directory: src/backend
+        run: dotnet test MareAuto.slnx --nologo --verbosity minimal
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: src/frontend/package-lock.json
+
+      - name: Frontend — dependências
+        working-directory: src/frontend
+        run: npm ci
+
+      - name: Frontend — tipos, testes e build
+        working-directory: src/frontend
+        run: |
+          npx tsc -b
+          npx vitest run
+          npx vite build
+
+  # ── PORTÃO 2: só então encosta na EC2 ──
+  deploy:
+    name: Deploy na EC2
+    needs: testes
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: staging
+    steps:
+      - name: Conectar e implantar
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USER }}
+          key: ${{ secrets.EC2_SSH_KEY }}
+          port: ${{ secrets.EC2_PORT || 22 }}
+          command_timeout: 20m
+          script: |
+            set -euo pipefail
+
+            APP_DIR="${{ secrets.EC2_APP_DIR }}"
+            COMPOSE="docker compose -f docker/docker-compose.staging.yml --env-file docker/.env.staging"
+
+            cd "$APP_DIR"
+
+            # O `.env.staging` vive NA EC2 e nunca no repositório. Sem ele o Compose recusa subir
+            # (as variáveis de segredo são obrigatórias), e é melhor parar aqui com uma frase
+            # legível do que deixar o Compose falhar com erro de interpolação.
+            if [ ! -f docker/.env.staging ]; then
+              echo "✗ docker/.env.staging não existe em $APP_DIR."
+              echo "  Copie de docker/.env.staging.example e preencha os segredos."
+              exit 1
+            fi
+
+            # Guarda a versão que está NO AR antes de qualquer coisa: é para onde voltamos se o
+            # health check reprovar. Sem isto, "rollback" vira "descobrir o commit anterior no
+            # celular, às onze da noite".
+            ANTERIOR=$(git rev-parse HEAD)
+            echo "→ versão atual: $ANTERIOR"
+
+            git fetch --all --prune
+            git reset --hard origin/main
+            NOVA=$(git rev-parse HEAD)
+            echo "→ versão nova:  $NOVA"
+
+            subir() {
+              $COMPOSE up -d --build --remove-orphans
+            }
+
+            # Health check com paciência: a primeira subida roda migrations antes de responder.
+            # 60 tentativas de 5 s = 5 minutos, que é o `start_period` do compose com folga.
+            esperar_saude() {
+              for i in $(seq 1 60); do
+                if curl -fsS --max-time 4 "http://127.0.0.1:${{ secrets.EC2_FRONT_PORT || 8090 }}/api/health" >/dev/null 2>&1; then
+                  echo "✓ saudável na tentativa $i"
+                  return 0
+                fi
+                sleep 5
+              done
+              return 1
+            }
+
+            subir
+
+            if esperar_saude; then
+              echo "✓ deploy de $NOVA concluído"
+              # Imagem órfã do build anterior ocupa disco, e disco cheio na EC2 derruba TUDO que
+              # roda nela — inclusive o neohub. Limpa só imagem sem tag e sem container usando.
+              docker image prune -f >/dev/null 2>&1 || true
+            else
+              echo "✗ não ficou saudável em 5 minutos — VOLTANDO para $ANTERIOR"
+              $COMPOSE logs --tail 80 api || true
+              git reset --hard "$ANTERIOR"
+              subir
+              if esperar_saude; then
+                echo "✓ voltou para $ANTERIOR e está saudável"
+              else
+                echo "✗ NEM A VERSÃO ANTERIOR SUBIU. Precisa de gente."
+              fi
+              exit 1
+            fi
+
+      - name: Conferir pela internet
+        # O health check de dentro da EC2 prova que o container responde. Este prova que o
+        # caminho inteiro responde — DNS, nginx do host, TLS e proxy. É comum o container
+        # estar perfeito e o site, fora do ar, por causa de certificado vencido.
+        run: |
+          set -e
+          for i in $(seq 1 10); do
+            codigo=$(curl -s -o /dev/null -w "%{http_code}" --max-time 8 https://mareauto.site/api/health || true)
+            if [ "$codigo" = "200" ]; then
+              echo "✓ https://mareauto.site/api/health respondeu 200"
+              exit 0
+            fi
+            echo "tentativa $i: HTTP ${codigo:-sem resposta}"
+            sleep 6
+          done
+          echo "✗ o site não respondeu 200 pela internet."
+          echo "  Os containers podem estar de pé: confira nginx do host, DNS e certificado."
+          exit 1

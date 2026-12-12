@@ -1,4 +1,25 @@
 # SPA do Maré Auto. O front chama /api na mesma origem; o nginx repassa para a API (API_UPSTREAM).
+
+# ─────────────────────────────────────────────────────────────────────────────────────────────
+# DE ONDE SAI O IP QUE VIRA PROVA.
+#
+# A API lê o PRIMEIRO valor de `X-Forwarded-For` (`Usuario.Ip`) e o grava no `AcceptanceRecord`
+# da aprovação do orçamento — é prova de quem autorizou o serviço. Daí os dois cuidados:
+#
+# • `$proxy_add_x_forwarded_for` (o idiomático) ACRESCENTA o IP real DEPOIS do que o cliente
+#   mandou. Bastaria o cliente enviar `X-Forwarded-For: 9.9.9.9` para escolher o IP da prova.
+#
+# • `$remote_addr` puro também não serve AQUI: visto de dentro do container, quem conecta é o
+#   nginx do host (172.x), não o cliente — sobrescrever apagaria justamente o valor certo.
+#
+# A regra correta é: se veio cabeçalho (o nginx do host já apurou e SOBRESCREVEU com o IP real),
+# repassa; se não veio, foi chamada direta e vale quem conectou.
+# ─────────────────────────────────────────────────────────────────────────────────────────────
+map $http_x_forwarded_for $mare_cliente_real {
+    ""      $remote_addr;
+    default $http_x_forwarded_for;
+}
+
 server {
     listen 8080;
     server_name _;
@@ -30,7 +51,9 @@ server {
         proxy_http_version 1.1;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        # Repassa o que o nginx DA FRENTE apurou; sem proxy na frente, usa quem conectou.
+        # Ver o `map` no topo do arquivo para o porquê de não ser `$proxy_add_x_forwarded_for`.
+        proxy_set_header X-Forwarded-For $mare_cliente_real;
         proxy_set_header X-Forwarded-Proto $scheme;
         # A IA (KyLLM) pode levar mais de 60 s para responder
         proxy_read_timeout 180s;

@@ -20,6 +20,13 @@
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
     <PackageReference Include="System.IdentityModel.Tokens.Jwt" Version="8.25.0" />
+    <!-- TRANSITIVA, referenciada aqui SÓ para subir a versão. O Humanizer.Core (que vem do
+         EF Core) resolvia 10.0.2, que tem vulnerabilidade de severidade ALTA
+         (GHSA-jhxf-6qff-p2jg, NU1903). Referência direta é como se força a versão de uma
+         transitiva sem esperar o pacote de cima atualizar. 10.0.16 é o topo da linha 10.x,
+         mesma família do EF Core e do runtime — subir para 11.x arrastaria mais coisa.
+         Quando o Humanizer passar a pedir >= 10.0.16 sozinho, esta linha pode sair. -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <!-- ORC-13: PDF do orçamento. Licença Community (gratuita para empresa com faturamento
          anual abaixo de US$ 1 milhão), registrada em `OrcamentoPdf`. -->
     <PackageReference Include="QuestPDF" Version="2026.9.2" />

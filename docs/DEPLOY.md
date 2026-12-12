@@ -1,0 +1,201 @@
+# Subir o Maré Auto · staging (`mareauto.site`)
+
+Modelo igual ao que o neohub já usa nessa EC2: **Compose na própria máquina, nginx do host com
+certbot, Route 53 apontando para o EIP, sem ECR**. O build acontece no servidor.
+
+> **Antes de tudo, leia a seção "A uazapi manda mensagem de verdade" no fim.** É o único passo
+> deste documento que, se pulado, causa dano fora do servidor.
+
+---
+
+## 1. O que precisa existir antes
+
+| Item | Onde | Quem faz |
+|---|---|---|
+| Registro A `mareauto.site` → EIP da EC2 | Route 53 | Sidney |
+| Registro A `www.mareauto.site` → mesmo EIP | Route 53 | Sidney |
+| Porta livre para o front (padrão 8090) | EC2 | conferir: `ss -ltnp \| grep 8090` |
+| Chave SSH de deploy | GitHub Secrets | Sidney |
+
+## 2. Primeira subida (uma vez)
+
+```bash
+# na EC2
+sudo mkdir -p /opt/mare-auto && sudo chown "$USER" /opt/mare-auto
+git clone https://github.com/SidneySM1/mare-auto.git /opt/mare-auto
+cd /opt/mare-auto
+
+cp docker/.env.staging.example docker/.env.staging
+nano docker/.env.staging        # preencher TODOS os segredos (o arquivo explica cada um)
+```
+
+Gerar os segredos (não reaproveite os do neohub — ambiente comprometido não deve arrastar o outro):
+
+```bash
+openssl rand -base64 24   # DB_PASSWORD
+openssl rand -base64 48   # JWT_SECRET
+openssl rand -base64 32   # ENCRYPTION_KEY
+```
+
+Subir:
+
+```bash
+docker compose -f docker/docker-compose.staging.yml --env-file docker/.env.staging up -d --build
+docker compose -f docker/docker-compose.staging.yml --env-file docker/.env.staging logs -f api
+```
+
+A primeira subida roda as migrations antes de responder — leva até uns dois minutos. Espere ver
+`Banco migrado (N migrations)` no log.
+
+Conferir por dentro:
+
+```bash
+curl -fsS http://127.0.0.1:8090/api/health && echo " ✓ API no ar"
+```
+
+## 3. nginx + HTTPS (uma vez)
+
+```bash
+sudo cp /opt/mare-auto/docker/nginx-mareauto.site.conf /etc/nginx/sites-available/mareauto.site
+sudo ln -s /etc/nginx/sites-available/mareauto.site /etc/nginx/sites-enabled/
+sudo nginx -t && sudo systemctl reload nginx
+
+sudo certbot --nginx -d mareauto.site -d www.mareauto.site
+```
+
+O certbot reescreve o arquivo acrescentando o bloco 443 e o redirecionamento do 80 — é esperado.
+Confirme a renovação automática: `sudo systemctl status certbot.timer`.
+
+Conferir por fora:
+
+```bash
+curl -s -o /dev/null -w "%{http_code}\n" https://mareauto.site/api/health   # 200
+```
+
+## 4. Deploy automático (GitHub Actions)
+
+`.github/workflows/deploy-staging.yml` roda a cada push na `main` que toque em `src/`, `docker/`
+ou no próprio workflow. A sequência é: **testes → build → SSH → pull → up --build → health check**,
+e **volta sozinho para a versão anterior** se o health check reprovar em 5 minutos.
+
+Segredos a cadastrar em *Settings › Secrets and variables › Actions*:
+
+| Segredo | Valor | Observação |
+|---|---|---|
+| `EC2_HOST` | IP ou DNS da EC2 | |
+| `EC2_USER` | `ubuntu` | ou o usuário que você usa |
+| `EC2_SSH_KEY` | chave PRIVADA de deploy | gere uma **só para isto**, não reaproveite a sua pessoal |
+| `EC2_APP_DIR` | `/opt/mare-auto` | |
+| `EC2_PORT` | `22` | opcional |
+| `EC2_FRONT_PORT` | `8090` | opcional, precisa casar com o `.env.staging` |
+
+Chave de deploy dedicada:
+
+```bash
+ssh-keygen -t ed25519 -C "deploy mare-auto" -f ~/.ssh/mare-auto-deploy -N ""
+# a PÚBLICA vai para ~/.ssh/authorized_keys na EC2; a PRIVADA vai para o segredo EC2_SSH_KEY
+```
+
+## 5. Atualizar à mão (quando precisar)
+
+```bash
+cd /opt/mare-auto && git pull
+docker compose -f docker/docker-compose.staging.yml --env-file docker/.env.staging up -d --build
+```
+
+## 6. Voltar atrás
+
+```bash
+cd /opt/mare-auto
+git log --oneline -5             # escolha o commit bom
+git reset --hard <commit>
+docker compose -f docker/docker-compose.staging.yml --env-file docker/.env.staging up -d --build
+```
+
+**Migration não volta sozinha.** Se o commit ruim criou coluna ou tabela, voltar o código não
+desfaz o banco. Em staging com dados de teste isso raramente importa; no dia em que importar, o
+caminho é restaurar o backup (seção 7) — por isso ele existe antes de precisar.
+
+## 7. Backup
+
+Nada aqui faz backup sozinho. Em staging com dados de teste é aceitável; **antes de entrar
+cliente real, não é**.
+
+```bash
+# banco
+docker exec mare-auto-db-staging pg_dump -U mare mare_auto | gzip > ~/mare-auto-$(date +%F).sql.gz
+
+# fotos e PDFs (volume do storage)
+docker run --rm -v mare-auto-staging_mare-auto-api-storage-staging:/dados -v ~:/saida alpine \
+  tar czf /saida/mare-auto-storage-$(date +%F).tar.gz -C /dados .
+```
+
+Restaurar o banco:
+
+```bash
+gunzip -c ~/mare-auto-2026-12-12.sql.gz | docker exec -i mare-auto-db-staging psql -U mare -d mare_auto
+```
+
+> Dump restaurado traz as integrações **criptografadas com a `ENCRYPTION_KEY` do ambiente de
+> origem**. Restaurar sem levar a chave junto deixa os segredos ilegíveis — nada quebra, mas cada
+> integração precisa ser configurada de novo pela tela.
+
+## 8. Convivendo com o neohub na mesma EC2
+
+A instância é **t3.small (2 GB)** e já roda a API .NET do neohub, Redis, RabbitMQ, Postgres e
+nginx. O Maré Auto acrescenta outra API .NET e outro Postgres.
+
+O compose põe **teto de memória** em cada serviço (API 768 MB, banco 384 MB, front 128 MB) justo
+por isso: sem teto, o .NET cresce até travar a máquina, e quem o OOM killer mata não é
+necessariamente quem cresceu — pode ser o neohub.
+
+**Meça antes de confiar**, logo depois da primeira subida e de novo com o sistema em uso:
+
+```bash
+free -m
+docker stats --no-stream
+```
+
+Se a memória livre ficar abaixo de ~200 MB, as saídas, em ordem de preferência:
+
+1. apontar o Maré Auto para o Postgres que já existe na EC2 (um banco `mare_auto` à parte) —
+   economiza ~300 MB e é só trocar a `ConnectionStrings__Default`;
+2. subir a instância para t3.medium;
+3. mover o Maré Auto para uma EC2 própria.
+
+## 9. A uazapi manda mensagem de verdade
+
+**Este é o passo que causa dano fora do servidor.**
+
+O token da uazapi não é variável de ambiente: fica criptografado no banco, configurado pela tela
+de Integrações. A semente de demonstração nasce com ele **vazio**, de propósito.
+
+Mas o banco de desenvolvimento daqui está com a **uazapi ligada e com token real**. Se você
+restaurar esse dump na EC2, o sistema sobe pronto para enviar — e os dados semeados têm números de
+exemplo (`5585999990002` e companhia) que pertencem a alguém. O `OutboxWorker` roda sozinho.
+
+Antes de subir um dump nessas condições:
+
+```sql
+UPDATE auto.integration_settings SET enabled = false WHERE provider = 'uazapi';
+```
+
+E ligue de volta **pela tela, você mesmo**, depois de conferir os números do tenant.
+
+O mesmo cuidado vale para o KyLLM: chave `kyllm_live_` gasta crédito a cada geração do Radar. Em
+staging, prefira `kyllm_test_` (resposta fixa, sem custo) ou deixe vazio — sem IA o Radar cai no
+texto por regras e nada quebra.
+
+## 10. O que AINDA NÃO foi feito e você deve saber
+
+| Pendência | Risco de subir assim |
+|---|---|
+| Fase 4 (revisão adversarial) nunca rodou | Defeito de correção/segurança que ninguém procurou ainda |
+| Fase 5 (smoke test de 14 passos) nunca rodou | O fluxo inteiro nunca foi percorrido de ponta a ponta no ar |
+| 390 px nunca conferido em aparelho | A tela do mecânico no pátio é celular |
+| Pacote do front: 1,8 MB num arquivo só | Primeira abertura no 4G paga tudo de uma vez |
+| `Microsoft.Bcl.Cryptography` 10.0.2 com CVE de severidade alta | Dependência transitiva; conferir se há versão corrigida |
+| Sem backup automático | Seção 7 é manual |
+
+Para staging com dados de teste, nenhuma delas impede subir. **Antes de cliente real, todas
+importam** — e as duas primeiras são portões que o próprio `PLANO.md` define.

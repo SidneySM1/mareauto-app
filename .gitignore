@@ -17,9 +17,13 @@ dist-ssr/
 coverage/
 
 # Ambiente
+# A regra larga primeiro, as exceções depois: QUALQUER .env fica de fora por padrão, e só os
+# MODELOS entram. Inverter a ordem (exceção antes da regra) não funciona no git — a última regra
+# que casa é a que vale, e o segredo acabaria versionado.
 .env
 .env.*
 !.env.example
+!.env.*.example
 
 # SO / IDE
 .DS_Store
