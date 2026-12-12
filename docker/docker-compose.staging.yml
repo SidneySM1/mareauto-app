@@ -6,7 +6,7 @@
 # certbot terminando o TLS, Route 53 apontando para o EIP. Sem ECR — o build acontece no servidor.
 #
 # ────────────────────────────────────────────────────────────────────────────────────────────
-# TRÊS DIFERENÇAS DELIBERADAS EM RELAÇÃO AO `docker-compose.local.yml`, e cada uma existe por um
+# QUATRO DIFERENÇAS DELIBERADAS EM RELAÇÃO AO `docker-compose.local.yml`, e cada uma existe por um
 # motivo que já custou caro em algum lugar:
 #
 # 1. NENHUM SEGREDO TEM VALOR PADRÃO. No local, `JWT_SECRET` cai em "troque-este-segredo…" e o
@@ -18,7 +18,12 @@
 #    A API fica acessível pela rede interna do Compose. Na EC2 o grupo de segurança abre 80/443
 #    para o mundo — uma porta de API publicada ali seria a API inteira exposta sem TLS.
 #
-# 3. LIMITE DE MEMÓRIA EM TODO SERVIÇO. A instância é t3.small (2 GB) e JÁ carrega o neohub
+# 3. O BANCO NÃO É DESTE COMPOSE. O Maré Auto usa o Postgres que já roda na EC2 (o do neohub),
+#    num banco `mare_auto` com usuário próprio. Dois Postgres numa t3.small de 2 GB custariam
+#    ~300 MB sem contrapartida. O serviço `db` segue aqui atrás do perfil `banco-proprio`, para
+#    o dia em que a decisão mudar.
+#
+# 4. LIMITE DE MEMÓRIA EM TODO SERVIÇO. A instância é t3.small (2 GB) e JÁ carrega o neohub
 #    (API .NET + Redis + RabbitMQ + Postgres + nginx). Sem teto, o .NET cresce até a máquina
 #    inteira travar — e quem morre primeiro não é necessariamente quem cresceu, é quem o OOM
 #    killer escolher. Com teto, o processo que estourar morre sozinho e reinicia.
@@ -30,8 +35,22 @@ x-log: &log
   options: { max-size: 10m, max-file: "3" }
 
 services:
+  # ── BANCO PRÓPRIO: DESLIGADO POR PADRÃO (decisão do dono em 12/12/2026) ──
+  #
+  # A EC2 de staging já roda o Postgres do neohub, e dois Postgres numa t3.small de 2 GB é
+  # desperdício de ~300 MB em troca de nada. O Maré Auto usa um BANCO à parte (`mare_auto`) na
+  # instância que já existe, com usuário próprio — ver `docs/DEPLOY.md` §2.1.
+  #
+  # O serviço continua aqui, atrás de um perfil, para o dia em que a decisão mudar:
+  #   docker compose -f docker/docker-compose.staging.yml --profile banco-proprio up -d
+  # Nesse caso, ponha DB_HOST=db no `.env.staging`.
+  #
+  # Versão 16, e não 17, de propósito: é a do Postgres do neohub, e o banco de staging tem de
+  # ser o mesmo motor de onde ele realmente vive. As 11 migrations, o `pg_trgm`, o `unaccent` e
+  # os 3 índices GIN foram testados contra o 16 em 12/12/2026.
   db:
-    image: postgres:17-alpine
+    profiles: ["banco-proprio"]
+    image: postgres:16-alpine
     container_name: mare-auto-db-staging
     environment:
       POSTGRES_USER: "${DB_USER:?defina DB_USER no .env.staging}"
@@ -63,13 +82,20 @@ services:
       context: ..
       dockerfile: docker/Dockerfile.api
     container_name: mare-auto-api-staging
-    depends_on:
-      db:
-        condition: service_healthy
+    # SEM `depends_on` do banco: por padrão o Postgres não é deste Compose, é o do neohub.
+    # Se o banco ainda não respondeu, a API falha ao migrar e o `restart: unless-stopped`
+    # tenta de novo — que é o comportamento certo para dependência externa.
+    #
+    # `host.docker.internal` é como o container alcança uma porta publicada NO HOST. No Linux
+    # ele não existe sozinho: o `host-gateway` abaixo é o que o cria. Sem essa linha, o
+    # DB_HOST=host.docker.internal falha com "Name or service not known" — e o erro não diz
+    # que falta isto aqui.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     environment:
       ASPNETCORE_ENVIRONMENT: Production
       ASPNETCORE_URLS: http://+:8080
-      ConnectionStrings__Default: "Host=db;Port=5432;Database=${DB_NAME};Username=${DB_USER};Password=${DB_PASSWORD}"
+      ConnectionStrings__Default: "Host=${DB_HOST:?defina DB_HOST};Port=${DB_PORT:-5432};Database=${DB_NAME};Username=${DB_USER};Password=${DB_PASSWORD}"
 
       # ── Segredos: sem padrão, de propósito (ver cabeçalho) ──
       Jwt__Issuer: ${JWT_ISSUER:-mare-auto}

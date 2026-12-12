@@ -19,6 +19,45 @@ certbot, Route 53 apontando para o EIP, sem ECR**. O build acontece no servidor.
 
 ## 2. Primeira subida (uma vez)
 
+### 2.1. O banco vive no Postgres do neohub
+
+Decisão do dono em 12/12/2026: **um Postgres só na EC2**. O Maré Auto usa um banco `mare_auto`
+na instância que já existe, com usuário próprio — não sobe Postgres dele.
+
+```bash
+# na EC2, como o superusuário do Postgres do neohub
+docker exec -it neohub-db-staging psql -U "$RDS_USERNAME" -d postgres
+```
+
+```sql
+CREATE USER mare_auto_app WITH PASSWORD 'a-senha-que-você-gerou';
+CREATE DATABASE mare_auto OWNER mare_auto_app;
+```
+
+O `OWNER` não é detalhe: as migrations criam as extensões `pg_trgm` e `unaccent` (a busca por
+semelhança depende delas), e no PostgreSQL 13+ as duas são *trusted* — o dono do banco cria
+sozinho, sem superusuário. Sem `OWNER`, a primeira subida falha na criação da extensão.
+
+**O isolamento foi medido, não suposto** (12/12/2026, PostgreSQL 16.15):
+
+| Pergunta | Resposta medida |
+|---|---|
+| `mare_auto_app` lê tabela do banco do neohub? | **Não** — `ERROR: permission denied for table` |
+| Enxerga a lista de tabelas de lá? | **Não** — `information_schema` devolve 0 |
+| Consegue *conectar* no banco do neohub? | **Sim** — o Postgres concede `CONNECT` ao `PUBLIC` por padrão |
+
+Conectar sem poder ler é inofensivo. Se quiser fechar também a conexão:
+
+```sql
+REVOKE CONNECT ON DATABASE <banco_do_neohub> FROM PUBLIC;
+GRANT  CONNECT ON DATABASE <banco_do_neohub> TO <usuário_do_neohub>;
+```
+
+> A segunda linha **não é opcional**: `REVOKE … FROM PUBLIC` tira o acesso de todo mundo,
+> inclusive do próprio neohub, se ele depender do `PUBLIC`. Rodar só a primeira derruba o neohub.
+
+### 2.2. Subir o Maré Auto
+
 ```bash
 # na EC2
 sudo mkdir -p /opt/mare-auto && sudo chown "$USER" /opt/mare-auto
@@ -122,8 +161,8 @@ Nada aqui faz backup sozinho. Em staging com dados de teste é aceitável; **ant
 cliente real, não é**.
 
 ```bash
-# banco
-docker exec mare-auto-db-staging pg_dump -U mare mare_auto | gzip > ~/mare-auto-$(date +%F).sql.gz
+# banco — roda no container do Postgres do NEOHUB, que é onde o `mare_auto` vive
+docker exec neohub-db-staging pg_dump -U mare_auto_app -d mare_auto | gzip > ~/mare-auto-$(date +%F).sql.gz
 
 # fotos e PDFs (volume do storage)
 docker run --rm -v mare-auto-staging_mare-auto-api-storage-staging:/dados -v ~:/saida alpine \
@@ -133,7 +172,7 @@ docker run --rm -v mare-auto-staging_mare-auto-api-storage-staging:/dados -v ~:/
 Restaurar o banco:
 
 ```bash
-gunzip -c ~/mare-auto-2026-12-12.sql.gz | docker exec -i mare-auto-db-staging psql -U mare -d mare_auto
+gunzip -c ~/mare-auto-2026-12-12.sql.gz | docker exec -i neohub-db-staging psql -U mare_auto_app -d mare_auto
 ```
 
 > Dump restaurado traz as integrações **criptografadas com a `ENCRYPTION_KEY` do ambiente de
@@ -156,15 +195,22 @@ free -m
 docker stats --no-stream
 ```
 
-Se a memória livre ficar abaixo de ~200 MB, as saídas, em ordem de preferência:
+**O Postgres já é compartilhado** (§2.1) — foi a decisão de 12/12/2026, e economiza os ~300 MB
+que um segundo banco custaria. O que isso significa na prática, para você saber antes de doer:
 
-1. **subir a instância para t3.medium** (4 GB) — resolve sem acoplar nada;
-2. **mover o Maré Auto para uma EC2 própria** — mais caro, isolamento total;
-3. *(só se as duas acima estiverem fora)* apontar o Maré Auto para o Postgres que já existe na
-   EC2, com um banco `mare_auto` à parte. Economiza ~300 MB e é trocar uma linha
-   (`ConnectionStrings__Default`), **mas acopla os dois sistemas**: mesma instância de banco,
-   mesma credencial, mesma janela de manutenção — e um `pg_restore` errado no neohub passa a
-   poder derrubar a oficina. Fica por último de propósito.
+- manutenção no Postgres do neohub (reinício, upgrade, `VACUUM FULL`) **para a oficina junto**;
+- um `DROP DATABASE` ou restore errado ali alcança os dois;
+- o backup do Maré Auto passa a sair do container do neohub (§7).
+
+O que continua separado: banco, usuário, senha, dados e o `.env` (§8.1). O usuário do Maré Auto
+**não lê nada** do banco do neohub — medido, tabela em §2.1.
+
+Se ainda assim faltar memória, em ordem:
+
+1. **subir para t3.medium** (4 GB);
+2. **mover o Maré Auto para uma EC2 própria** — isolamento total, mais caro;
+3. voltar a um Postgres próprio *na mesma máquina*, se o que faltar for isolamento e não RAM:
+   `DB_HOST=db` no `.env.staging` e `--profile banco-proprio` no comando.
 
 ## 8.1. O que é do Maré Auto NÃO entra no neohub
 
@@ -178,6 +224,7 @@ Decisão do dono, e o desenho já a respeita:
 | Volumes | `mare-auto-staging_*` | prefixados pelo projeto |
 | Containers | `mare-auto-*-staging` | sem colisão de nome |
 | Segredos | gerados só para este sistema | `.env.staging.example` manda gerar novos |
+| Banco e usuário | `mare_auto` / `mare_auto_app` | instância compartilhada, **dados não**: `permission denied` medido em §2.1 |
 
 O único recurso REALMENTE compartilhado é o **nginx do host** (uma instância só pode escutar a
 porta 443). Ainda assim, o Maré Auto vive num arquivo próprio em `sites-available/mareauto.site`
