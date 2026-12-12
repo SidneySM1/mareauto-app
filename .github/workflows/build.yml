@@ -9,11 +9,17 @@ name: Testes e imagem
 # computador do Sidney, para experimentar antes de publicar — por isso NÃO está aqui: um
 # gatilho numa branch que nunca é empurrada é instrução morta, e quem ler depois vai procurar
 # um ambiente de staging que não existe neste produto.
+# SÓ MANUAL, por decisão do Sidney (12/12/2026). Nada de gatilho em `push`.
+#
+# O que isso compra: ninguém publica imagem sem querer, e o registro não enche de versão que
+# nasceu de um commit de passagem. Quem decide que uma versão vale ir para o ar é uma pessoa.
+#
+# O que isso CUSTA, e precisa ser dito: commit empurrado não é mais testado sozinho. Código
+# quebrado em `main` fica quebrado em silêncio até alguém clicar em "Run workflow" — e aí a
+# falha aparece longe do commit que a causou. Enquanto o projeto é de uma pessoa só, que roda
+# os testes na própria máquina antes de empurrar, o risco é pequeno; com mais gente mexendo,
+# vale reconsiderar (um gatilho só para os TESTES resolve, deixando a imagem no manual).
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
   workflow_dispatch:
 
 concurrency:
