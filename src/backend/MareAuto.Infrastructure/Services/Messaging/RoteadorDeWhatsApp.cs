@@ -11,9 +11,10 @@ namespace MareAuto.Infrastructure.Services.Messaging;
 /// (<c>docs/meta-templates.md</c> §7.6). Não é substituição de um pelo outro, é roteamento por canal:
 ///
 /// <list type="bullet">
-///   <item><b>Cliente</b> → Cloud API da Meta, por TEMPLATE aprovado, quando a integração
-///   <c>meta</c> está configurada e habilitada; senão, uazapi em texto livre. O sistema não pode
-///   parar de mandar mensagem porque a Meta não foi configurada.</item>
+///   <item><b>Cliente</b> → Cloud API da Meta, por TEMPLATE aprovado, quando a
+///   <see cref="ConfiguracaoDaMeta"/> está preenchida no AMBIENTE (o número oficial é da
+///   plataforma, não da oficina); senão, uazapi em texto livre. O sistema não pode parar de mandar
+///   mensagem porque a Meta não foi configurada.</item>
 ///   <item><b>Grupo</b> → SEMPRE uazapi, porque a Cloud API não envia para grupo
 ///   (<see cref="IWhatsAppSender.AtendeGrupo"/> é falso nela). Sem uazapi atendendo, a mensagem é
 ///   suprimida com o motivo escrito — nunca tentada na Meta, que é erro garantido.</item>
@@ -57,16 +58,25 @@ public sealed class RoteadorDeWhatsApp
 
     private readonly IReadOnlyList<IWhatsAppSender> _enviadores;
     private readonly IIntegrationSettingsReader? _integracoes;
+    private readonly ConfiguracaoDaMeta? _meta;
     private readonly ILogger<RoteadorDeWhatsApp> _log;
 
+    /// <summary>
+    /// <paramref name="integracoes"/> responde pela uazapi, que é por tenant (é no banco que está
+    /// dito se a oficina ligou a sessão). <paramref name="meta"/> responde pela Cloud API, que é da
+    /// plataforma e vem do ambiente. Os dois são opcionais: sem eles o roteador continua funcionando
+    /// e manda tudo pela sessão, que é o caminho que não depende de template aprovado.
+    /// </summary>
     public RoteadorDeWhatsApp(
         IEnumerable<IWhatsAppSender> enviadores,
         ILogger<RoteadorDeWhatsApp> log,
-        IIntegrationSettingsReader? integracoes = null)
+        IIntegrationSettingsReader? integracoes = null,
+        ConfiguracaoDaMeta? meta = null)
     {
         _enviadores = enviadores as IReadOnlyList<IWhatsAppSender> ?? enviadores.ToList();
         _log = log;
         _integracoes = integracoes;
+        _meta = meta;
     }
 
     /// <summary>Há algum provedor registrado (sem o módulo <c>integracoes</c> não há nenhum).</summary>
@@ -108,7 +118,7 @@ public sealed class RoteadorDeWhatsApp
             return new Rota(sessao, audiencia, null, "Grupo da oficina pela uazapi.");
         }
 
-        if (audiencia is Audiencia.Cliente && MetaHabilitada(tenantId) is { } meta)
+        if (audiencia is Audiencia.Cliente && MetaHabilitada() is { } meta)
         {
             var template = TemplatesDaMeta.PorEventKey(eventKey);
             if (template is null)
@@ -146,17 +156,18 @@ public sealed class RoteadorDeWhatsApp
     }
 
     /// <summary>
-    /// O enviador da Meta, só quando a oficina configurou E habilitou a integração <c>meta</c>.
-    /// Sem o módulo de integrações (<see cref="_integracoes"/> nulo) a resposta é não: na dúvida vale
-    /// a uazapi, que manda texto livre e não depende de template aprovado.
+    /// O enviador da Meta, só quando a PLATAFORMA tem a Cloud API configurada — id do número e
+    /// token no ambiente (<see cref="ConfiguracaoDaMeta.Configurado"/>). Não há consulta ao banco
+    /// aqui: o número oficial não é da oficina, e não existe mais linha de integração <c>meta</c>
+    /// para ligar ou desligar. Sem a configuração (ou sem ela injetada) a resposta é não, e na
+    /// dúvida vale a uazapi, que manda texto livre e não depende de template aprovado.
     /// </summary>
-    private IWhatsAppSender? MetaHabilitada(Guid tenantId)
+    private IWhatsAppSender? MetaHabilitada()
     {
-        var meta = _enviadores.FirstOrDefault(e =>
-            string.Equals(e.Provedor, IntegrationProviders.Meta, StringComparison.OrdinalIgnoreCase));
+        if (_meta is null || !_meta.Configurado) return null;
 
-        if (meta is null || _integracoes is null) return null;
-        return _integracoes.IsConfigured(tenantId, IntegrationProviders.Meta) ? meta : null;
+        return _enviadores.FirstOrDefault(e =>
+            string.Equals(e.Provedor, IntegrationProviders.Meta, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>

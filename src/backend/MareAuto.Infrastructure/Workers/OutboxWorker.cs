@@ -157,7 +157,8 @@ public sealed class OutboxWorker : BackgroundService
                        ?? new RoteadorDeWhatsApp(
                            enviadores,
                            sp.GetRequiredService<ILoggerFactory>().CreateLogger<RoteadorDeWhatsApp>(),
-                           sp.GetService<IIntegrationSettingsReader>());
+                           sp.GetService<IIntegrationSettingsReader>(),
+                           sp.GetService<ConfiguracaoDaMeta>());
 
         foreach (var candidato in await CandidatosAsync(db, tenantId, ct))
         {

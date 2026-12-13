@@ -73,7 +73,20 @@ public sealed class IntegrationSettingsServiceTests : IDisposable
         {
             var lista = await servico.ListarAsync(_tenantId, default);
 
+            // ONZE de novo desde 12/12/2026: `meta` (WhatsApp oficial) entrou como card e SAIU no
+            // mesmo dia. O número do WhatsApp oficial é da PLATAFORMA — o mesmo para todas as
+            // oficinas, com os templates aprovados uma vez na conta da Meta de quem hospeda —, e
+            // configurá-lo pede id de número, token de usuário de sistema, app secret e verify
+            // token: ninguém numa oficina mecânica faz isso. Virou configuração de ambiente
+            // (`ConfiguracaoDaMeta`), e o `PUT /api/integracoes/meta` agora responde 404 de
+            // propósito.
+            //
+            // O número cravado é o ponto: ele obriga quem mexe no catálogo a passar por aqui.
+            // Provedor que falta na lista faz o PUT da tela responder 404 "Integração não
+            // encontrada" e a tela não salva nada; provedor que sobra aparece como card que a
+            // oficina não deveria nem ver.
             Assert.Equal(11, lista.Count);
+            Assert.DoesNotContain(lista, v => v.Provider == IntegrationProviders.Meta);
             Assert.All(lista, v => Assert.False(v.Enabled));
             Assert.All(lista, v => Assert.Equal(IntegrationStatus.Unknown, v.Status));
             Assert.Contains(lista, v => v.Provider == IntegrationProviders.Uazapi);
@@ -389,8 +402,12 @@ public sealed class IntegrationSettingsServiceTests : IDisposable
         var linhas = await db.IntegrationSettings.IgnoreQueryFilters()
             .Where(s => s.TenantId == _tenantId).ToListAsync();
 
+        // ONZE, e não doze: a Meta saiu do catálogo por ser configuração de PLATAFORMA (ambiente,
+        // `ConfiguracaoDaMeta`) e portanto não ganha linha de `IntegrationSetting` por oficina.
+        // O número cravado existe para obrigar quem mexer no catálogo a passar por este teste.
         Assert.Equal(11, linhas.Count);
         Assert.Equal(11, linhas.Select(l => l.Provider).Distinct().Count());
+        Assert.DoesNotContain(linhas, l => l.Provider == IntegrationProviders.Meta);
         // FIPE, imagens e armazenamento funcionam sem chave: nascem ligados.
         Assert.True(linhas.Single(l => l.Provider == IntegrationProviders.Fipe).Enabled);
         Assert.False(linhas.Single(l => l.Provider == IntegrationProviders.Uazapi).Enabled);

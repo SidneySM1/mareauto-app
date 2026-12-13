@@ -41,6 +41,24 @@ public static class ChaveDeWebhookDoTenant
     }
 
     /// <summary>
+    /// URL do webhook da <b>Meta</b> (Cloud API). Mesma chave assinada da uazapi de propósito: é o
+    /// mesmo assunto — mensagem recebida daquela oficina —, e a rota muda porque o FORMATO do
+    /// corpo muda.
+    /// </summary>
+    /// <remarks>
+    /// Esta URL vai para dois lugares diferentes, e vale saber qual é qual:
+    ///   · no painel da Meta, quando o número for exclusivo da oficina;
+    ///   · na configuração do KORYUM (<c>MareAuto:WebhookUrl</c>), quando o número for
+    ///     compartilhado — porque aí quem a Meta chama é o Koryum, que repassa o corpo cru com a
+    ///     assinatura original para cá.
+    /// </remarks>
+    public static string UrlDaMeta(IConfiguration cfg, string slug, Guid tenantId, int versao)
+    {
+        var baseApi = (cfg["App:PublicApiBaseUrl"] ?? cfg["App:BaseUrl"] ?? string.Empty).TrimEnd('/');
+        return $"{baseApi}/api/webhooks/meta/{Montar(cfg, slug, tenantId, versao)}";
+    }
+
+    /// <summary>
     /// URL do webhook de PIX para colar no painel do Asaas ou do Stripe. Chave DERIVADA SEPARADA
     /// (<c>PagamentoWebhookTenantKey</c>): a do WhatsApp fica em painel de terceiro e em prints, e não pode
     /// servir para disparar baixa de pagamento.

@@ -64,6 +64,11 @@ public static class IntegracoesModule
         // responde pelo GRUPO da oficina e pelos avisos de equipe, porque a Cloud API **não
         // envia para grupo** — não é redundância, é a única que atende aquele canal.
         //
+        // A diferença de ESCOPO entre as duas: a uazapi é configurada por tenant na tela de
+        // Integrações (a sessão e o grupo são de cada oficina), e a Meta é configuração de
+        // PLATAFORMA — um número, um app, os templates aprovados uma vez, lidos do ambiente pela
+        // `ConfiguracaoDaMeta`. Por isso ela é Singleton e não tem card na tela.
+        //
         // A ORDEM AQUI É CARREGADA DE SENTIDO, e é o tipo de coisa que não dá erro quando está
         // errada. Com duas implementações registradas, `GetRequiredService<IWhatsAppSender>()`
         // devolve a ÚLTIMA. Vários chamadores ainda pedem assim — o worker de saúde da
@@ -78,6 +83,7 @@ public static class IntegracoesModule
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
             .ConfigureHttpClient(c => c.DefaultRequestHeaders.UserAgent.ParseAdd("MareAuto/1.0"));
 
+        services.AddSingleton<ConfiguracaoDaMeta>();
         services.AddScoped<MetaCloudClient>();
         services.AddScoped<IWhatsAppSender, MetaWhatsAppSender>();
 

@@ -2,15 +2,15 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using MareAuto.Domain.Abstractions;
 using MareAuto.Domain.Common;
-using MareAuto.Infrastructure.Services.Integrations;
 using Microsoft.Extensions.Logging;
 
 namespace MareAuto.Infrastructure.Services.Meta;
 
 /// <summary>
 /// Cliente HTTP da WhatsApp Cloud API (Graph API da Meta). Espelha a estrutura do
-/// <c>UazapiClient</c> — leitura do segredo decifrado por tenant, montagem do corpo, tradução do
-/// erro e classificação de retry —, porque é o padrão da casa para cliente de integração.
+/// <c>UazapiClient</c> — montagem do corpo, tradução do erro e classificação de retry —, porque é o
+/// padrão da casa para cliente de integração. A diferença está na origem da credencial: a uazapi lê
+/// a linha cifrada do tenant, e a Meta lê a <see cref="ConfiguracaoDaMeta"/>, que é da PLATAFORMA.
 ///
 /// <para>O que é contrato medido e não se negocia:</para>
 /// <list type="bullet">
@@ -50,17 +50,28 @@ public sealed class MetaCloudClient
     public const string BaseUrl = "https://graph.facebook.com";
 
     private readonly IHttpClientFactory _http;
-    private readonly IIntegrationSettingsReader _config;
+    private readonly ConfiguracaoDaMeta _config;
     private readonly ILogger<MetaCloudClient> _log;
 
-    public MetaCloudClient(IHttpClientFactory http, IIntegrationSettingsReader config, ILogger<MetaCloudClient> log)
+    public MetaCloudClient(IHttpClientFactory http, ConfiguracaoDaMeta config, ILogger<MetaCloudClient> log)
     {
         _http = http;
         _config = config;
         _log = log;
     }
 
-    public bool IsConfigured(Guid tenantId) => _config.IsConfigured(tenantId, IntegrationProviders.Meta);
+    // ─────────────────────────────────────────────────────────────────────────
+    // ATENÇÃO, para quem ler isto depois: os métodos abaixo recebem `Guid tenantId` e
+    // **NÃO É MULTI-TENANT**. O número do WhatsApp oficial é da PLATAFORMA (mesmo número, mesmos
+    // templates, para todas as oficinas) e a credencial vem só da `ConfiguracaoDaMeta`, lida do
+    // ambiente. O parâmetro continua na assinatura porque quem chama é `IWhatsAppSender`, que é por
+    // tenant em toda implementação — a uazapi, por exemplo, tem uma sessão por oficina. Aqui ele
+    // serve para log e para manter o contrato; trocá-lo não troca credencial nenhuma.
+    // ─────────────────────────────────────────────────────────────────────────
+
+    /// <inheritdoc cref="ConfiguracaoDaMeta.Configurado"/>
+    /// <remarks><paramref name="tenantId"/> não participa: ver a nota acima.</remarks>
+    public bool IsConfigured(Guid tenantId) => _config.Configurado;
 
     // ───────────────────────── Envio ─────────────────────────
 
@@ -70,18 +81,18 @@ public sealed class MetaCloudClient
     /// </summary>
     public async Task<MetaSendResponse> SendAsync(Guid tenantId, object corpo, CancellationToken ct)
     {
-        var (versao, phoneNumberId, token) = await CredenciaisAsync(tenantId, ct);
+        var (versao, phoneNumberId, token) = Credenciais();
         var json = await EnviarAsync(token, $"{versao}/{phoneNumberId}/messages", HttpMethod.Post, corpo, ct);
         return LerEnvio(json);
     }
 
     /// <summary>
     /// <c>GET /{phoneNumberId}?fields=display_phone_number,verified_name,quality_rating</c>.
-    /// A nota de qualidade é o que avisa a oficina ANTES de a Meta limitar o número.
+    /// A nota de qualidade é o que avisa ANTES de a Meta limitar o número.
     /// </summary>
     public async Task<MetaNumberInfo> GetNumberAsync(Guid tenantId, CancellationToken ct)
     {
-        var (versao, phoneNumberId, token) = await CredenciaisAsync(tenantId, ct);
+        var (versao, phoneNumberId, token) = Credenciais();
         var rota = $"{versao}/{phoneNumberId}?fields=display_phone_number,verified_name,quality_rating";
         var json = await EnviarAsync(token, rota, HttpMethod.Get, null, ct);
         return LerNumero(json);
@@ -298,12 +309,12 @@ public sealed class MetaCloudClient
     public static string VersaoValida(string? versao)
     {
         var v = versao?.Trim();
-        if (string.IsNullOrEmpty(v)) return MetaConfig.ApiVersionPadrao;
+        if (string.IsNullOrEmpty(v)) return ConfiguracaoDaMeta.ApiVersionPadrao;
 
-        if (v[0] is not ('v' or 'V')) return MetaConfig.ApiVersionPadrao;
+        if (v[0] is not ('v' or 'V')) return ConfiguracaoDaMeta.ApiVersionPadrao;
         var resto = v[1..].Split('.');
-        if (resto.Length != 2) return MetaConfig.ApiVersionPadrao;
-        if (!resto.All(p => p.Length is > 0 and <= 3 && p.All(char.IsAsciiDigit))) return MetaConfig.ApiVersionPadrao;
+        if (resto.Length != 2) return ConfiguracaoDaMeta.ApiVersionPadrao;
+        if (!resto.All(p => p.Length is > 0 and <= 3 && p.All(char.IsAsciiDigit))) return ConfiguracaoDaMeta.ApiVersionPadrao;
 
         return "v" + resto[0] + "." + resto[1];
     }
@@ -472,22 +483,29 @@ public sealed class MetaCloudClient
 
     // ───────────────────────── HTTP ─────────────────────────
 
-    private async Task<(string Versao, string PhoneNumberId, string Token)> CredenciaisAsync(Guid tenantId, CancellationToken ct)
+    /// <summary>
+    /// As credenciais da plataforma. Falha de configuração é DEFINITIVA: repetir não faz aparecer
+    /// uma variável de ambiente. As mensagens citam o nome da chave porque quem vai resolver isso é
+    /// quem escreve o compose, não quem usa a oficina.
+    /// </summary>
+    private (string Versao, string PhoneNumberId, string Token) Credenciais()
     {
-        var snap = await _config.GetAsync<MetaConfig, MetaSecrets>(tenantId, IntegrationProviders.Meta, ct);
-
-        if (snap is null || !snap.Enabled || string.IsNullOrWhiteSpace(snap.Config.PhoneNumberId) || string.IsNullOrWhiteSpace(snap.Secrets.Token))
+        if (_config.PhoneNumberId is null)
             throw new MetaException(null, null, null, null,
-                "WhatsApp oficial (Meta) não configurado nesta oficina. Preencha o ID do número e o token em Integrações.",
+                $"WhatsApp oficial (Meta) não configurado neste servidor: falta {ConfiguracaoDaMeta.ChavePhoneNumberId} no ambiente.",
                 retryable: false);
 
-        var phoneNumberId = snap.Config.PhoneNumberId!.Trim();
-        if (phoneNumberId.Length is < 5 or > 32 || !phoneNumberId.All(char.IsAsciiDigit))
+        if (_config.Token is null)
             throw new MetaException(null, null, null, null,
-                "ID do número da Meta inválido: é o phone_number_id do WhatsApp Manager, só dígitos — não o telefone.",
+                $"WhatsApp oficial (Meta) não configurado neste servidor: falta {ConfiguracaoDaMeta.ChaveToken} no ambiente.",
                 retryable: false);
 
-        return (snap.Config.VersaoEfetiva, phoneNumberId, snap.Secrets.Token!.Trim());
+        if (_config.PhoneNumberIdValido is not { } phoneNumberId)
+            throw new MetaException(null, null, null, null,
+                $"{ConfiguracaoDaMeta.ChavePhoneNumberId} inválido: é o phone_number_id do WhatsApp Manager, só dígitos — não o telefone.",
+                retryable: false);
+
+        return (_config.ApiVersion, phoneNumberId, _config.Token);
     }
 
     private async Task<JsonDocument?> EnviarAsync(string token, string rota, HttpMethod metodo, object? corpo, CancellationToken ct)

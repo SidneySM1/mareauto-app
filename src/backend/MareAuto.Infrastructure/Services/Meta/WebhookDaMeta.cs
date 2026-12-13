@@ -1,7 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using MareAuto.Domain.Abstractions;
 using MareAuto.Domain.Entities;
 using MareAuto.Infrastructure.Services.Messaging;
 using Microsoft.Extensions.Logging;
@@ -28,6 +27,14 @@ namespace MareAuto.Infrastructure.Services.Meta;
 ///     aberta: quem descobrisse a URL aprovaria orçamento de cliente alheio. Ver
 ///     <see cref="AssinaturaConfere(string?, ReadOnlySpan{byte}, string?)"/>.</item>
 /// </list>
+///
+/// <para>
+/// <b>De onde vêm o app secret e o verify token:</b> da <see cref="ConfiguracaoDaMeta"/>
+/// (<c>Meta__AppSecret</c> e <c>Meta__WebhookVerifyToken</c> no ambiente), porque o app da Meta é da
+/// PLATAFORMA — um app, um número, os templates aprovados uma vez. Já não existe linha de
+/// integração <c>meta</c> por oficina, e este arquivo não lê banco: recebe os dois valores como
+/// argumento e as funções daqui continuam puras (é o que deixa o teste assinar de verdade).
+/// </para>
 /// </summary>
 public static class WebhookDaMeta
 {
@@ -234,63 +241,6 @@ public static class WebhookDaMeta
             ? challenge
             : null;
     }
-
-    // ───────────────────────── credenciais da integração ─────────────────────────
-
-    /// <summary>
-    /// O que este arquivo precisa da linha de integração <c>meta</c>: o <b>app secret</b> (assina o
-    /// corpo) e o <b>verify token</b> (verificação da URL).
-    ///
-    /// É um tipo PRÓPRIO, e não o <c>MetaSecrets</c> da tela de Integrações, por um motivo prático:
-    /// o leitor desserializa JSON ignorando campo desconhecido e sem olhar caso, então este tipo lê
-    /// a mesma linha do banco esteja o campo no lado secreto ou no lado de config — e este arquivo
-    /// não fica travado na forma exata que as classes daquele módulo vierem a ter.
-    /// </summary>
-    public sealed class CredenciaisDaMeta
-    {
-        /// <summary>Casa com <c>MetaSecrets.AppSecret</c>.</summary>
-        public string? AppSecret { get; set; }
-
-        /// <summary>
-        /// Nome do campo na tela de Integrações e no <c>PUT /api/integracoes/meta</c>
-        /// (<c>META_SEGREDOS</c> no front). É o valor que a pessoa escolhe e repete no painel da
-        /// Meta.
-        /// </summary>
-        public string? WebhookVerifyToken { get; set; }
-
-        /// <summary>Apelido aceito do mesmo valor, para quem o gravar com o nome curto.</summary>
-        public string? VerifyToken { get; set; }
-
-        /// <summary>O token de verificação, de qualquer um dos dois nomes.</summary>
-        public string? TokenDeVerificacao =>
-            string.IsNullOrWhiteSpace(WebhookVerifyToken) ? VerifyToken : WebhookVerifyToken;
-
-        public bool TemAppSecret => !string.IsNullOrWhiteSpace(AppSecret);
-    }
-
-    /// <summary>
-    /// Lê as credenciais da integração <c>meta</c> do tenant. <c>Habilitado</c> é informativo: uma
-    /// mensagem que chegou ASSINADA é processada mesmo com o card desligado — o cliente já
-    /// respondeu, e perder um APROVO porque alguém desmarcou uma caixa é pior que o contrário.
-    /// </summary>
-    public static async Task<(CredenciaisDaMeta Credenciais, bool Habilitado)> CredenciaisAsync(
-        IIntegrationSettingsReader leitor, Guid tenantId, CancellationToken ct)
-    {
-        var snap = await leitor.GetAsync<CredenciaisDaMeta, CredenciaisDaMeta>(
-            tenantId, IntegrationProviders.Meta, ct);
-
-        if (snap is null) return (new CredenciaisDaMeta(), false);
-
-        return (new CredenciaisDaMeta
-        {
-            AppSecret = NaoVazio(snap.Secrets.AppSecret) ?? NaoVazio(snap.Config.AppSecret),
-            WebhookVerifyToken =
-                NaoVazio(snap.Secrets.WebhookVerifyToken) ?? NaoVazio(snap.Secrets.VerifyToken) ??
-                NaoVazio(snap.Config.WebhookVerifyToken) ?? NaoVazio(snap.Config.VerifyToken),
-        }, snap.Enabled);
-    }
-
-    private static string? NaoVazio(string? valor) => string.IsNullOrWhiteSpace(valor) ? null : valor.Trim();
 
     // ───────────────────────── leitura de caminhos ─────────────────────────
 

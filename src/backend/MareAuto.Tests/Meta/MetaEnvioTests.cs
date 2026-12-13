@@ -1,7 +1,6 @@
 using System.Net;
 using System.Text.Json;
 using MareAuto.Domain.Abstractions;
-using MareAuto.Infrastructure.Services.Integrations;
 using MareAuto.Infrastructure.Services.Meta;
 
 namespace MareAuto.Tests.Meta;
@@ -69,7 +68,7 @@ public class MetaEnvioTests
             MetaBanco.Pedido("koryumm_post_delivery_follow_up", ["Sidney", "Civic"]), default);
 
         Assert.Equal(
-            $"https://graph.facebook.com/{MetaConfig.ApiVersionPadrao}/{MetaBanco.PhoneNumberId}/messages",
+            $"https://graph.facebook.com/{ConfiguracaoDaMeta.ApiVersionPadrao}/{MetaBanco.PhoneNumberId}/messages",
             rede.Chamadas[0]);
 
         var pedido = rede.Pedidos[0];
@@ -81,13 +80,13 @@ public class MetaEnvioTests
     [Fact]
     public async Task Versao_da_api_vem_da_configuracao_e_valor_estranho_cai_no_padrao()
     {
-        var (comVersao, rede1) = MetaBanco.Montar(integracoes: new MetaBanco.IntegracoesFake(apiVersion: "v23.0"));
+        var (comVersao, rede1) = MetaBanco.Montar(config: MetaBanco.Config(apiVersion: "v23.0"));
         await comVersao.SendTemplateAsync(Tenant, MetaBanco.Destino, MetaBanco.Pedido("koryumm_quote_approved", ["a", "b", "c", "d"]), default);
         Assert.Contains("/v23.0/", rede1.Chamadas[0]);
 
-        var (torto, rede2) = MetaBanco.Montar(integracoes: new MetaBanco.IntegracoesFake(apiVersion: "../../me"));
+        var (torto, rede2) = MetaBanco.Montar(config: MetaBanco.Config(apiVersion: "../../me"));
         await torto.SendTemplateAsync(Tenant, MetaBanco.Destino, MetaBanco.Pedido("koryumm_quote_approved", ["a", "b", "c", "d"]), default);
-        Assert.Contains($"/{MetaConfig.ApiVersionPadrao}/", rede2.Chamadas[0]);
+        Assert.Contains($"/{ConfiguracaoDaMeta.ApiVersionPadrao}/", rede2.Chamadas[0]);
     }
 
     // ───────────────────────── Com mídia no cabeçalho ─────────────────────────

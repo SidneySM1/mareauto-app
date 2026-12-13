@@ -58,18 +58,16 @@ public sealed class MetaWebhookEndpoints : IEndpointModule
 
     /// <summary>GET de verificação: devolve o <c>hub.challenge</c> em texto puro, ou 403.</summary>
     private static async Task<IResult> Verificar(string tenantKey, HttpContext ctx, InboundWebhookService servico,
-        IIntegrationSettingsReader integracoes, ILogger<MetaWebhookEndpoints> log, CancellationToken ct)
+        ConfiguracaoDaMeta meta, ILogger<MetaWebhookEndpoints> log, CancellationToken ct)
     {
         try
         {
             var oficina = await servico.TenantAsync(tenantKey, ct);
             if (oficina is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
 
-            var (credenciais, _) = await WebhookDaMeta.CredenciaisAsync(integracoes, oficina.Id, ct);
-
             var q = ctx.Request.Query;
             var desafio = WebhookDaMeta.DesafioDaVerificacao(
-                q["hub.mode"], q["hub.verify_token"], q["hub.challenge"], credenciais.TokenDeVerificacao);
+                q["hub.mode"], q["hub.verify_token"], q["hub.challenge"], meta.WebhookVerifyToken);
 
             if (desafio is null)
             {
@@ -88,7 +86,7 @@ public sealed class MetaWebhookEndpoints : IEndpointModule
     }
 
     private static async Task<IResult> Receber(string tenantKey, HttpContext ctx, InboundWebhookService servico,
-        IIntegrationSettingsReader integracoes, CurrentTenant tenant, IUnitOfWork uow,
+        ConfiguracaoDaMeta meta, CurrentTenant tenant, IUnitOfWork uow,
         ILogger<MetaWebhookEndpoints> log, CancellationToken ct)
     {
         try
@@ -102,10 +100,10 @@ public sealed class MetaWebhookEndpoints : IEndpointModule
             // Rota anônima: o tenant do webhook define o recorte do AppDbContext na mão.
             tenant.Definir(oficina.Id);
 
-            var (credenciais, _) = await WebhookDaMeta.CredenciaisAsync(integracoes, oficina.Id, ct);
-
+            // App secret da PLATAFORMA (`Meta__AppSecret`): o app da Meta é um só, como o número.
+            // Sem ele a assinatura não confere e nada é processado — e é assim de propósito.
             var r = await RecepcaoDaMeta.ReceberAsync(servico, oficina,
-                ctx.Request.Headers[WebhookDaMeta.HeaderDaAssinatura], corpo, credenciais.AppSecret, log, ct);
+                ctx.Request.Headers[WebhookDaMeta.HeaderDaAssinatura], corpo, meta.AppSecret, log, ct);
 
             // Assinatura errada = nada foi lido e nada foi gravado. 401 e ponto: não é a Meta.
             if (!r.AssinaturaOk) return Results.StatusCode(StatusCodes.Status401Unauthorized);

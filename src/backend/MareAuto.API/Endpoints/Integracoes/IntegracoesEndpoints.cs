@@ -73,7 +73,8 @@ public sealed class IntegracoesEndpoints : IEndpointModule
     }
 
     private static async Task<IResult> Obter(string provider, HttpContext ctx, IntegrationSettingsService servico,
-        IConfiguration cfg, AppDbContext db, IWhatsAppSender whats, CancellationToken ct)
+        IConfiguration cfg, AppDbContext db, IWhatsAppSender whats,
+        CancellationToken ct)
     {
         if (Permissoes.Exigir(ctx, Permissoes.Integracoes.Ver) is { } erro) return erro;
         var tenantId = Usuario.Tenant(ctx);
@@ -87,7 +88,8 @@ public sealed class IntegracoesEndpoints : IEndpointModule
 
     private static async Task<IResult> Salvar(string provider, SalvarIntegracaoRequest req, HttpContext ctx,
         IntegrationSettingsService servico, IntegrationTester testador, IActivityLogger log, IUnitOfWork uow,
-        IConfiguration cfg, AppDbContext db, IWhatsAppSender whats, CancellationToken ct)
+        IConfiguration cfg, AppDbContext db, IWhatsAppSender whats,
+        CancellationToken ct)
     {
         if (Permissoes.Exigir(ctx, Permissoes.Integracoes.Editar) is { } erro) return erro;
         var tenantId = Usuario.Tenant(ctx);
@@ -376,12 +378,16 @@ public sealed class IntegracoesEndpoints : IEndpointModule
     /// sessão e número pareado da uazapi, URL do webhook, janela de indisponibilidade da IA.
     /// </summary>
     private static async Task<JsonObject> MontarExtrasAsync(IntegrationSettingsService.Visao v, Guid tenantId,
-        IConfiguration cfg, AppDbContext db, IWhatsAppSender whats, CancellationToken ct)
+        IConfiguration cfg, AppDbContext db, IWhatsAppSender whats,
+        CancellationToken ct)
     {
         var extras = new JsonObject();
 
         switch (v.Provider)
         {
+            // Não há `case` para a Meta: a WhatsApp Cloud API é configuração de PLATAFORMA
+            // (`ConfiguracaoDaMeta`, lida do ambiente) e saiu do catálogo de provedores — esta tela
+            // não a mostra, não a salva e não tem o que lhe perguntar.
             case IntegrationProviders.Uazapi:
             {
                 var status = await whats.GetStatusAsync(tenantId, ct);

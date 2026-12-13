@@ -5,14 +5,16 @@ using MareAuto.Infrastructure.Services.Messaging;
 using MareAuto.Infrastructure.Services.Meta;
 using MareAuto.Infrastructure.Workers;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace MareAuto.Tests.Mensagens;
 
 /// <summary>
-/// Roteamento por canal (<c>docs/meta-templates.md</c> §7.6): cliente pela Cloud API da Meta quando a
-/// oficina a configurou, grupo SEMPRE pela uazapi — a Meta não envia para grupo — e nada desaparece
-/// em silêncio quando ninguém atende o canal.
+/// Roteamento por canal (<c>docs/meta-templates.md</c> §7.6): cliente pela Cloud API da Meta quando
+/// a PLATAFORMA a configurou no ambiente (o número oficial não é da oficina), grupo SEMPRE pela
+/// uazapi — a Meta não envia para grupo — e nada desaparece em silêncio quando ninguém atende o
+/// canal.
 /// </summary>
 public sealed class RoteadorDeWhatsAppTests : MensagensTestBase
 {
@@ -37,7 +39,10 @@ public sealed class RoteadorDeWhatsAppTests : MensagensTestBase
             Task.FromResult<IReadOnlyList<WhatsAppGroup>>([]);
     }
 
-    /// <summary>Integrações de mentira: só a lista de providers habilitados nesta oficina.</summary>
+    /// <summary>
+    /// Integrações de mentira: só a lista de providers habilitados nesta oficina. Vale para a
+    /// uazapi, que é por tenant — a Meta NÃO passa mais por aqui.
+    /// </summary>
     private sealed class IntegracoesFake(params string[] habilitados) : IIntegrationSettingsReader
     {
         private readonly HashSet<string> _habilitados = new(habilitados, StringComparer.OrdinalIgnoreCase);
@@ -48,15 +53,43 @@ public sealed class RoteadorDeWhatsAppTests : MensagensTestBase
             where TSecrets : class, new() =>
             Task.FromResult<IntegrationSnapshot<TConfig, TSecrets>?>(null);
 
-        public bool IsConfigured(Guid tenantId, string provider) => _habilitados.Contains(provider);
+        public bool IsConfigured(Guid tenantId, string provider)
+        {
+            // O roteador não tem mais o que perguntar sobre a Meta: ela é configuração de
+            // plataforma (ConfiguracaoDaMeta, do ambiente) e não tem linha no banco. Se alguém
+            // reintroduzir a consulta, este teste explica por que ela está errada.
+            Assert.NotEqual(IntegrationProviders.Meta, provider);
+            return _habilitados.Contains(provider);
+        }
+
         public void Invalidate(Guid tenantId, string provider) { }
     }
 
     private static readonly EnviadorFake Uazapi = new(IntegrationProviders.Uazapi, atendeGrupo: true);
     private static readonly EnviadorFake Meta = new(IntegrationProviders.Meta, atendeGrupo: false);
 
-    private static RoteadorDeWhatsApp Roteador(IEnumerable<IWhatsAppSender> enviadores, params string[] habilitados) =>
-        new(enviadores, NullLogger<RoteadorDeWhatsApp>.Instance, new IntegracoesFake(habilitados));
+    /// <summary>Ambiente COM a Cloud API da Meta configurada (id do número e token da plataforma).</summary>
+    private static ConfiguracaoDaMeta MetaNoAmbiente() =>
+        new(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            [ConfiguracaoDaMeta.ChavePhoneNumberId] = "109876543210987",
+            [ConfiguracaoDaMeta.ChaveToken] = "EAAG-token-de-sistema",
+        }).Build());
+
+    /// <summary>Ambiente SEM a Meta — o servidor que não configurou o WhatsApp oficial.</summary>
+    private static ConfiguracaoDaMeta SemMetaNoAmbiente() =>
+        new(new ConfigurationBuilder().Build());
+
+    /// <summary>
+    /// O roteador com a Meta configurada no ambiente. <paramref name="habilitados"/> continua sendo
+    /// a lista de integrações POR TENANT (na prática, a uazapi).
+    /// </summary>
+    private static RoteadorDeWhatsApp ComMeta(IEnumerable<IWhatsAppSender> enviadores, params string[] habilitados) =>
+        new(enviadores, NullLogger<RoteadorDeWhatsApp>.Instance, new IntegracoesFake(habilitados), MetaNoAmbiente());
+
+    /// <summary>O roteador sem a Meta no ambiente: tudo tem de sair pela sessão.</summary>
+    private static RoteadorDeWhatsApp SemMeta(IEnumerable<IWhatsAppSender> enviadores, params string[] habilitados) =>
+        new(enviadores, NullLogger<RoteadorDeWhatsApp>.Instance, new IntegracoesFake(habilitados), SemMetaNoAmbiente());
 
     /// <summary>Parâmetros gravados, como o despachante grava — é o que autoriza o envio por template.</summary>
     private static string Parametros(string eventKey) =>
@@ -72,9 +105,9 @@ public sealed class RoteadorDeWhatsAppTests : MensagensTestBase
     // ───────────────────────── cliente ─────────────────────────
 
     [Fact]
-    public void Cliente_com_a_Meta_habilitada_sai_por_template_na_Meta()
+    public void Cliente_com_a_Meta_configurada_no_ambiente_sai_por_template_na_Meta()
     {
-        var rota = Roteador([Uazapi, Meta], IntegrationProviders.Meta, IntegrationProviders.Uazapi)
+        var rota = ComMeta([Uazapi, Meta], IntegrationProviders.Uazapi)
             .Escolher(TenantId, Celular, Guid.CreateVersion7(), "service_order.ready", Parametros("service_order.ready"));
 
         Assert.Same(Meta, rota.Enviador);
@@ -82,10 +115,11 @@ public sealed class RoteadorDeWhatsAppTests : MensagensTestBase
         Assert.Equal("koryumm_service_order_ready", rota.NomeDoTemplate);
     }
 
+    /// <summary>Servidor sem <c>Meta__PhoneNumberId</c>/<c>Meta__Token</c>: a oficina não fica muda.</summary>
     [Fact]
-    public void Cliente_com_a_Meta_desligada_sai_pela_uazapi_em_texto()
+    public void Cliente_sem_a_Meta_no_ambiente_sai_pela_uazapi_em_texto()
     {
-        var rota = Roteador([Uazapi, Meta], IntegrationProviders.Uazapi)
+        var rota = SemMeta([Uazapi, Meta], IntegrationProviders.Uazapi)
             .Escolher(TenantId, Celular, Guid.CreateVersion7(), "service_order.ready", Parametros("service_order.ready"));
 
         Assert.Same(Uazapi, rota.Enviador);
@@ -94,11 +128,12 @@ public sealed class RoteadorDeWhatsAppTests : MensagensTestBase
     }
 
     /// <summary>
-    /// Sem o módulo de integrações não há como saber se a Meta está habilitada — e na dúvida vale a
-    /// uazapi, que manda texto livre e não depende de template aprovado.
+    /// Sem nada injetado (nem leitor de integrações, nem configuração da Meta) não há como saber se
+    /// a Cloud API existe — e na dúvida vale a uazapi, que manda texto livre e não depende de
+    /// template aprovado.
     /// </summary>
     [Fact]
-    public void Sem_leitor_de_integracoes_o_cliente_sai_pela_uazapi()
+    public void Sem_configuracao_injetada_o_cliente_sai_pela_uazapi()
     {
         var rota = new RoteadorDeWhatsApp([Uazapi, Meta], NullLogger<RoteadorDeWhatsApp>.Instance)
             .Escolher(TenantId, Celular, Guid.CreateVersion7(), "service_order.ready", Parametros("service_order.ready"));
@@ -114,7 +149,7 @@ public sealed class RoteadorDeWhatsAppTests : MensagensTestBase
     [Fact]
     public void Evento_sem_template_na_Meta_cai_na_uazapi()
     {
-        var rota = Roteador([Uazapi, Meta], IntegrationProviders.Meta, IntegrationProviders.Uazapi)
+        var rota = ComMeta([Uazapi, Meta], IntegrationProviders.Uazapi)
             .Escolher(TenantId, Celular, Guid.CreateVersion7(), "evento.sem.template", templateParamsJson: null);
 
         Assert.Same(Uazapi, rota.Enviador);
@@ -125,18 +160,18 @@ public sealed class RoteadorDeWhatsAppTests : MensagensTestBase
     [Fact]
     public void Mensagem_sem_parametros_gravados_cai_na_uazapi()
     {
-        var rota = Roteador([Uazapi, Meta], IntegrationProviders.Meta, IntegrationProviders.Uazapi)
+        var rota = ComMeta([Uazapi, Meta], IntegrationProviders.Uazapi)
             .Escolher(TenantId, Celular, Guid.CreateVersion7(), "service_order.ready", templateParamsJson: null);
 
         Assert.Same(Uazapi, rota.Enviador);
         Assert.False(rota.PorTemplate);
     }
 
-    /// <summary>Evento com template e parâmetros, mas sem uazapi e sem Meta habilitada: ninguém atende.</summary>
+    /// <summary>Evento com template e parâmetros, mas sem uazapi e sem a Meta no ambiente: ninguém atende.</summary>
     [Fact]
     public void Cliente_sem_nenhum_provedor_que_atenda_e_suprimido_com_motivo()
     {
-        var rota = Roteador([Meta])
+        var rota = SemMeta([Meta])
             .Escolher(TenantId, Celular, Guid.CreateVersion7(), "service_order.ready", Parametros("service_order.ready"));
 
         Assert.True(rota.Suprimir);
@@ -150,9 +185,9 @@ public sealed class RoteadorDeWhatsAppTests : MensagensTestBase
     /// Meta habilitada o grupo sai por ela.
     /// </summary>
     [Fact]
-    public void Grupo_sai_pela_uazapi_mesmo_com_a_Meta_habilitada()
+    public void Grupo_sai_pela_uazapi_mesmo_com_a_Meta_configurada()
     {
-        var rota = Roteador([Meta, Uazapi], IntegrationProviders.Meta, IntegrationProviders.Uazapi)
+        var rota = ComMeta([Meta, Uazapi], IntegrationProviders.Uazapi)
             .Escolher(TenantId, Grupo, customerId: null, "service_order.ready", Parametros("service_order.ready"));
 
         Assert.Same(Uazapi, rota.Enviador);
@@ -167,7 +202,7 @@ public sealed class RoteadorDeWhatsAppTests : MensagensTestBase
     [Fact]
     public void Jid_de_grupo_manda_mais_que_o_cliente_da_linha()
     {
-        var rota = Roteador([Meta, Uazapi], IntegrationProviders.Meta, IntegrationProviders.Uazapi)
+        var rota = ComMeta([Meta, Uazapi], IntegrationProviders.Uazapi)
             .Escolher(TenantId, Grupo, Guid.CreateVersion7(), "service_order.ready", Parametros("service_order.ready"));
 
         Assert.Same(Uazapi, rota.Enviador);
@@ -177,7 +212,7 @@ public sealed class RoteadorDeWhatsAppTests : MensagensTestBase
     [Fact]
     public void Grupo_sem_provedor_de_sessao_e_suprimido_e_nunca_tentado_na_Meta()
     {
-        var rota = Roteador([Meta], IntegrationProviders.Meta)
+        var rota = ComMeta([Meta])
             .Escolher(TenantId, Grupo, customerId: null, "service_order.ready", Parametros("service_order.ready"));
 
         Assert.True(rota.Suprimir);
@@ -187,7 +222,7 @@ public sealed class RoteadorDeWhatsAppTests : MensagensTestBase
     [Fact]
     public void Grupo_com_a_uazapi_desligada_e_suprimido_com_o_motivo()
     {
-        var rota = Roteador([Meta, Uazapi], IntegrationProviders.Meta)
+        var rota = ComMeta([Meta, Uazapi])
             .Escolher(TenantId, Grupo, customerId: null, "service_order.ready", Parametros("service_order.ready"));
 
         Assert.True(rota.Suprimir);
@@ -197,9 +232,9 @@ public sealed class RoteadorDeWhatsAppTests : MensagensTestBase
     // ───────────────────────── equipe ─────────────────────────
 
     [Fact]
-    public void Equipe_sai_pela_uazapi_mesmo_com_a_Meta_habilitada()
+    public void Equipe_sai_pela_uazapi_mesmo_com_a_Meta_configurada()
     {
-        var rota = Roteador([Meta, Uazapi], IntegrationProviders.Meta, IntegrationProviders.Uazapi)
+        var rota = ComMeta([Meta, Uazapi], IntegrationProviders.Uazapi)
             .Escolher(TenantId, Celular, customerId: null, "part.low_stock", templateParamsJson: null);
 
         Assert.Same(Uazapi, rota.Enviador);

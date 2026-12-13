@@ -176,12 +176,28 @@ public class MetaErroTests
     public void Corpo_que_nao_e_json_nao_derruba_a_leitura_do_erro() =>
         Assert.Equal(MetaErro.Vazio, MetaCloudClient.LerErro("<html>502</html>"));
 
-    // ───────────────────────── Sem configuração ─────────────────────────
+    // ───────────────────────── Sem configuração (de AMBIENTE) ─────────────────────────
+    //
+    // A configuração da Meta é da PLATAFORMA e vem do ambiente (`Meta__PhoneNumberId`,
+    // `Meta__Token`), não de uma linha por oficina. "Não configurado", aqui, é um servidor sem
+    // essas variáveis — e o efeito é o mesmo de antes: não se chama a Meta e não se repete.
 
     [Fact]
-    public async Task Sem_integracao_nao_chama_a_meta_e_nao_repete()
+    public void Configurado_exige_id_do_numero_E_token()
     {
-        var (sender, rede) = MetaBanco.Montar(integracoes: new MetaBanco.IntegracoesFake(configurado: false));
+        Assert.True(MetaBanco.Config().Configurado);
+        Assert.False(MetaBanco.SemConfiguracao().Configurado);
+        Assert.False(MetaBanco.Config(token: null).Configurado);
+        Assert.False(MetaBanco.Config(phoneNumberId: null).Configurado);
+
+        // `wabaId` só serve para administrar template: faltar não deixa o WhatsApp mudo.
+        Assert.True(MetaBanco.Config(wabaId: null).Configurado);
+    }
+
+    [Fact]
+    public async Task Sem_as_variaveis_de_ambiente_nao_chama_a_meta_e_nao_repete()
+    {
+        var (sender, rede) = MetaBanco.Montar(config: MetaBanco.SemConfiguracao());
 
         var r = await sender.SendTextAsync(Tenant, MetaBanco.Destino, "oi", default);
 
@@ -189,38 +205,30 @@ public class MetaErroTests
         Assert.False(r.Retryable);
         Assert.Empty(rede.Chamadas);
         Assert.Contains("não configurado", r.Error);
+        // "neste servidor", não "nesta oficina": não há nada que a oficina possa fazer na tela.
+        Assert.Contains("servidor", r.Error);
     }
 
     [Fact]
-    public async Task Linha_existe_mas_sem_token_e_falha_definitiva()
+    public async Task Com_id_do_numero_e_sem_token_a_falha_e_definitiva_e_diz_a_chave_que_falta()
     {
-        var (sender, rede) = MetaBanco.Montar(integracoes: new MetaBanco.IntegracoesFake(token: null));
+        // Metade configurada é o engano real de quem escreve o compose. A mensagem cita o nome da
+        // chave porque quem resolve isso é quem mexe no ambiente, não quem usa a oficina.
+        var (cliente, rede) = MetaBanco.MontarCliente(config: MetaBanco.Config(token: null));
 
-        var r = await sender.SendTextAsync(Tenant, MetaBanco.Destino, "oi", default);
+        var erro = await Assert.ThrowsAsync<MetaException>(() =>
+            cliente.SendAsync(Tenant, MetaCloudClient.CorpoDeTexto(MetaBanco.Destino, "oi"), default));
 
-        Assert.False(r.Ok);
-        Assert.False(r.Retryable);
-        Assert.Empty(rede.Chamadas);
-        Assert.Contains("Integrações", r.Error);
-    }
-
-    [Fact]
-    public async Task Linha_desabilitada_nao_envia()
-    {
-        var (sender, rede) = MetaBanco.Montar(integracoes: new MetaBanco.IntegracoesFake(habilitado: false));
-
-        var r = await sender.SendTextAsync(Tenant, MetaBanco.Destino, "oi", default);
-
-        Assert.False(r.Ok);
-        Assert.False(r.Retryable);
+        Assert.False(erro.Retryable);
+        Assert.Contains(ConfiguracaoDaMeta.ChaveToken, erro.Message);
         Assert.Empty(rede.Chamadas);
     }
 
     [Fact]
     public async Task Telefone_no_lugar_do_phone_number_id_e_erro_de_configuracao_com_nome()
     {
-        // Erro que a oficina comete: colar o NÚMERO em vez do phone_number_id.
-        var (sender, rede) = MetaBanco.Montar(integracoes: new MetaBanco.IntegracoesFake(phoneNumberId: "+55 85 99430-8471"));
+        // Erro que quem configura comete: colar o NÚMERO em vez do phone_number_id.
+        var (sender, rede) = MetaBanco.Montar(config: MetaBanco.Config(phoneNumberId: "+55 85 99430-8471"));
 
         var r = await sender.SendTextAsync(Tenant, MetaBanco.Destino, "oi", default);
 
@@ -257,7 +265,7 @@ public class MetaErroTests
     [Fact]
     public async Task Listar_grupos_nao_lanca_nem_sem_configuracao()
     {
-        var (sender, _) = MetaBanco.Montar(integracoes: new MetaBanco.IntegracoesFake(configurado: false));
+        var (sender, _) = MetaBanco.Montar(config: MetaBanco.SemConfiguracao());
 
         Assert.Empty(await sender.ListGroupsAsync(Tenant, default));
     }
@@ -307,7 +315,7 @@ public class MetaErroTests
     [Fact]
     public async Task Sem_configuracao_o_status_e_nao_configurado()
     {
-        var (sender, rede) = MetaBanco.Montar(integracoes: new MetaBanco.IntegracoesFake(configurado: false));
+        var (sender, rede) = MetaBanco.Montar(config: MetaBanco.SemConfiguracao());
 
         var status = await sender.GetStatusAsync(Tenant, default);
 

@@ -33,6 +33,9 @@ public sealed class IntegrationTester
     public IntegrationTester(IWhatsAppSender whats, IKyLlmClient ia, IIntegrationSettingsReader config,
         IPixPayloadBuilder pix, IFileStorage storage, IHttpClientFactory http, ILogger<IntegrationTester> log)
     {
+        // `_whats` é o provedor de SESSÃO (a uazapi é a última registrada de propósito — ver o
+        // comentário da ordem em `IntegracoesModule`), e é dele que este testador precisa: o único
+        // card de WhatsApp na tela é o da uazapi.
         _whats = whats;
         _ia = ia;
         _config = config;
@@ -49,6 +52,11 @@ public sealed class IntegrationTester
             return provider.ToLowerInvariant() switch
             {
                 IntegrationProviders.Uazapi => await TestarUazapiAsync(tenantId, ct),
+                // Não há caso para a Meta: a WhatsApp Cloud API é configuração de PLATAFORMA
+                // (`ConfiguracaoDaMeta`, lida do ambiente), saiu do catálogo de provedores e
+                // portanto não tem card, não tem PUT e não tem botão "Testar" — um caso aqui seria
+                // código inalcançável se fingindo de funcionalidade. Para saber se o número oficial
+                // responde, o caminho é o log do envio ou o `GetStatusAsync` do `MetaWhatsAppSender`.
                 IntegrationProviders.KyLlm => await TestarKyLlmAsync(tenantId, ct),
                 IntegrationProviders.Plate => await TestarPlacaAsync(tenantId, ct),
                 IntegrationProviders.Fipe => await TestarFipeAsync(ct),

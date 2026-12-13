@@ -1,12 +1,11 @@
 using System.Text;
-using System.Text.Json;
 using MareAuto.Domain.Abstractions;
 using MareAuto.Domain.Entities;
-using MareAuto.Domain.Enums;
 using MareAuto.Infrastructure.Data;
 using MareAuto.Infrastructure.Services.Messaging;
 using MareAuto.Infrastructure.Services.Meta;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 
 // A base dos testes já tem um MEMBRO chamado `Tenant` (o dublê de ICurrentTenant); o apelido deixa
@@ -83,36 +82,6 @@ public sealed class MetaWebhookTests : MensagensTestBase
             Recebido = pedido;
             return Task.FromResult(Resposta);
         }
-    }
-
-    /// <summary>
-    /// Linha de integração <c>meta</c> com o que der: o app secret pode estar do lado secreto ou,
-    /// por engano de configuração, no lado de config — a leitura aceita os dois.
-    /// </summary>
-    private sealed class IntegracoesFake : IIntegrationSettingsReader
-    {
-        private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
-
-        public string SecretsJson { get; set; } = "{}";
-        public string ConfigJson { get; set; } = "{}";
-        public bool Habilitado { get; set; } = true;
-        public bool SemLinha { get; set; }
-
-        public Task<IntegrationSnapshot<TConfig, TSecrets>?> GetAsync<TConfig, TSecrets>(
-            Guid tenantId, string provider, CancellationToken ct)
-            where TConfig : class, new()
-            where TSecrets : class, new()
-        {
-            if (SemLinha) return Task.FromResult<IntegrationSnapshot<TConfig, TSecrets>?>(null);
-
-            var cfg = JsonSerializer.Deserialize<TConfig>(ConfigJson, Json) ?? new TConfig();
-            var sec = JsonSerializer.Deserialize<TSecrets>(SecretsJson, Json) ?? new TSecrets();
-            return Task.FromResult<IntegrationSnapshot<TConfig, TSecrets>?>(
-                new IntegrationSnapshot<TConfig, TSecrets>(Habilitado, cfg, sec, IntegrationStatus.Unknown, null, null));
-        }
-
-        public bool IsConfigured(Guid tenantId, string provider) => Habilitado;
-        public void Invalidate(Guid tenantId, string provider) { }
     }
 
     // ───────────────────────── montagem ─────────────────────────
@@ -553,48 +522,63 @@ public sealed class MetaWebhookTests : MensagensTestBase
         Assert.Contains("healthy ecosystem", leitura.Status[1].Erro);
     }
 
-    // ───────────────────────── credenciais da integração ─────────────────────────
+    // ───────────────────────── credenciais da PLATAFORMA ─────────────────────────
+    //
+    // Mudou de onde vêm: não há mais linha de integração `meta` por oficina. O app da Meta é um só,
+    // da plataforma, e o app secret e o verify token são variáveis de ambiente
+    // (`Meta__AppSecret`, `Meta__WebhookVerifyToken`). O que NÃO mudou é a regra que importa:
+    // sem app secret, nada passa.
 
     [Fact]
-    public async Task As_credenciais_saem_da_linha_de_integracao_meta()
+    public void As_credenciais_saem_do_ambiente_pelos_nomes_do_compose()
     {
-        // Os nomes do contrato da tela de Integrações: `appSecret` (MetaSecrets) e
-        // `webhookVerifyToken` (META_SEGREDOS no front).
-        var integracoes = new IntegracoesFake
+        var meta = Ambiente(new Dictionary<string, string?>
         {
-            SecretsJson = """{"token":"EAAG…","appSecret":"a1b2c3","webhookVerifyToken":"tok-123"}""",
-        };
+            [ConfiguracaoDaMeta.ChavePhoneNumberId] = "109876543210987",
+            [ConfiguracaoDaMeta.ChaveToken] = "EAAG…",
+            [ConfiguracaoDaMeta.ChaveAppSecret] = "a1b2c3",
+            [ConfiguracaoDaMeta.ChaveWebhookVerifyToken] = "tok-123",
+        });
 
-        var (cred, habilitado) = await WebhookDaMeta.CredenciaisAsync(integracoes, TenantId, default);
-
-        Assert.Equal("a1b2c3", cred.AppSecret);
-        Assert.Equal("tok-123", cred.TokenDeVerificacao);
-        Assert.True(cred.TemAppSecret);
-        Assert.True(habilitado);
+        Assert.Equal("a1b2c3", meta.AppSecret);
+        Assert.Equal("tok-123", meta.WebhookVerifyToken);
+        Assert.True(meta.TemAppSecret);
+        Assert.True(meta.Configurado);
     }
 
     [Fact]
-    public async Task O_token_de_verificacao_tambem_e_lido_pelo_nome_curto()
+    public void O_token_de_verificacao_tambem_e_lido_pelo_nome_curto()
     {
-        // Um nome por cada lado da configuração, e o GET de verificação funciona com qualquer um:
-        // o que não pode é a verificação falhar por causa de onde alguém gravou o valor.
-        var curto = await WebhookDaMeta.CredenciaisAsync(
-            new IntegracoesFake { SecretsJson = """{"verifyToken":"tok-curto"}""" }, TenantId, default);
-        var naConfig = await WebhookDaMeta.CredenciaisAsync(
-            new IntegracoesFake { ConfigJson = """{"webhookVerifyToken":"tok-config"}""" }, TenantId, default);
+        // Dois nomes aceitos para o mesmo valor, e a verificação da URL funciona com qualquer um:
+        // o que não pode é falhar por causa de qual dos dois alguém escreveu no ambiente.
+        var curto = Ambiente(new Dictionary<string, string?>
+        {
+            [ConfiguracaoDaMeta.ChaveVerifyToken] = "tok-curto",
+        });
+        var longo = Ambiente(new Dictionary<string, string?>
+        {
+            [ConfiguracaoDaMeta.ChaveWebhookVerifyToken] = "tok-longo",
+        });
 
-        Assert.Equal("tok-curto", curto.Credenciais.TokenDeVerificacao);
-        Assert.Equal("tok-config", naConfig.Credenciais.TokenDeVerificacao);
+        Assert.Equal("tok-curto", curto.WebhookVerifyToken);
+        Assert.Equal("tok-longo", longo.WebhookVerifyToken);
     }
 
     [Fact]
-    public async Task Sem_linha_de_integracao_nao_ha_app_secret_e_nada_passa()
+    public void Sem_configuracao_de_ambiente_nao_ha_app_secret_e_nada_passa()
     {
-        var (cred, habilitado) = await WebhookDaMeta.CredenciaisAsync(
-            new IntegracoesFake { SemLinha = true }, TenantId, default);
+        var meta = Ambiente(new Dictionary<string, string?>());
 
-        Assert.False(cred.TemAppSecret);
-        Assert.False(habilitado);
-        Assert.False(WebhookDaMeta.AssinaturaConfere("sha256=" + new string('a', 64), "{}", cred.AppSecret));
+        Assert.False(meta.TemAppSecret);
+        Assert.False(meta.Configurado);
+        Assert.Null(meta.WebhookVerifyToken);
+
+        // "Não configurado" NÃO é "não precisa conferir": a rota é anônima.
+        Assert.False(WebhookDaMeta.AssinaturaConfere("sha256=" + new string('a', 64), "{}", meta.AppSecret));
+        Assert.Null(WebhookDaMeta.DesafioDaVerificacao("subscribe", "chute", "1158201444", meta.WebhookVerifyToken));
     }
+
+    /// <summary>A <see cref="ConfiguracaoDaMeta"/> como em produção, só com o ambiente em memória.</summary>
+    private static ConfiguracaoDaMeta Ambiente(Dictionary<string, string?> chaves) =>
+        new(new ConfigurationBuilder().AddInMemoryCollection(chaves).Build());
 }

@@ -23,6 +23,11 @@ namespace MareAuto.Infrastructure.Services.Meta;
 /// o roteador recebe as duas implementações de <see cref="IWhatsAppSender"/> e escolhe por
 /// <see cref="Provedor"/> e <see cref="AtendeGrupo"/>.
 /// </para>
+///
+/// <para>
+/// O <c>tenantId</c> dos métodos vem da interface e NÃO escolhe credencial: o número oficial é da
+/// plataforma e vive na <see cref="ConfiguracaoDaMeta"/> (ambiente). Quem é por oficina é a uazapi.
+/// </para>
 /// </summary>
 public sealed class MetaWhatsAppSender : IWhatsAppSender
 {
@@ -211,8 +216,10 @@ public sealed class MetaWhatsAppSender : IWhatsAppSender
     private async Task<SendResult> ExecutarAsync(
         Guid tenantId, string destination, Func<string, Task<MetaSendResponse>> envio)
     {
+        // Plataforma, não oficina: a credencial vem do ambiente (ver ConfiguracaoDaMeta), então
+        // "não configurado" aqui é problema de quem hospeda — e a oficina segue pela uazapi.
         if (!_meta.IsConfigured(tenantId))
-            return SendResult.Falha(null, "WhatsApp oficial (Meta) não configurado nesta oficina.", retryable: false);
+            return SendResult.Falha(null, "WhatsApp oficial (Meta) não configurado neste servidor.", retryable: false);
 
         try
         {

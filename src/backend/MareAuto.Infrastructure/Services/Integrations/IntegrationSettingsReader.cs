@@ -148,11 +148,9 @@ public sealed class IntegrationSettingsReader : IIntegrationSettingsReader
         {
             IntegrationProviders.Uazapi => Tem(cfg, "baseUrl") && Tem(sec, "token"),
 
-            // Sem estes dois não há como nem montar a URL do envio. O `wabaId` NÃO entra: ele só
-            // serve para administrar template, e a oficina que ainda não o preencheu consegue
-            // enviar normalmente — exigi-lo aqui deixaria o WhatsApp mudo por um campo que o
-            // caminho de envio nunca lê.
-            IntegrationProviders.Meta => Tem(cfg, "phoneNumberId") && Tem(sec, "token"),
+            // A Meta não aparece aqui: a WhatsApp Cloud API é configuração de PLATAFORMA (lida do
+            // ambiente pela `ConfiguracaoDaMeta`), não tem linha em `integration_settings` e não
+            // tem card na tela. Quem pergunta se dá para enviar por ela é `ConfiguracaoDaMeta.Configurado`.
             IntegrationProviders.KyLlm => Tem(sec, "apiKey"),
             IntegrationProviders.Plate => Texto(cfg, "provedor") is { } p && !p.Equals("none", StringComparison.OrdinalIgnoreCase)
                                           && (Tem(sec, "token") || Tem(sec, "bearerToken")),

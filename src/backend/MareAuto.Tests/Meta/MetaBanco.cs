@@ -2,11 +2,10 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using MareAuto.Domain.Abstractions;
-using MareAuto.Domain.Enums;
-using MareAuto.Infrastructure.Services.Integrations;
 using MareAuto.Infrastructure.Services.Meta;
 using MareAuto.Tests.Veiculos;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace MareAuto.Tests.Meta;
@@ -44,59 +43,61 @@ internal static class MetaBanco
         + (subcodigo is null ? string.Empty : ",\"error_subcode\":" + subcodigo)
         + ",\"fbtrace_id\":\"Axk\"}}";
 
+    /// <summary>App secret do app da META (plataforma): é ele que assina o corpo do webhook.</summary>
+    public const string AppSecret = "a1b2c3d4e5f60718293a4b5c6d7e8f90";
+
     /// <summary>
-    /// <see cref="IIntegrationSettingsReader"/> com a linha do provider <c>meta</c>. Serve também
-    /// para o caminho sem configuração: <paramref name="configurado"/> falso, ou token vazio.
+    /// A <see cref="ConfiguracaoDaMeta"/> como ela nasce em produção: de um
+    /// <see cref="IConfiguration"/>. Aqui o <see cref="IConfiguration"/> é em MEMÓRIA, com as mesmas
+    /// chaves do ambiente (<c>Meta:PhoneNumberId</c>, <c>Meta:Token</c>…), então o teste exercita a
+    /// leitura de verdade — inclusive "chave ausente".
+    ///
+    /// <para>
+    /// Não existe mais dublê de <see cref="IIntegrationSettingsReader"/> nestes testes, e isso é a
+    /// mudança: o número oficial é da PLATAFORMA, não da oficina, e nada aqui depende de tenant.
+    /// </para>
     /// </summary>
-    public sealed class IntegracoesFake(
-        bool configurado = true,
+    public static ConfiguracaoDaMeta Config(
         string? phoneNumberId = PhoneNumberId,
         string? token = Token,
         string? apiVersion = null,
-        bool habilitado = true) : IIntegrationSettingsReader
-    {
-        public int Leituras { get; private set; }
-
-        public Task<IntegrationSnapshot<TConfig, TSecrets>?> GetAsync<TConfig, TSecrets>(
-            Guid tenantId, string provider, CancellationToken ct)
-            where TConfig : class, new()
-            where TSecrets : class, new()
+        string? appSecret = AppSecret,
+        string? verifyToken = null,
+        string? wabaId = "222333444555666") =>
+        new(Ambiente(new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase)
         {
-            Leituras++;
-            Assert.Equal(IntegrationProviders.Meta, provider);
+            [ConfiguracaoDaMeta.ChavePhoneNumberId] = phoneNumberId,
+            [ConfiguracaoDaMeta.ChaveToken] = token,
+            [ConfiguracaoDaMeta.ChaveApiVersion] = apiVersion,
+            [ConfiguracaoDaMeta.ChaveAppSecret] = appSecret,
+            [ConfiguracaoDaMeta.ChaveWebhookVerifyToken] = verifyToken,
+            [ConfiguracaoDaMeta.ChaveWabaId] = wabaId,
+        }));
 
-            var config = new TConfig();
-            if (config is MetaConfig meta)
-            {
-                meta.PhoneNumberId = phoneNumberId;
-                meta.WabaId = "222333444555666";
-                if (apiVersion is not null) meta.ApiVersion = apiVersion;
-            }
+    /// <summary>Um <see cref="IConfiguration"/> em memória com só o que o teste disse.</summary>
+    public static IConfiguration Ambiente(IDictionary<string, string?> chaves) =>
+        new ConfigurationBuilder().AddInMemoryCollection(chaves).Build();
 
-            var segredos = new TSecrets();
-            if (segredos is MetaSecrets s)
-            {
-                s.Token = token;
-                s.AppSecret = "segredo-do-app";
-            }
+    /// <summary>Ambiente SEM nenhuma chave da Meta — o servidor que não configurou nada.</summary>
+    public static ConfiguracaoDaMeta SemConfiguracao() =>
+        new(Ambiente(new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase)));
 
-            return Task.FromResult<IntegrationSnapshot<TConfig, TSecrets>?>(
-                new IntegrationSnapshot<TConfig, TSecrets>(habilitado, config, segredos, IntegrationStatus.Ok, null, null));
-        }
-
-        public bool IsConfigured(Guid tenantId, string provider) => configurado;
-
-        public void Invalidate(Guid tenantId, string provider) { }
+    /// <summary>Cliente de verdade com a rede trocada pelo dublê.</summary>
+    public static (MetaCloudClient Cliente, HandlerFalso Rede) MontarCliente(
+        Func<HttpRequestMessage, HttpResponseMessage>? responder = null,
+        ConfiguracaoDaMeta? config = null)
+    {
+        var handler = new HandlerFalso(responder ?? (_ => Resposta(HttpStatusCode.OK, EnvelopeDeSucesso)));
+        return (new MetaCloudClient(new FabricaFalsa(handler), config ?? Config(),
+            NullLogger<MetaCloudClient>.Instance), handler);
     }
 
     /// <summary>Sender de verdade sobre cliente de verdade, com a rede trocada pelo dublê.</summary>
     public static (MetaWhatsAppSender Sender, HandlerFalso Rede) Montar(
         Func<HttpRequestMessage, HttpResponseMessage>? responder = null,
-        IIntegrationSettingsReader? integracoes = null)
+        ConfiguracaoDaMeta? config = null)
     {
-        var handler = new HandlerFalso(responder ?? (_ => Resposta(HttpStatusCode.OK, EnvelopeDeSucesso)));
-        var cliente = new MetaCloudClient(
-            new FabricaFalsa(handler), integracoes ?? new IntegracoesFake(), NullLogger<MetaCloudClient>.Instance);
+        var (cliente, handler) = MontarCliente(responder, config);
 
         var sender = new MetaWhatsAppSender(
             cliente, new MemoryCache(new MemoryCacheOptions()), NullLogger<MetaWhatsAppSender>.Instance);

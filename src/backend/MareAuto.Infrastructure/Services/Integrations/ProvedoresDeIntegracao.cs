@@ -4,7 +4,8 @@ using MareAuto.Domain.Abstractions;
 namespace MareAuto.Infrastructure.Services.Integrations;
 
 /// <summary>
-/// Metadados dos 11 cards de integração (INTEGRACOES §0; PLANO §6 decisão 40): rótulo, dica,
+/// Metadados dos 11 cards de integração que a OFICINA configura (INTEGRACOES §0; PLANO §6 decisão
+/// 40 — a WhatsApp Cloud API da Meta saiu da lista por ser da plataforma): rótulo, dica,
 /// quais campos são segredo e se já está disponível ou é "em breve". Fonte única para o
 /// <c>GET /api/integracoes</c>, para a validação do <c>PUT</c> e para o seed.
 /// <c>CamposUrl</c> são os campos de configuração que precisam ser URL https pública.
@@ -24,6 +25,15 @@ public static class ProvedoresDeIntegracao
         new(IntegrationProviders.Uazapi, "WhatsApp (uazapi)",
             "WhatsApp por sessão: o número da oficina pareado por QR Code na sua instância uazapi.",
             ["token"], true, ["baseUrl"]),
+
+        // A Meta (WhatsApp Cloud API) NÃO tem card aqui, e isso é decisão de produto: o número
+        // oficial é da PLATAFORMA — o mesmo para todos os tenants, com os templates aprovados uma
+        // vez na conta da Meta de quem hospeda. Configurar aquilo pede id de número, token de
+        // usuário de sistema, app secret e verify token; ninguém numa oficina mecânica faz isso, e
+        // não deveria nem ter a opção. Virou configuração de ambiente — ver `ConfiguracaoDaMeta`.
+        // A constante `IntegrationProviders.Meta` continua existindo: é o nome do provedor para o
+        // roteador de WhatsApp e para o log. Fora do catálogo, `PUT /api/integracoes/meta` responde
+        // 404 e o provedor não aparece na listagem, que é exatamente o que se quer.
 
         new(IntegrationProviders.KyLlm, "IA (KyLLM)",
             "Textos do Radar, diagnóstico, sugestão de itens e redação de mensagens. Sem IA tudo continua funcionando por regras.",
@@ -285,66 +295,7 @@ public sealed class ConfigVazia;
 public sealed class SegredosVazios;
 
 // ───────────────────────── WhatsApp Cloud API (Meta) ─────────────────────────
-// Acrescentado pelo cliente da Meta (INTEGRACOES §1-b). CONVIVE com a uazapi: a Cloud API não
-// envia para GRUPO, então o canal de grupo e o de equipe continuam na uazapi. O que migra é a
-// mensagem para o CLIENTE — e lá toda mensagem iniciada pela oficina exige template aprovado.
-
-/// <summary>
-/// Configuração não secreta da Cloud API. <see cref="PhoneNumberId"/> é o id do número de
-/// telefone (o que vai no caminho do <c>POST .../messages</c>), não o telefone em si.
-/// </summary>
-public sealed class MetaConfig
-{
-    /// <summary>Versão usada quando a oficina não informa nada. Subir isto é decisão consciente.</summary>
-    public const string ApiVersionPadrao = "v21.0";
-
-    /// <summary>
-    /// <c>phone_number_id</c> do WhatsApp Manager — só dígitos. É o que identifica o remetente;
-    /// sem ele não existe envio.
-    /// </summary>
-    public string? PhoneNumberId { get; set; }
-
-    /// <summary>
-    /// Id da conta (WABA). OPCIONAL para enviar: só é necessário para administrar template
-    /// (<c>POST /{waba-id}/message_templates</c>). Fica guardado aqui para a tela de Integrações
-    /// mostrar de qual conta é o número, e para quando a submissão dos 28 templates for feita.
-    /// </summary>
-    public string? WabaId { get; set; }
-
-    public string ApiVersion { get; set; } = ApiVersionPadrao;
-
-    /// <summary>
-    /// A versão a usar de fato: vazio ou fora do formato <c>v{maior}.{menor}</c> cai no padrão.
-    /// A validação não é preciosismo — este valor entra no CAMINHO da URL, e texto livre ali
-    /// viraria um jeito de a configuração apontar o cliente para outra rota da Graph API.
-    /// </summary>
-    public string VersaoEfetiva => global::MareAuto.Infrastructure.Services.Meta.MetaCloudClient.VersaoValida(ApiVersion);
-}
-
-/// <summary>
-/// Segredos da Cloud API — decifrados pelo mesmo caminho da uazapi (<c>IntegrationSettingsReader</c>)
-/// e nunca devolvidos pelo <c>GET /api/integracoes</c>, que mostra só o resumo mascarado.
-/// </summary>
-public sealed class MetaSecrets
-{
-    /// <summary>
-    /// Token de acesso do app/usuário de sistema (<c>Authorization: Bearer</c>). Token de usuário
-    /// de sistema não expira; token temporário do painel expira em 24 h e devolve 401 — é o erro
-    /// de configuração mais comum aqui, e por isso não se repete o envio.
-    /// </summary>
-    public string? Token { get; set; }
-
-    /// <summary>
-    /// <c>App Secret</c>, usado só para conferir a assinatura <c>X-Hub-Signature-256</c> dos
-    /// webhooks de entrada. Não participa de nenhum envio; mora aqui porque é segredo do mesmo
-    /// provedor.
-    /// </summary>
-    public string? AppSecret { get; set; }
-
-    /// <summary>
-    /// O token que a Meta devolve no <c>GET</c> de verificação do webhook. Segredo e não
-    /// configuração: quem o conhece consegue fazer a Meta aceitar uma URL de webhook como sendo
-    /// desta oficina.
-    /// </summary>
-    public string? WebhookVerifyToken { get; set; }
-}
+// Não há `MetaConfig`/`MetaSecrets` aqui, de propósito: a Cloud API é configuração de PLATAFORMA e
+// mora em `Services/Meta/ConfiguracaoDaMeta.cs`, lida do ambiente (`Meta__PhoneNumberId`,
+// `Meta__Token`, `Meta__AppSecret`, `Meta__WebhookVerifyToken`). Quem convive por tenant é a
+// uazapi, que atende o GRUPO da oficina — a Cloud API não envia para grupo.
