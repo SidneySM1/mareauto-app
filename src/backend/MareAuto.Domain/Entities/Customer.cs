@@ -96,6 +96,19 @@ public class Customer : TenantEntity
     /// <summary>O que aparece na interface: fantasia quando houver (PJ), senão o nome/razão social.</summary>
     public string NomeExibicao => string.IsNullOrWhiteSpace(TradeName) ? Name : TradeName;
 
+    /// <summary>
+    /// O que falta para mandar WhatsApp a ESTE cliente AGORA — a regra única de
+    /// <see cref="ConsentimentoDeWhatsApp"/> aplicada aos campos do cadastro. Quem mostra o motivo
+    /// na tela (o cartão do Radar) e quem decide o envio (despachante, Match) leem daqui, para
+    /// nunca discordarem.
+    /// </summary>
+    public ImpedimentoDeWhatsApp ImpedimentoDoWhatsApp(bool marketing) =>
+        ConsentimentoDeWhatsApp.Avaliar(Phone, PhoneIsWhatsApp, WhatsAppMarketingAllowed, WhatsAppTransactionalAllowed, marketing);
+
+    /// <inheritdoc cref="ImpedimentoDoWhatsApp"/>
+    public bool PodeReceberWhatsApp(bool marketing) =>
+        ImpedimentoDoWhatsApp(marketing) is ImpedimentoDeWhatsApp.Nenhum;
+
     /// <summary>Recalcula <see cref="SearchText"/>. Chame sempre que nome, telefone, documento ou e-mail mudarem.</summary>
     public void AtualizarSearchText() =>
         SearchText = NormalizarBusca(string.Join(' ',

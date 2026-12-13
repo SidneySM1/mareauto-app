@@ -233,9 +233,10 @@ public sealed class NotificationDispatcher : INotificationDispatcher
 
         // 3) Consentimento (NOTIFICACOES §7 item 3): sem consentimento a linha nasce suprimida, para
         //    a Fila explicar o motivo — e o in-app da equipe segue normalmente.
-        if (!cliente.TemWhatsApp
-            || (regra.IsMarketing && !cliente.MarketingPermitido)
-            || (!regra.IsMarketing && !cliente.TransacionalPermitido))
+        //    A regra em si está em `ConsentimentoDeWhatsApp` (via `ClienteMensagens.PodeReceber`):
+        //    é a MESMA que o cartão do Radar aplica para decidir se promete "Match". Reescrevê-la
+        //    aqui foi o que deixou a tela e o envio em desacordo.
+        if (!cliente.PodeReceber(regra.IsMarketing, telefone))
         {
             return Suprimir(mensagem, regra.IsMarketing && cliente.TransacionalPermitido
                 ? SuppressedReason.OptOut

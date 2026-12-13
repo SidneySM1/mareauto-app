@@ -1,3 +1,4 @@
+using MareAuto.Domain.Common;
 using MareAuto.Domain.Entities;
 using MareAuto.Domain.Enums;
 
@@ -62,11 +63,13 @@ public sealed record RadarVeiculoContexto(
     /// <summary>Km para o texto: o projetado quando existe, senão o odômetro gravado.</summary>
     public int KmParaTexto => KmProjetado ?? Veiculo.CurrentMileage;
 
-    /// <summary>Dá para mandar WhatsApp de marketing (DOMINIO §5.1, último parágrafo).</summary>
-    public bool Enviavel =>
-        Cliente.PhoneIsWhatsApp
-        && Cliente.WhatsAppMarketingAllowed
-        && !string.IsNullOrWhiteSpace(Cliente.Phone);
+    /// <summary>
+    /// Dá para mandar WhatsApp de marketing (DOMINIO §5.1, último parágrafo) — pela regra única de
+    /// <see cref="ConsentimentoDeWhatsApp"/>, a mesma do despachante. Aqui a resposta vale para o
+    /// INSTANTE DA GERAÇÃO: é o que vai para <c>RadarSuggestion.Sendable</c> (histórico) e o que
+    /// decide se vale gastar IA no texto. Quem decide o envio pergunta de novo, na hora.
+    /// </summary>
+    public bool Enviavel => Cliente.PodeReceberWhatsApp(marketing: true);
 
     /// <summary>Existe registro do tipo DEPOIS da data (o serviço já foi coberto)?</summary>
     public bool CobertoDepois(Guid? tipoId, DateOnly depoisDe) =>

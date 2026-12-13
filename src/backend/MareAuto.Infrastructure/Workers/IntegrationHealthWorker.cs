@@ -128,6 +128,15 @@ public sealed class IntegrationHealthWorker : BackgroundService
     private async Task<bool> VerificarWhatsAppAsync(IServiceProvider sp, AppDbContext db, Guid tenantId,
         IntegrationSetting linha, CancellationToken ct)
     {
+        // ESTE QUER A SESSÃO, e por isso pedir um `IWhatsAppSender` só está certo aqui: o container
+        // devolve a ÚLTIMA implementação registrada, que é a uazapi de propósito (ver a ordem e o
+        // motivo em `IntegracoesModule`). O que este método atualiza é a LINHA `IntegrationSetting`
+        // da uazapi — estado do pareamento, número pareado, `OfflineSince` e o alerta de queda —,
+        // tudo coisa que só existe em sessão. A Meta é configuração de plataforma, não tem linha no
+        // banco e não tem pareamento para cair; perguntar a ela aqui não teria o que responder.
+        //
+        // A pergunta diferente — "existe canal para falar com o cliente?" — é a do banner do Radar e
+        // tem outro dono: `RoteadorDeWhatsApp.AtendeClienteAsync`.
         var sender = sp.GetRequiredService<IWhatsAppSender>();
         if (sender is UazapiWhatsAppSender concreto) concreto.InvalidarStatus(tenantId);
 

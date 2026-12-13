@@ -1,5 +1,6 @@
 using System.Data;
 using System.Data.Common;
+using MareAuto.Domain.Common;
 using MareAuto.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
 // GetDbTransaction() é extensão de IDbContextTransaction e mora aqui: sem este using
@@ -51,6 +52,18 @@ public sealed record ClienteMensagens(
 {
     /// <summary>Primeiro nome para os templates (<c>{{cliente.primeiroNome}}</c>).</summary>
     public string PrimeiroNome => PrimeiroNomeDe(Nome);
+
+    /// <summary>
+    /// Pode receber WhatsApp desta finalidade AGORA — pela regra única de
+    /// <see cref="ConsentimentoDeWhatsApp"/>, a MESMA que o cartão do Radar usa para decidir se
+    /// promete "Match". Enquanto as duas respostas saíam de códigos diferentes, a tela prometia
+    /// envio que o despachante já ia suprimir.
+    ///
+    /// <paramref name="telefone"/> é o número que de fato seria usado — no despachante é o telefone
+    /// normalizado do cliente, no <c>OutboxWorker</c> é o destino já gravado na linha da fila.
+    /// </summary>
+    public bool PodeReceber(bool marketing, string? telefone = null) =>
+        ConsentimentoDeWhatsApp.Permite(telefone ?? Telefone, TemWhatsApp, MarketingPermitido, TransacionalPermitido, marketing);
 
     public static string PrimeiroNomeDe(string? nome)
     {

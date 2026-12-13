@@ -82,6 +82,37 @@ public sealed class RoteadorDeWhatsApp
     /// <summary>Há algum provedor registrado (sem o módulo <c>integracoes</c> não há nenhum).</summary>
     public bool TemEnviador => _enviadores.Count > 0;
 
+    /// <summary>
+    /// <b>Existe algum canal capaz de falar com o CLIENTE?</b> É a pergunta do banner do Radar
+    /// ("WhatsApp desconectado: o Match continua e a mensagem fica na fila de envio") e de qualquer
+    /// tela que avise a oficina sobre o canal do cliente.
+    ///
+    /// <para>
+    /// Não é a mesma pergunta que "a sessão está pareada". O Radar perguntava a sessão (pedia um
+    /// <c>IWhatsAppSender</c> só, que por ordem de registro é a uazapi) e por isso o banner
+    /// continuaria avisando "desconectado" numa plataforma com a Meta configurada e funcionando —
+    /// mentindo para a oficina sobre o próprio sistema. Quem fala com o cliente é a Meta OU a
+    /// sessão, e é essa a conta feita aqui, no mesmo lugar em que <see cref="Escolher"/> faz a dela.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Custo.</b> A Meta não é consultada: <see cref="ConfiguracaoDaMeta.Configurado"/> é leitura
+    /// de ambiente, e <c>MetaWhatsAppSender.GetStatusAsync</c> bate na Graph API — uma chamada por
+    /// requisição da fila do Radar seria rede no caminho de uma tela que a recepção abre o dia
+    /// inteiro. Só a sessão é consultada, e o <c>UazapiWhatsAppSender</c> guarda o estado em cache
+    /// por 60 s.
+    /// </para>
+    /// </summary>
+    public async Task<bool> AtendeClienteAsync(Guid tenantId, CancellationToken ct)
+    {
+        if (MetaHabilitada() is not null) return true;
+
+        if (Sessao() is not { } sessao) return false;
+
+        var status = await sessao.GetStatusAsync(tenantId, ct);
+        return status.Connected;
+    }
+
     public static Audiencia AudienciaDe(OutboxMessage mensagem) =>
         AudienciaDe(mensagem.Destination, mensagem.CustomerId);
 

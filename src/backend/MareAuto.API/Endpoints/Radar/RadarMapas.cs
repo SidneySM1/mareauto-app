@@ -32,6 +32,20 @@ public static class RadarMapas
     {
         var sinais = s.Sinais().Select(Sinal).ToList();
 
+        // ENVIÁVEL É DO MOMENTO DA LEITURA, não do momento em que a sugestão nasceu.
+        //
+        // `RadarSuggestion.Sendable` é gravado na geração e continua existindo como HISTÓRICO (ver a
+        // propriedade): serve para o gerador saber em quais sugestões vale gastar IA no texto. Ele
+        // NÃO decide mais o que o cartão promete. Medido em produção em 12/12/2026: o consentimento
+        // de trinta clientes foi revogado DEPOIS do lote da madrugada, o cartão continuou oferecendo
+        // "Match" e a mensagem era suprimida no `NotificationDispatcher`, que confere o
+        // consentimento de agora — a tela prometia o que o sistema já sabia que não ia fazer.
+        //
+        // Agora a flag e o motivo saem da MESMA leitura do cliente de agora, pela regra única de
+        // `ConsentimentoDeWhatsApp` (a mesma que o despachante usa): duas verdades aqui seria o
+        // mesmo defeito de volta, só com outro nome.
+        var motivoNaoEnviavel = MotivoNaoEnviavel(cliente);
+
         return new CartaoDoRadar(
             s.Id,
             s.Priority,
@@ -50,8 +64,8 @@ public static class RadarMapas
                 .ToList(),
             s.EstimatedKm,
             s.KmEstimated,
-            s.Sendable,
-            MotivoNaoEnviavel(cliente),
+            motivoNaoEnviavel is null,
+            motivoNaoEnviavel,
             s.AiFallback,
             s.ExpiresAt,
             s.PuladaPor(usuarioId),
@@ -60,22 +74,25 @@ public static class RadarMapas
 
 
     /// <summary>
-    /// Qual dado falta para poder mandar WhatsApp (a ordem importa: o que falta PRIMEIRO é o que a
-    /// badge mostra). Espelha <c>RadarContexto.Enviavel</c> — telefone preenchido, telefone que é
-    /// WhatsApp e consentimento de marketing — e é lido do cliente DE AGORA, não do que estava
-    /// gravado quando a sugestão nasceu.
+    /// Qual dado falta para poder mandar WhatsApp, no código que o front entende (a ordem importa:
+    /// o que falta PRIMEIRO é o que a badge mostra). A REGRA não está aqui — está em
+    /// <see cref="ConsentimentoDeWhatsApp"/>, a mesma que o <c>NotificationDispatcher</c> aplica no
+    /// envio; aqui só se traduz o veredito para o contrato da tela. É lido do cliente DE AGORA,
+    /// nunca do que estava gravado quando a sugestão nasceu.
+    ///
+    /// Marketing, e não transacional: a mensagem do Radar é oferta de serviço (DOMINIO §5.1).
     ///
     /// "Não quer mensagens" é acusação séria: só sai quando o cliente tem telefone, tem WhatsApp e
     /// ainda assim pediu para não receber. Faltando o telefone, o que falta é CONTATO.
     /// </summary>
-    internal static string? MotivoNaoEnviavel(Customer? c)
-    {
-        if (c is null) return "sem_contato";
-        if (string.IsNullOrWhiteSpace(c.Phone)) return "sem_contato";
-        if (!c.PhoneIsWhatsApp) return "sem_whatsapp";
-        if (!c.WhatsAppMarketingAllowed) return "sem_autorizacao";
-        return null;
-    }
+    internal static string? MotivoNaoEnviavel(Customer? c) =>
+        (c is null ? ImpedimentoDeWhatsApp.SemContato : c.ImpedimentoDoWhatsApp(marketing: true)) switch
+        {
+            ImpedimentoDeWhatsApp.SemContato => "sem_contato",
+            ImpedimentoDeWhatsApp.SemWhatsApp => "sem_whatsapp",
+            ImpedimentoDeWhatsApp.SemAutorizacao => "sem_autorizacao",
+            _ => null,
+        };
     internal static SinalDoRadar Sinal(RadarSignal sinal) =>
         new(sinal.Code,
             sinal.Priority,

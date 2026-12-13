@@ -21,9 +21,17 @@ public sealed class RoteadorDeWhatsAppTests : MensagensTestBase
     private const string Grupo = "120363000000000000@g.us";
     private const string Celular = "5585999990000";
 
-    /// <summary>Enviador de mentira: só o que o roteador olha (nome do provedor e se atende grupo).</summary>
-    private sealed class EnviadorFake(string provedor, bool atendeGrupo) : IWhatsAppSender
+    /// <summary>
+    /// Enviador de mentira: só o que o roteador olha (nome do provedor, se atende grupo e, para o
+    /// banner, o estado da sessão). <see cref="ConsultasDeStatus"/> conta as consultas, porque "não
+    /// perguntar à Meta" é parte do contrato — <c>GetStatusAsync</c> dela bate na Graph API.
+    /// </summary>
+    private sealed class EnviadorFake(string provedor, bool atendeGrupo, WhatsAppStatus? status = null) : IWhatsAppSender
     {
+        private readonly WhatsAppStatus _status = status ?? new WhatsAppStatus(true, "connected", null, null);
+
+        public int ConsultasDeStatus { get; private set; }
+
         public string Provedor { get; } = provedor;
         public bool AtendeGrupo { get; } = atendeGrupo;
 
@@ -33,8 +41,11 @@ public sealed class RoteadorDeWhatsAppTests : MensagensTestBase
             Task.FromResult(SendResult.Sucesso("fake"));
         public Task<SendResult> SendMediaAsync(Guid t, string d, MediaMessage m, CancellationToken ct) =>
             Task.FromResult(SendResult.Sucesso("fake"));
-        public Task<WhatsAppStatus> GetStatusAsync(Guid t, CancellationToken ct) =>
-            Task.FromResult(new WhatsAppStatus(true, "connected", null, null));
+        public Task<WhatsAppStatus> GetStatusAsync(Guid t, CancellationToken ct)
+        {
+            ConsultasDeStatus++;
+            return Task.FromResult(_status);
+        }
         public Task<IReadOnlyList<WhatsAppGroup>> ListGroupsAsync(Guid t, CancellationToken ct) =>
             Task.FromResult<IReadOnlyList<WhatsAppGroup>>([]);
     }
@@ -240,6 +251,73 @@ public sealed class RoteadorDeWhatsAppTests : MensagensTestBase
         Assert.Same(Uazapi, rota.Enviador);
         Assert.False(rota.PorTemplate);
         Assert.Equal(RoteadorDeWhatsApp.Audiencia.Equipe, rota.Audiencia);
+    }
+
+    // ───────────────────── "há canal para o cliente?" (banner do Radar) ─────────────────────
+    //
+    // A pergunta do banner do deck ("WhatsApp desconectado: o Match continua e a mensagem fica na
+    // fila de envio") NÃO é "a sessão está pareada". O Radar perguntava a sessão — pedia um
+    // `IWhatsAppSender` só, que por ordem de registro é a uazapi — e por isso o aviso continuaria
+    // aparecendo numa plataforma com a Meta configurada e funcionando, mentindo para a oficina.
+
+    private static WhatsAppStatus SessaoCaida => new(true, "disconnected", null, "QR Code expirado.");
+    private static WhatsAppStatus SessaoSemConfigurar => WhatsAppStatus.NaoConfigurado;
+
+    [Fact]
+    public async Task Com_a_Meta_configurada_ha_canal_para_o_cliente_mesmo_sem_sessao_pareada()
+    {
+        var uazapi = new EnviadorFake(IntegrationProviders.Uazapi, atendeGrupo: true, SessaoCaida);
+
+        Assert.True(await ComMeta([uazapi, Meta]).AtendeClienteAsync(TenantId, default));
+    }
+
+    /// <summary>
+    /// E sem gastar rede: <c>MetaWhatsAppSender.GetStatusAsync</c> bate na Graph API, e o banner é
+    /// lido em toda requisição da fila — a tela que a recepção deixa aberta o dia inteiro.
+    /// </summary>
+    [Fact]
+    public async Task A_Meta_nao_e_consultada_pela_rede_para_responder_o_banner()
+    {
+        var meta = new EnviadorFake(IntegrationProviders.Meta, atendeGrupo: false);
+        var uazapi = new EnviadorFake(IntegrationProviders.Uazapi, atendeGrupo: true, SessaoCaida);
+
+        Assert.True(await ComMeta([uazapi, meta]).AtendeClienteAsync(TenantId, default));
+
+        Assert.Equal(0, meta.ConsultasDeStatus);
+        // A sessão também não: a Meta já respondeu, e o estado dela vem do ambiente.
+        Assert.Equal(0, uazapi.ConsultasDeStatus);
+    }
+
+    [Fact]
+    public async Task Sem_a_Meta_no_ambiente_quem_responde_e_a_sessao_conectada()
+    {
+        var uazapi = new EnviadorFake(IntegrationProviders.Uazapi, atendeGrupo: true);
+
+        Assert.True(await SemMeta([uazapi]).AtendeClienteAsync(TenantId, default));
+        Assert.Equal(1, uazapi.ConsultasDeStatus);
+    }
+
+    [Fact]
+    public async Task Sem_a_Meta_e_com_a_sessao_caida_nao_ha_canal_para_o_cliente()
+    {
+        var uazapi = new EnviadorFake(IntegrationProviders.Uazapi, atendeGrupo: true, SessaoCaida);
+
+        Assert.False(await SemMeta([uazapi]).AtendeClienteAsync(TenantId, default));
+    }
+
+    /// <summary>Oficina que nem preencheu a uazapi: o provedor existe, a integração não.</summary>
+    [Fact]
+    public async Task Sessao_sem_configurar_nao_e_canal()
+    {
+        var uazapi = new EnviadorFake(IntegrationProviders.Uazapi, atendeGrupo: true, SessaoSemConfigurar);
+
+        Assert.False(await SemMeta([uazapi]).AtendeClienteAsync(TenantId, default));
+    }
+
+    [Fact]
+    public async Task Sem_provedor_nenhum_registrado_nao_ha_canal()
+    {
+        Assert.False(await SemMeta([]).AtendeClienteAsync(TenantId, default));
     }
 
     // ───────────────────────── a supressão na fila ─────────────────────────

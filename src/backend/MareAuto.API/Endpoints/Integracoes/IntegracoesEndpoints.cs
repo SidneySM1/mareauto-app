@@ -25,6 +25,18 @@ namespace MareAuto.API.Endpoints.Integracoes;
 /// <item>após salvar o backend testa <b>sem bloquear</b> o resultado e devolve <c>teste:{ok,detalhe}</c>;</item>
 /// <item>o ActivityLog registra os NOMES dos campos tocados, nunca os valores.</item>
 /// </list>
+///
+/// <para>
+/// <b>Por que estas rotas pedem UM <see cref="IWhatsAppSender"/> e isso está certo aqui.</b>
+/// Existem dois provedores registrados e quem injeta a interface recebe a última — a uazapi (ver a
+/// ordem e o motivo em <see cref="IntegracoesModule"/>). Toda pergunta desta tela é sobre a
+/// <b>SESSÃO</b>: estado do pareamento (<c>/uazapi/status</c> e os <c>extras</c> do GET), lista de
+/// grupos (<c>/uazapi/grupos</c>) e o envio de teste do card da uazapi (<c>/uazapi/testar</c>). A
+/// Meta não tem card, não tem sessão, não tem grupo e não tem o que testar aqui — logo a sessão é
+/// exatamente o que se quer. A pergunta DIFERENTE, "existe canal para falar com o cliente?", é do
+/// banner do Radar, e quem responde é o <c>RoteadorDeWhatsApp</c> (Meta configurada OU sessão
+/// conectada); essa NÃO se responde com um <see cref="IWhatsAppSender"/> injetado sozinho.
+/// </para>
 /// </summary>
 public sealed class IntegracoesEndpoints : IEndpointModule
 {
@@ -222,9 +234,19 @@ public sealed class IntegracoesEndpoints : IEndpointModule
             r.Ok ? null : CodigoDeFalhaDeEnvio(r.StatusCode)));
     }
 
+    /// <summary>
+    /// Estado da SESSÃO da uazapi (o card da tela) — <c>whats</c> é o provedor de sessão e é o que
+    /// esta rota quer: pareamento e número pareado só existem nela.
+    ///
+    /// <para>
+    /// O banner do Radar <b>não</b> vem daqui: ele pergunta outra coisa ("há canal para o cliente?")
+    /// e vem no próprio <c>GET /api/radar/fila</c>, pelo <c>RoteadorDeWhatsApp</c>. Quem vê o Radar
+    /// continua podendo ler este estado (API §16) — é o detalhe da sessão que a tela de Integrações
+    /// mostra, útil para a recepção reconectar o chip.
+    /// </para>
+    /// </summary>
     private static async Task<IResult> StatusDoWhatsApp(HttpContext ctx, IWhatsAppSender whats, CancellationToken ct)
     {
-        // O Radar também lê este estado para o banner (API §16): quem vê o Radar vê o estado.
         if (!Permissoes.Pode(ctx, Permissoes.Integracoes.Ver) && !Permissoes.Pode(ctx, Permissoes.Radar.Ver))
             return Erros.Forbidden();
 

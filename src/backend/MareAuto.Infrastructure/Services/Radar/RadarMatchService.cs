@@ -100,8 +100,11 @@ public sealed class RadarMatchService
         if (osAberta is not null) bloqueios.Add("os_aberta");
         if (!sugestao.PodeVirarMatch) bloqueios.Add("ja_decidida");
 
-        var enviavel = sugestao.Sendable
-                       && cliente is { IsActive: true, PhoneIsWhatsApp: true, WhatsAppMarketingAllowed: true };
+        // Consentimento DE AGORA, não o `Sendable` gravado na geração (que é histórico — ver a
+        // propriedade). Com o `&& sugestao.Sendable` que havia aqui, cliente que AUTORIZOU depois do
+        // lote da madrugada continuava aparecendo como não-enviável, e a prévia discordava do
+        // despachante na outra direção. Uma verdade só, pela mesma regra do envio.
+        var enviavel = cliente is { IsActive: true } && cliente.PodeReceberWhatsApp(marketing: true);
 
         return new RadarPrevia(
             sugestao,
@@ -192,9 +195,7 @@ public sealed class RadarMatchService
         // Consentimento conferido AQUI e não só na geração: o cliente pode ter respondido SAIR entre
         // o lote da madrugada e o Match. Sem consentimento o atendimento continua (é um telefonema),
         // mas nenhuma mensagem é enfileirada.
-        var podeEnviar = pedido.EnviarMensagem
-                         && cliente is { PhoneIsWhatsApp: true, WhatsAppMarketingAllowed: true }
-                         && !string.IsNullOrWhiteSpace(cliente.Phone);
+        var podeEnviar = pedido.EnviarMensagem && cliente.PodeReceberWhatsApp(marketing: true);
         if (pedido.EnviarMensagem && !podeEnviar) avisos.Add("sem_consentimento");
 
         var propria = _db.Database.CurrentTransaction is null && _db.Database.IsRelational();

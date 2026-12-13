@@ -6,6 +6,7 @@ using MareAuto.Domain.Enums;
 using MareAuto.Domain.Events;
 using MareAuto.Infrastructure.Data;
 using MareAuto.Infrastructure.Services.Common;
+using MareAuto.Infrastructure.Services.Messaging;
 using MareAuto.Infrastructure.Services.Niveis;
 using MareAuto.Infrastructure.Services.Radar;
 using Microsoft.EntityFrameworkCore;
@@ -73,10 +74,10 @@ public sealed class RadarEndpoints : IEndpointModule
     /// <summary>
     /// <c>GET /api/radar/fila?cursor=&amp;limite=10&amp;incluirPuladas=false&amp;prioridade=&amp;sinal=</c>
     /// — os cartões na ordem deste usuário, com os contadores do cabeçalho e as duas flags que o
-    /// deck mostra como banner (WhatsApp desconectado, IA indisponível).
+    /// deck mostra como banner (sem canal de WhatsApp para o cliente, IA indisponível).
     /// </summary>
     private static async Task<IResult> Fila(HttpContext ctx, AppDbContext db, RadarQueueService fila,
-        RadarGenerator gerador, RadarTextService textos, IWhatsAppSender whats, ITierReader selos,
+        RadarGenerator gerador, RadarTextService textos, RoteadorDeWhatsApp roteador, ITierReader selos,
         IFileStorage storage, CancellationToken ct)
     {
         if (await RadarAcesso.ExigirAsync(ctx, db, Permissoes.Radar.Ver, ct) is { } erro) return erro;
@@ -107,7 +108,7 @@ public sealed class RadarEndpoints : IEndpointModule
         var cartoes = await CartoesAsync(db, selos, tenantId, pagina, usuarioId, storage, ct);
         var contadores = await fila.ContadoresAsync(tenantId, usuarioId, inicioDoDia, ct);
 
-        var status = await EstadoDoWhatsAppAsync(whats, tenantId, ct);
+        var status = await CanalDoClienteAsync(roteador, tenantId, ct);
 
         return Results.Ok(new FilaDoRadar(
             cartoes, proximoCursor,
@@ -546,6 +547,13 @@ public sealed class RadarEndpoints : IEndpointModule
     /// Monta os cartões de uma página: carrega veículos, clientes, serviços, o total de OS de cada
     /// cliente e o SELO DE NÍVEL de cada um em CONSULTAS POR LOTE. Uma consulta por cartão deixaria o
     /// deck lento justamente no celular do pátio, que é onde ele mais é usado.
+    ///
+    /// <para>
+    /// O cliente carregado aqui é o de AGORA, e é dele que sai o "enviável" do cartão (ver
+    /// <see cref="RadarMapas.Cartao"/>): o consentimento pode ter sido revogado depois de a
+    /// sugestão nascer, e o cartão não pode prometer um envio que o <c>NotificationDispatcher</c>
+    /// já vai suprimir. A leitura em lote é o que permite isso sem custo por cartão.
+    /// </para>
     /// </summary>
     private static async Task<List<CartaoDoRadar>> CartoesAsync(AppDbContext db, ITierReader selos, Guid tenantId,
         IReadOnlyList<RadarSuggestion> sugestoes, Guid? usuarioId, IFileStorage storage, CancellationToken ct)
@@ -642,15 +650,27 @@ public sealed class RadarEndpoints : IEndpointModule
     }
 
     /// <summary>
-    /// Estado da instância de WhatsApp para o banner do deck. Falha de provedor NÃO quebra a fila:
-    /// o cartão aparece, o banner avisa, e o Match segue deixando a mensagem na fila de envio.
+    /// Há canal para falar com o CLIENTE — a pergunta do banner do deck. Falha de provedor NÃO
+    /// quebra a fila: o cartão aparece, o banner avisa, e o Match segue deixando a mensagem na fila
+    /// de envio.
+    ///
+    /// <para>
+    /// <b>Quem responde é o <see cref="RoteadorDeWhatsApp"/>, e não um <c>IWhatsAppSender</c>.</b>
+    /// Existem dois provedores registrados e, por decisão documentada em <c>IntegracoesModule</c>,
+    /// quem injeta a interface recebe a ÚLTIMA — a uazapi — porque os chamadores antigos querem
+    /// falar de SESSÃO (pareamento, QR code, lista de grupos). O banner não quer isso: ele quer
+    /// saber se a mensagem do Match tem por onde sair. Com a pergunta errada, uma plataforma com a
+    /// Cloud API da Meta configurada e funcionando mostraria "WhatsApp desconectado" para sempre,
+    /// porque a sessão da uazapi não está pareada — o aviso mentiria para a oficina. A regra de
+    /// "quem atende o cliente" é do roteador (Meta configurada OU sessão conectada) e não se
+    /// reescreve aqui.
+    /// </para>
     /// </summary>
-    private static async Task<bool> EstadoDoWhatsAppAsync(IWhatsAppSender whats, Guid tenantId, CancellationToken ct)
+    private static async Task<bool> CanalDoClienteAsync(RoteadorDeWhatsApp roteador, Guid tenantId, CancellationToken ct)
     {
         try
         {
-            var status = await whats.GetStatusAsync(tenantId, ct);
-            return status.Connected;
+            return await roteador.AtendeClienteAsync(tenantId, ct);
         }
         catch (Exception)
         {

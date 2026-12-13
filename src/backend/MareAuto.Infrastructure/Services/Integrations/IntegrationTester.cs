@@ -35,7 +35,10 @@ public sealed class IntegrationTester
     {
         // `_whats` é o provedor de SESSÃO (a uazapi é a última registrada de propósito — ver o
         // comentário da ordem em `IntegracoesModule`), e é dele que este testador precisa: o único
-        // card de WhatsApp na tela é o da uazapi.
+        // card de WhatsApp na tela é o da uazapi. CONCLUSÃO: certo como está — o que se testa aqui é
+        // o pareamento da sessão daquela oficina, não "se dá para falar com o cliente". Essa outra
+        // pergunta (Meta configurada OU sessão conectada) é do `RoteadorDeWhatsApp`, e responder a
+        // ela com um `IWhatsAppSender` injetado sozinho é o defeito que o banner do Radar tinha.
         _whats = whats;
         _ia = ia;
         _config = config;

@@ -269,6 +269,35 @@ public class RadarMatchServiceTests
         Assert.Single(previa.Servicos);
     }
 
+    /// <summary>
+    /// "Enviável" é do momento da leitura, igual ao cartão: o <c>Sendable</c> gravado na geração é
+    /// histórico e não manda em nada. Antes a prévia fazia <c>sugestao.Sendable &amp;&amp; cliente…</c>
+    /// e negava o envio a quem AUTORIZOU depois do lote da madrugada — a tela discordando do
+    /// despachante, só na outra direção.
+    /// </summary>
+    [Fact]
+    public async Task Previa_le_o_consentimento_de_agora_e_nao_o_gravado_na_geracao()
+    {
+        using var banco = new RadarBanco();
+        await using var db = banco.Novo(banco.RecepcaoId);
+        var s = banco.Montar(db);
+
+        // Nasceu NÃO enviável (o cliente ainda não tinha autorizado quando o lote rodou).
+        var sugestao = banco.Sugestao(db, enviavel: false);
+        await db.SaveChangesAsync();
+
+        var previa = await s.Match.PreviaAsync(banco.TenantId, sugestao.Id, default);
+        Assert.True(previa!.Enviavel);
+
+        // E o inverso: revogado agora, com a sugestão gravada como enviável.
+        var cliente = await db.Customers.FirstAsync(c => c.Id == banco.ClienteId);
+        cliente.WhatsAppMarketingAllowed = false;
+        await db.SaveChangesAsync();
+
+        var depois = await s.Match.PreviaAsync(banco.TenantId, sugestao.Id, default);
+        Assert.False(depois!.Enviavel);
+    }
+
     [Fact]
     public async Task Previa_aponta_bloqueio_quando_ha_os_aberta()
     {

@@ -79,8 +79,24 @@ public class RadarSuggestion : TenantEntity
     public bool KmEstimated { get; set; }
 
     /// <summary>
-    /// Dá para mandar WhatsApp: cliente com telefone marcado como WhatsApp e consentimento de
-    /// marketing. Falso NÃO exclui a sugestão (DOMINIO §5.1): o cartão vira "Registrar contato".
+    /// Dava para mandar WhatsApp <b>quando a sugestão nasceu</b>: cliente com telefone marcado como
+    /// WhatsApp e consentimento de marketing naquele momento.
+    ///
+    /// <para>
+    /// <b>É HISTÓRICO, e só isso.</b> Nenhuma decisão de agora sai daqui: o cartão, a prévia e o
+    /// Match consultam o cliente DE AGORA pela regra única de
+    /// <see cref="MareAuto.Domain.Common.ConsentimentoDeWhatsApp"/> — a mesma que o
+    /// <c>NotificationDispatcher</c> aplica no envio. Quem lia esta coluna para decidir prometia
+    /// "Match" a cliente que havia revogado o consentimento depois do lote da madrugada, e a
+    /// mensagem morria suprimida no despachante (defeito visto em produção em 12/12/2026).
+    /// </para>
+    ///
+    /// <para>
+    /// O que ainda se faz com ela: o gerador escolhe em quais sugestões vale gastar IA no texto
+    /// (<c>RadarGenerator</c>, <c>RadarTextService</c>) — não se paga token para escrever bonito uma
+    /// mensagem que não pode ser mandada. Falso NUNCA exclui a sugestão (DOMINIO §5.1): o cartão
+    /// vira "Registrar contato".
+    /// </para>
     /// </summary>
     public bool Sendable { get; set; }
 

@@ -283,10 +283,10 @@ public sealed class OutboxWorker : BackgroundService
         if (mensagem.CustomerId is Guid customerId)
         {
             var cliente = await lookup.ClienteAsync(mensagem.TenantId, customerId, ct);
-            var proibido = cliente is not null && (
-                !cliente.TemWhatsApp
-                || (mensagem.IsMarketing && !cliente.MarketingPermitido)
-                || (!mensagem.IsMarketing && !cliente.TransacionalPermitido));
+            // Mesma regra do despachante e do cartão do Radar (`ConsentimentoDeWhatsApp`). O
+            // telefone conferido é o DESTINO da linha, que é o número que sairia daqui — não o
+            // cadastro, que pode ter mudado de número desde o enfileiramento.
+            var proibido = cliente is not null && !cliente.PodeReceber(mensagem.IsMarketing, mensagem.Destination);
             if (proibido)
             {
                 mensagem.Status = OutboxStatus.Suppressed;
@@ -391,7 +391,11 @@ public sealed class OutboxWorker : BackgroundService
         mensagem.NextAttemptAt = agora + OutboxMessage.AtrasosDeRetry[indice];
     }
 
-    // ───────────────────────── sessão ─────────────────────────
+    // ───────────────────────── estado do provedor ─────────────────────────
+    //
+    // Aqui não se pergunta "a sessão está de pé" nem "há canal para o cliente": pergunta-se ao
+    // provedor QUE O ROTEADOR JÁ ESCOLHEU para aquela linha, e o cache é por (tenant, provedor).
+    // É o uso certo de `IWhatsAppSender` — um por rota, nunca "o" provedor injetado sozinho.
 
     private async Task<WhatsAppStatus> StatusAsync(IWhatsAppSender sender, Guid tenantId, CancellationToken ct)
     {

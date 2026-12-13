@@ -95,3 +95,74 @@ jobs:
             ${{ steps.ecr.outputs.registry }}/mareauto/app:latest
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  # ── IMPLANTAR ────────────────────────────────────────────────────────────────
+  #
+  # A EC2 não é alcançada por SSH e não tem porta aberta para isto: quem leva o comando é o
+  # Systems Manager, que já estava ligado na máquina. O GitHub prova quem é pelo mesmo OIDC que
+  # publica a imagem — nenhuma chave de acesso guardada, nenhuma chave SSH.
+  #
+  # RODA COMO `ubuntu`, E ISSO NÃO É DETALHE: o SSM executa como root, mas o `~/neohub` e o
+  # `~/mareauto/.env` são do `ubuntu`, e o `docker login` do ECR vale por usuário. Como root, o
+  # `pull` falharia com `denied` — mensagem que não menciona usuário nenhum.
+  #
+  # E o login é refeito a cada deploy porque o token do ECR dura 12 HORAS. Sem isso, o deploy
+  # funciona hoje e falha amanhã, de novo com `denied`.
+  deploy:
+    name: Implantar na EC2
+    needs: imagem
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      INSTANCIA: i-0d83ba71c25657984
+      REGIAO: sa-east-1
+      SAUDE: https://app.mareauto.site/api/health
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: sa-east-1
+
+      - name: Mandar a EC2 puxar e subir
+        run: |
+          set -euo pipefail
+
+          # O SCRIPT VIVE NO REPOSITÓRIO `neohub`, versionado, e aqui só é CHAMADO.
+          #
+          # A primeira versão embutia os comandos nesta chamada, escapando aspas com `sed` e
+          # trocando quebras de linha por `;`. Funcionava até alguém acrescentar um cano e o
+          # escape produzir um comando diferente do que estava escrito — com o erro aparecendo
+          # na máquina, num comando ilegível. Uma linha só, e o conteúdo se lê no git.
+          ID=$(aws ssm send-command             --instance-ids "$INSTANCIA"             --document-name AWS-RunShellScript             --comment "deploy ${GITHUB_REPOSITORY##*/} ${GITHUB_SHA:0:7}"             --parameters 'commands=["runuser -l ubuntu -c /home/ubuntu/neohub/scripts/deploy-mareauto.sh"]'             --query 'Command.CommandId' --output text)
+          echo "comando: $ID"
+
+          # `wait` devolve erro quando o comando falha; o `|| true` deixa a gente IMPRIMIR a
+          # saída antes de encerrar. Sem isso o job morre sem dizer o que a máquina respondeu.
+          aws ssm wait command-executed --command-id "$ID" --instance-id "$INSTANCIA" || true
+
+          echo "── saída da máquina ──"
+          aws ssm get-command-invocation --command-id "$ID" --instance-id "$INSTANCIA"             --query 'StandardOutputContent' --output text
+          ESTADO=$(aws ssm get-command-invocation --command-id "$ID" --instance-id "$INSTANCIA"             --query 'Status' --output text)
+          if [ "$ESTADO" != "Success" ]; then
+            echo "── erro ──"
+            aws ssm get-command-invocation --command-id "$ID" --instance-id "$INSTANCIA"               --query 'StandardErrorContent' --output text
+            echo "::error::O deploy terminou em $ESTADO"
+            exit 1
+          fi
+
+      # A API sobe rodando migrations antes de atender; a primeira resposta pode demorar.
+      # Sem esta espera, o job ficaria verde com o sistema ainda fora do ar.
+      - name: Conferir se respondeu
+        run: |
+          for i in $(seq 1 30); do
+            CODIGO=$(curl -s -o /dev/null -w '%{http_code}' -m 10 "$SAUDE" || echo 000)
+            [ "$CODIGO" = "200" ] && { echo "no ar (tentativa $i)"; exit 0; }
+            echo "ainda não ($CODIGO), tentativa $i de 30"
+            sleep 10
+          done
+          echo "::error::O /api/health não respondeu 200 em 5 minutos"
+          exit 1
