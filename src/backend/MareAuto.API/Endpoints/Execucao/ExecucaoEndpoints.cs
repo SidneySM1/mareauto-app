@@ -208,7 +208,11 @@ public sealed class ExecucaoEndpoints : IEndpointModule
     private static async Task<IResult> IniciarOuRetomar(Guid osId, IniciarCronometroBody? body, AppDbContext db,
         IWorkLogService apontamentos, IServiceOrderService servico, HttpContext ctx, bool retomando, CancellationToken ct)
     {
-        var (os, erro) = await OsPermitidaAsync(db, ctx, osId, Permissoes.Execucao.Apontar, ct);
+        // `permitirOutroResponsavel`: aqui a OS de OUTRA pessoa não é 403 de cara — é a conversa
+        // de assumir, logo abaixo. Sem isto o mecânico levava "Esta OS está atribuída a outra
+        // pessoa." e não havia caminho nenhum: nem trabalhar, nem assumir, nem entender.
+        var (os, erro) = await OsPermitidaAsync(db, ctx, osId, Permissoes.Execucao.Apontar, ct,
+            permitirOutroResponsavel: true);
         if (erro is not null) return erro;
 
         var usuarioId = Usuario.UserId(ctx);
@@ -221,12 +225,49 @@ public sealed class ExecucaoEndpoints : IEndpointModule
         if (tipo is null)
             return Erros.BadRequest($"Tipo de apontamento inválido. Use: {ExecucaoMapas.Valores<WorkLogType>()}.");
 
-        // Carro sem responsável que o mecânico acabou de pegar: atribuir aqui evita que ele comece o
-        // serviço e, no fim, não possa marcar pronto (a permissão é do responsável — REQUISITOS §3).
-        if (os!.LeadMechanicId is null && Usuario.Papel(ctx) is UserRole.Mechanic or UserRole.MechanicAssistant)
-            await servico.AtribuirAsync(os.TenantId, os.Id, usuarioId, null, usuarioId, Usuario.Nome(ctx), null, ct);
+        // ── QUEM COMEÇA O SERVIÇO É O RESPONSÁVEL ──
+        //
+        // Pedido do dono em 13/12/2026: "é para poder retomar o serviço só se eu for o responsável;
+        // se estiver em outra responsabilidade, avise que vou ficar como responsável; auxiliar não
+        // pode".
+        //
+        // O que havia: a atribuição automática só acontecia quando NÃO havia responsável E o papel
+        // era mecânico ou auxiliar. Dono e gerente, que têm alcance total, pegavam o carro de
+        // qualquer um, cronometravam, e a responsabilidade continuava com o outro — o pátio
+        // mostrando o João enquanto quem estava com o carro era outra pessoa.
+        var papel = Usuario.Papel(ctx);
+        var podeSerResponsavel = PodeSerResponsavel(papel);
+        var ehOResponsavel = os!.LeadMechanicId == usuarioId;
 
-        var pedido = new IniciarApontamento(os.TenantId, osId, usuarioId.Value, Usuario.Papel(ctx),
+        if (!ehOResponsavel && podeSerResponsavel)
+        {
+            // Carro de OUTRA pessoa exige confirmação explícita. O servidor não adivinha se foi
+            // troca combinada ou toque errado num botão de 56 px — e tomar o carro de alguém em
+            // silêncio é pior que recusar.
+            if (os.LeadMechanicId is not null && body?.Assumir != true)
+            {
+                var atual = await db.AppUsers.AsNoTracking()
+                    .Where(u => u.Id == os.LeadMechanicId).Select(u => u.Name).FirstOrDefaultAsync(ct);
+                return Erros.Conflict(
+                    $"Esta OS é de {atual ?? "outra pessoa"}. Ao começar, você passa a ser o responsável.",
+                    CodigoDeTrocaDeResponsavel);
+            }
+
+            // Sem responsável, ou com a troca confirmada: a responsabilidade acompanha quem põe a
+            // mão no carro. É isso que faz o pátio dizer a verdade — e é o que evita o mecânico
+            // trabalhar a OS inteira e não poder marcar pronto no fim (REQUISITOS §3).
+            await servico.AtribuirAsync(os.TenantId, os.Id, usuarioId, null, usuarioId, Usuario.Nome(ctx), null, ct);
+        }
+        else if (!ehOResponsavel && os.LeadMechanicId is not null)
+        {
+            // Auxiliar. Pode apontar tempo ajudando — senão o ajudante para de trabalhar —, mas
+            // nunca vira responsável: a responsabilidade é de quem responde pelo serviço.
+            return Erros.Forbidden(
+                "Auxiliar não assume a responsabilidade de uma OS. Peça ao responsável ou ao gerente.",
+                CodigoDeTrocaDeResponsavel);
+        }
+
+        var pedido = new IniciarApontamento(os.TenantId, osId, usuarioId.Value, papel,
             Usuario.Nome(ctx), tipo.Value, body?.QuoteItemId);
 
         var r = retomando
@@ -583,9 +624,20 @@ public sealed class ExecucaoEndpoints : IEndpointModule
     /// dentro do modo <c>p</c>: nos outros a resposta não mudaria nada.
     /// </para>
     /// </summary>
+    /// <summary>Papéis que podem RESPONDER por uma OS. Auxiliar ajuda; responsável, não.</summary>
+    private static bool PodeSerResponsavel(UserRole? papel) =>
+        papel is UserRole.Owner or UserRole.Manager or UserRole.Mechanic;
+
+    /// <summary>Código do conflito de responsabilidade — é por ele que a tela sabe o que perguntar.</summary>
+    private const string CodigoDeTrocaDeResponsavel = "responsavel_diferente";
+
+    /// <param name="permitirOutroResponsavel">
+    /// Não recusa de cara quando a OS é de outra pessoa: quem chama vai tratar o caso (oferecer
+    /// assumir, por exemplo). Só o cronômetro usa isto — o resto continua parando aqui.
+    /// </param>
     private static async Task<(ServiceOrder? Os, IResult? Erro)> OsPermitidaAsync(AppDbContext db, HttpContext ctx,
         Guid osId, string chave, CancellationToken ct, bool exigirResponsavel = false,
-        Func<Task<AutonomiaDePronto>>? autonomiaDeNivel = null)
+        Func<Task<AutonomiaDePronto>>? autonomiaDeNivel = null, bool permitirOutroResponsavel = false)
     {
         var papel = Usuario.Papel(ctx);
         if (papel is null) return (null, Erros.Unauthorized());
@@ -613,7 +665,7 @@ public sealed class ExecucaoEndpoints : IEndpointModule
             var ehResponsavel = usuarioId is not null && os.LeadMechanicId == usuarioId;
             var semResponsavel = os.LeadMechanicId is null;
 
-            if (!ehResponsavel && (exigirResponsavel || !semResponsavel))
+            if (!ehResponsavel && (exigirResponsavel || !semResponsavel) && !permitirOutroResponsavel)
             {
                 // Última pergunta antes do 403: o nível desta pessoa dispensa a conferência de outra?
                 var autonomia = autonomiaDeNivel is null

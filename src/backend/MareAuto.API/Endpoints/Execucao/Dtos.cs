@@ -199,7 +199,12 @@ public sealed record PreProntoDto(
 // ─────────────────────────────── Corpos de requisição ───────────────────────────────
 
 /// <summary><c>POST …/cronometro/iniciar</c> e <c>…/retomar</c>: <c>{tipo, quoteItemId?}</c>.</summary>
-public sealed record IniciarCronometroBody(string? Tipo, Guid? QuoteItemId);
+/// <param name="Assumir">
+/// Confirma que quem está começando passa a ser o RESPONSÁVEL pela OS, tomando o lugar de quem era.
+/// Sem isto, começar o serviço de um carro que já é de outra pessoa é recusado — o servidor não
+/// adivinha se foi troca combinada ou clique errado, e a tela pergunta antes de mandar.
+/// </param>
+public sealed record IniciarCronometroBody(string? Tipo, Guid? QuoteItemId, bool? Assumir = null);
 
 /// <summary><c>POST …/cronometro/pausar</c>: <c>{motivo, nota?}</c>.</summary>
 public sealed record PausarCronometroBody(string? Motivo, string? Nota);
