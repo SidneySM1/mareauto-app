@@ -11,6 +11,7 @@ using MareAuto.Infrastructure.Data;
 using MareAuto.Infrastructure.Services.Customers;
 using MareAuto.Infrastructure.Services.Niveis;
 using MareAuto.Infrastructure.Services.ServiceOrders;
+using MareAuto.Infrastructure.Services.Storage;
 using MareAuto.Infrastructure.Services.Vehicles;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -1281,10 +1282,20 @@ public sealed class OsEndpoints : IEndpointModule
     private static async Task<Attachment?> VincularArquivoAsync(AppDbContext db, AttachmentService anexos,
         Guid tenantId, Guid osId, ArquivoDaEntrada arquivo, Guid? atorId, CancellationToken ct)
     {
-        // O arquivo subiu por POST /api/arquivos antes de a OS existir (API §23): o que chega aqui é o
-        // id/chave devolvido lá. Quando o id ainda não corresponde a um Attachment, cria a linha
-        // apontando para a chave de storage pelo padrão do upload genérico.
-        var jaExiste = await db.Attachments.FirstOrDefaultAsync(a => a.Id == arquivo.ArquivoId && a.TenantId == tenantId, ct);
+        // O arquivo subiu por POST /api/arquivos antes de a OS existir (API §23), e o que chega aqui
+        // é a CHAVE devolvida lá — não um id de Attachment. O upload guarda o arquivo e não cria
+        // linha nenhuma: a linha nasce aqui, quando a OS passa a existir e há a quem pendurá-la.
+        var chave = arquivo.ArquivoId?.Trim();
+        if (string.IsNullOrWhiteSpace(chave) || !LocalFileStorage.ChaveValida(chave)) return null;
+
+        // A chave carrega o tenant (`tenants/{id}/…`). Conferir aqui impede que um corpo montado à
+        // mão pendure na própria OS um arquivo de OUTRA oficina — o upload é por tenant, mas nada
+        // impediria mandar a chave alheia neste campo.
+        if (IFileStorage.TenantDaChave(chave) is { } dono && dono != tenantId) return null;
+
+        // Mesma chave já pendurada (reenvio do formulário, ou foto reaproveitada): move em vez de
+        // duplicar. Duas linhas para o mesmo arquivo viram duas fotos iguais na OS.
+        var jaExiste = await db.Attachments.FirstOrDefaultAsync(a => a.StorageKey == chave && a.TenantId == tenantId, ct);
         if (jaExiste is not null)
         {
             jaExiste.ServiceOrderId = osId;
@@ -1296,25 +1307,26 @@ public sealed class OsEndpoints : IEndpointModule
             return jaExiste;
         }
 
+        var tipo = LocalFileStorage.TipoPelaExtensao(chave);
         var anexo = new Attachment
         {
-            Id = arquivo.ArquivoId,
             TenantId = tenantId,
             EntityType = "ServiceOrder",
             EntityId = osId,
             ServiceOrderId = osId,
-            Kind = AttachmentKind.Photo,
+            Kind = TipoPeloArquivo(tipo),
             Stage = AttachmentStage.CheckIn,
             Slot = arquivo.Slot,
-            FileName = "foto.jpg",
-            ContentType = "image/jpeg",
+            FileName = Path.GetFileName(chave),
+            ContentType = tipo,
             SizeBytes = 0,
-            StorageKey = string.Empty,
+            StorageKey = chave,
             Caption = arquivo.Legenda,
             VisibleToCustomer = true,
-            // Pending: o arquivo existe no storage, mas a chave só é conhecida pelo PUT do anexo —
-            // o front completa com PUT /api/os/{id}/anexos/{anexoId} (API §7).
-            UploadStatus = UploadStatus.Pending,
+            // `Uploaded` e não `Pending`: o arquivo JÁ está no armazenamento — foi o upload que
+            // devolveu esta chave. `Pending` era a herança de quando a chave não chegava até aqui,
+            // e deixava toda foto do check-in marcada como incompleta para sempre.
+            UploadStatus = UploadStatus.Uploaded,
             UploadedById = atorId,
         };
         db.Attachments.Add(anexo);

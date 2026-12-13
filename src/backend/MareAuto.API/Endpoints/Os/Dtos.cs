@@ -167,7 +167,20 @@ public sealed record ClienteDaEntrada(Guid? Id, string? Nome, string? Telefone, 
     CustomerType? Tipo, string? Documento);
 
 /// <summary>Arquivo já enviado por <c>POST /api/arquivos</c> e que entra como anexo da OS.</summary>
-public sealed record ArquivoDaEntrada(Guid ArquivoId, PhotoSlot? Slot, string? Legenda);
+/// <remarks>
+/// <c>ArquivoId</c> é a CHAVE devolvida por <c>POST /api/arquivos</c> no campo <c>id</c>
+/// (<c>tenants/{tenant}/uploads/{ano}/{mês}/{id}.jpg</c>), e não um <c>Guid</c>.
+///
+/// Era <c>Guid</c> até 13/12/2026, e isso fazia a Nova entrada COM FOTO falhar sempre: o binding
+/// recusava o corpo antes de qualquer código rodar, e o 400 saía sem mensagem — a tela mostrava
+/// "Erro na requisição." no último passo, depois de a pessoa ter preenchido tudo.
+///
+/// Eram duas metades escritas contra contratos diferentes: o upload guarda o arquivo e devolve a
+/// chave; a entrada esperava o id de um <c>Attachment</c> que já existisse. Mesmo com os tipos
+/// casando, a foto apontaria para lugar nenhum — o <c>Attachment</c> nascia com
+/// <c>StorageKey</c> vazio.
+/// </remarks>
+public sealed record ArquivoDaEntrada(string ArquivoId, PhotoSlot? Slot, string? Legenda);
 
 /// <summary>Corpo de <c>POST /api/os/entrada</c> (API §7).</summary>
 public sealed record NovaEntradaRequest(
