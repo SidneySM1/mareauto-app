@@ -228,7 +228,8 @@ public sealed class DeliveryService
             : pedido.MensagemDoLink!;
 
         if (cliente is not null && !string.IsNullOrWhiteSpace(cliente.Phone))
-            _db.AddEvent(new ServiceOrderManualMessageEvent(os.TenantId, cliente.Id, texto, cliente.Phone, os.Id, pedido.AtorId));
+            _db.AddEvent(new ServiceOrderManualMessageEvent(os.TenantId, cliente.Id, texto, cliente.Phone, os.Id,
+                pedido.AtorId, veiculoModelo: veiculo?.ModelFamily, osNumero: os.Number));
 
         _log.Log(os.TenantId, pedido.AtorId, pedido.AtorNome ?? "Usuário", OsEventKeys.EntidadeOs, os.Id,
             "entrega.assinatura_solicitada", new { link, kmSaida = pedido.KmSaida });

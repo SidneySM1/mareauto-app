@@ -301,7 +301,10 @@ public sealed class OsEndpoints : IEndpointModule
                 : req.MensagemWhatsApp!;
             // O evento `service_order.checked_in` já avisa o cliente pelo template; a mensagem editada
             // no passo 5 é AVULSA (texto humano), por isso usa a chave manual (NOTIFICACOES §3).
-            db.AddEvent(new ServiceOrderManualMessageEvent(tenantId, cliente.Id, texto, cliente.Phone, os.Id, atorId));
+            // O modelo e o número vão JUNTOS: o template `service_order.manual_message` tem cinco
+            // parâmetros, e sem eles o cliente recebe "sobre o seu — (OS —)". Aconteceu de verdade.
+            db.AddEvent(new ServiceOrderManualMessageEvent(tenantId, cliente.Id, texto, cliente.Phone, os.Id, atorId,
+                veiculoModelo: veiculo.ModelFamily, osNumero: os.Number));
             statusDaMensagem = "Pending";
         }
 
@@ -1015,8 +1018,11 @@ public sealed class OsEndpoints : IEndpointModule
             midiaNome = anexo.FileName;
         }
 
+        var veiculoDaOs = await db.Vehicles.AsNoTracking().FirstOrDefaultAsync(v => v.Id == os.VehicleId, ct);
+
         db.AddEvent(new ServiceOrderManualMessageEvent(tenantId, cliente.Id, req.Texto.Trim(), cliente.Phone, os.Id,
-            Usuario.UserId(ctx), midiaUrl, midiaUrl is null ? null : "image", midiaNome));
+            Usuario.UserId(ctx), midiaUrl, midiaUrl is null ? null : "image", midiaNome,
+            veiculoModelo: veiculoDaOs?.ModelFamily, osNumero: os.Number));
 
         log.Log(OsEventKeys.EntidadeOs, os.Id, "os.mensagem", new { tamanho = req.Texto.Length, midia = midiaUrl is not null });
         await uow.CommitAsync(ct);

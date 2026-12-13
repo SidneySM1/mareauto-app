@@ -66,8 +66,25 @@ public sealed record ServiceOrderManualMessageEvent : DomainEvent
 {
     public const string Key = "service_order.manual_message";
 
+    /// <param name="veiculoModelo">
+    /// O modelo do carro, para o <c>{{3}}</c> do template. Opcional porque nem todo chamador tem a
+    /// OS em mãos — mas quem tem PRECISA mandar.
+    /// </param>
+    /// <param name="osNumero">
+    /// O número da OS, para o <c>{{4}}</c>.
+    ///
+    /// <para>
+    /// Estes dois chegaram em 13/12/2026, depois de um cliente real receber <i>"Mensagem da Maré
+    /// Auto sobre o seu — (OS —)"</i>. O template <c>service_order.manual_message</c> tem cinco
+    /// parâmetros e este evento só publicava um (o texto digitado); os outros caíam no
+    /// <c>ParametrosDaMeta.ValorAusente</c>, que é o travessão. O despachante NÃO consulta a OS de
+    /// propósito — "o módulo dono sabe o número da OS melhor que nós" —, então quem sabe tem de
+    /// contar.
+    /// </para>
+    /// </param>
     public ServiceOrderManualMessageEvent(Guid tenantId, Guid customerId, string texto, string telefone,
-        Guid? serviceOrderId, Guid? actorId, string? midiaUrl = null, string? midiaTipo = null, string? midiaNome = null)
+        Guid? serviceOrderId, Guid? actorId, string? midiaUrl = null, string? midiaTipo = null, string? midiaNome = null,
+        string? veiculoModelo = null, int? osNumero = null)
         : base(Key, tenantId, serviceOrderId is null ? "Customer" : "ServiceOrder", serviceOrderId ?? customerId)
     {
         CustomerId = customerId;
@@ -78,6 +95,10 @@ public sealed record ServiceOrderManualMessageEvent : DomainEvent
             [DomainEventKeys.TelefoneCliente] = telefone,
             [DomainEventKeys.Link] = serviceOrderId is null ? $"/clientes/{customerId}" : $"/os/{serviceOrderId}?aba=mensagens",
         };
+        // Só entram quando existem: variável ausente vira travessão, e travessão é melhor que uma
+        // string vazia — a Meta RECUSA parâmetro vazio e a mensagem inteira não sairia.
+        if (!string.IsNullOrWhiteSpace(veiculoModelo)) vars["veiculo.modelo"] = veiculoModelo;
+        if (osNumero is not null) vars["os.numero"] = osNumero;
         if (!string.IsNullOrWhiteSpace(midiaUrl))
         {
             vars[DomainEventKeys.MidiaUrl] = midiaUrl;
