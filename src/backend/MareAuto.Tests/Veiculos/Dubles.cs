@@ -102,3 +102,29 @@ internal sealed class ArmazenamentoFalso : IFileStorage
 
     public bool ValidateAccessToken(string key, string? token) => true;
 }
+
+/// <summary>
+/// Armazenamento que RECUSA a leitura, como o S3 faz quando a política não tem `s3:ListBucket`:
+/// ele responde 403 — e não 404 — para objeto que não existe, e o <c>S3FileStorage</c> lança.
+///
+/// Existe para travar o incidente de 13/12/2026: esse lançamento virava 500 numa rota que serve
+/// FOTO, e a tela inteira de veículos ficava sem imagem nenhuma.
+/// </summary>
+internal sealed class ArmazenamentoQueRecusaLeitura : IFileStorage
+{
+    public string Provider => "Recusa";
+
+    public Task<StoredFile> SaveAsync(string key, string contentType, Stream content, CancellationToken ct) =>
+        Task.FromResult(new StoredFile(key, GetUrl(key), contentType, 0));
+
+    public Task<FileContent?> OpenAsync(string key, CancellationToken ct) =>
+        throw new InvalidOperationException($"O armazenamento S3 recusou a leitura de '{key}' (403).");
+
+    public Task<bool> ExistsAsync(string key, CancellationToken ct) => Task.FromResult(false);
+
+    public Task DeleteAsync(string key, CancellationToken ct) => Task.CompletedTask;
+
+    public string GetUrl(string key, TimeSpan? ttl = null) => $"/api/arquivos/{key}";
+
+    public bool ValidateAccessToken(string key, string? token) => true;
+}

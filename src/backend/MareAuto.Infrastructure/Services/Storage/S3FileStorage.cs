@@ -83,8 +83,25 @@ public sealed class S3FileStorage : IFileStorage
         if (resp.StatusCode == HttpStatusCode.NotFound) { resp.Dispose(); return null; }
         if (!resp.IsSuccessStatusCode)
         {
+            var status = resp.StatusCode;
             resp.Dispose();
-            throw new InvalidOperationException($"O armazenamento S3 recusou a leitura ({(int)resp.StatusCode}).");
+
+            // O 403 em LEITURA quase nunca é o que parece, e custou meia hora em 13/12/2026: quando a
+            // política NÃO tem `s3:ListBucket`, o S3 responde 403 — e não 404 — para objeto que não
+            // existe. É deliberado, para não revelar se a chave existe. O efeito é que todo "não tenho
+            // esse arquivo" vira exceção, e quem lê o log vai conferir a permissão de LEITURA, que
+            // está lá e está certa.
+            //
+            // `s3:ListBucket` é no ARN DO BUCKET (`arn:aws:s3:::bucket`), sem `/*`: é permissão sobre
+            // o bucket, não sobre o objeto, e é por isso que escapa de quem monta a política pensando
+            // só em ler e gravar arquivo.
+            var dica = status == HttpStatusCode.Forbidden
+                ? " Se a chave simplesmente não existe, este 403 é sintoma de `s3:ListBucket` faltando"
+                  + " na política — o S3 esconde o 404 de quem não pode listar o bucket."
+                : string.Empty;
+
+            throw new InvalidOperationException(
+                $"O armazenamento S3 recusou a leitura de '{key}' ({(int)status}).{dica}");
         }
 
         var stream = await resp.Content.ReadAsStreamAsync(ct);

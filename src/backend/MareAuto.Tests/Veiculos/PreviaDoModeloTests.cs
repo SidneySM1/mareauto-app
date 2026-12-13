@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace MareAuto.Tests.Veiculos;
@@ -19,6 +20,13 @@ namespace MareAuto.Tests.Veiculos;
 /// </summary>
 public sealed class PreviaDoModeloTests : IDisposable
 {
+
+    /// <summary>
+    /// O endpoint da imagem passou a receber uma fábrica de log (13/12/2026): ele agora ENGOLE a
+    /// falha do armazenamento e registra, em vez de deixar virar 500 numa rota que serve foto.
+    /// `NullLoggerFactory` porque o que importa no teste é o resultado HTTP, não o texto do log.
+    /// </summary>
+    private static readonly ILoggerFactory LogsDeTeste = NullLoggerFactory.Instance;
     private const string RespostaPt = """
         {"batchcomplete":"","query":{"pages":{"483687":{"pageid":483687,"ns":0,"title":"Honda Civic",
         "thumbnail":{"source":"https://thumb.wikimedia.org/foto-civic.jpg","width":800,"height":462},
@@ -46,7 +54,9 @@ public sealed class PreviaDoModeloTests : IDisposable
         ["foto-civic.jpg"] = (HttpStatusCode.OK, "image/jpeg", BytesDaFoto),
     });
 
-    private static WikipediaImageProvider Provedor(AppDbContext db, HandlerFalso handler, ArmazenamentoFalso disco) =>
+    // `IFileStorage` e não `ArmazenamentoFalso`: desde 13/12/2026 há um duble que RECUSA a leitura
+    // (o 403 que o S3 devolve sem `s3:ListBucket`), e ele precisa caber aqui.
+    private static WikipediaImageProvider Provedor(AppDbContext db, HandlerFalso handler, IFileStorage disco) =>
         new(db, new FabricaFalsa(handler), disco, NullLogger<WikipediaImageProvider>.Instance);
 
     [Fact]
@@ -139,7 +149,7 @@ public sealed class PreviaDoModeloTests : IDisposable
         var provedor = Provedor(db, HandlerComFoto(), disco);
         var ctx = new DefaultHttpContext();
 
-        var resultado = await VehicleImagesEndpoints.Imagem("Honda", "Civic", 2008, ctx, provedor, disco, CancellationToken.None);
+        var resultado = await VehicleImagesEndpoints.Imagem("Honda", "Civic", 2008, ctx, provedor, disco, LogsDeTeste, CancellationToken.None);
 
         Assert.IsType<FileStreamHttpResult>(resultado);
         Assert.Equal($"public, max-age={VehicleImagesEndpoints.CachePreviaSegundos}", ctx.Response.Headers.CacheControl);
@@ -154,7 +164,7 @@ public sealed class PreviaDoModeloTests : IDisposable
         var provedor = Provedor(db, HandlerFalso.Mapa(new()), disco);
         var ctx = new DefaultHttpContext();
 
-        var resultado = await VehicleImagesEndpoints.Imagem("Marca Nova", "Modelo X", null, ctx, provedor, disco, CancellationToken.None);
+        var resultado = await VehicleImagesEndpoints.Imagem("Marca Nova", "Modelo X", null, ctx, provedor, disco, LogsDeTeste, CancellationToken.None);
 
         Assert.IsType<NoContent>(resultado);
         // Sem Cache-Control no 204 a lista bateria no backend a cada rolagem.
@@ -168,9 +178,59 @@ public sealed class PreviaDoModeloTests : IDisposable
         var disco = new ArmazenamentoFalso();
         var provedor = Provedor(db, HandlerComFoto(), disco);
 
-        var resultado = await VehicleImagesEndpoints.Imagem(null, "Civic", null, new DefaultHttpContext(), provedor, disco, CancellationToken.None);
+        var resultado = await VehicleImagesEndpoints.Imagem(null, "Civic", null, new DefaultHttpContext(), provedor, disco, LogsDeTeste, CancellationToken.None);
 
         Assert.IsType<NoContent>(resultado);
+    }
+
+    // ───────── as duas travas do incidente de 13/12/2026 (S3 ligado, fotos sumiram) ─────────
+
+    [Fact]
+    public async Task Armazenamento_que_recusa_a_leitura_nao_derruba_a_rota_da_foto()
+    {
+        using var db = NovoDb();
+        var recusa = new ArmazenamentoQueRecusaLeitura();
+        var provedor = Provedor(db, HandlerComFoto(), recusa);
+        var ctx = new DefaultHttpContext();
+
+        // Antes do conserto isto PROPAGAVA a exceção — e virava 500 numa rota que serve foto, com a
+        // tela de veículos inteira sem imagem. Uma foto que não carrega é uma silhueta; uma rota que
+        // estoura é uma tela quebrada.
+        var resultado = await VehicleImagesEndpoints.Imagem(
+            "Honda", "Civic", 2008, ctx, provedor, recusa, LogsDeTeste, CancellationToken.None);
+
+        Assert.IsType<NoContent>(resultado);
+
+        // E o 204 de FALHA não pode ser cacheado como o de "não tem foto": com 7 dias, o conserto
+        // demoraria uma semana para aparecer no navegador de quem já abriu a tela.
+        Assert.Equal("public, max-age=30", ctx.Response.Headers.CacheControl);
+    }
+
+    [Fact]
+    public async Task Chave_em_cache_sem_arquivo_e_esquecida_e_a_foto_volta()
+    {
+        using var db = NovoDb();
+        var disco = new ArmazenamentoFalso();
+        var provedor = Provedor(db, HandlerComFoto(), disco);
+
+        // Primeira chamada: baixa e grava.
+        await VehicleImagesEndpoints.Imagem(
+            "Honda", "Civic", 2008, new DefaultHttpContext(), provedor, disco, LogsDeTeste, CancellationToken.None);
+        var chave = Assert.Single(disco.Arquivos).Key;
+        Assert.Single(db.VehicleModelImages);
+
+        // O ARQUIVO some sem a linha saber — exatamente o que a troca de disco para S3 fez com
+        // TODO carro que já tinha foto.
+        disco.Arquivos.Clear();
+
+        var ctx = new DefaultHttpContext();
+        var resultado = await VehicleImagesEndpoints.Imagem(
+            "Honda", "Civic", 2008, ctx, provedor, disco, LogsDeTeste, CancellationToken.None);
+
+        // Sem a cura, isto era 204 para sempre: a linha continuava apontando para o arquivo que não
+        // existe, e só um DELETE na tabela à mão resolvia.
+        Assert.IsType<FileStreamHttpResult>(resultado);
+        Assert.True(disco.Arquivos.ContainsKey(chave), "o arquivo foi rebuscado e regravado na mesma chave");
     }
 
     [Fact]

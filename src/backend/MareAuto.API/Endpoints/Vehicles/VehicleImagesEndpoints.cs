@@ -1,6 +1,7 @@
 using MareAuto.API.Common;
 using MareAuto.API.Hospedagem;
 using MareAuto.Domain.Abstractions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Net.Http.Headers;
 
 namespace MareAuto.API.Endpoints.Vehicles;
@@ -58,29 +59,90 @@ public sealed class VehicleImagesEndpoints : IEndpointModule
     }
 
     /// <summary>
-    /// A imagem em si, do cache em disco. A primeira chamada é quem baixa da Wikipedia e grava; as
-    /// seguintes saem do disco (e do cache do navegador, por 30 dias).
+    /// A imagem em si, do cache no armazenamento. A primeira chamada é quem baixa da Wikipedia e
+    /// grava; as seguintes saem de lá (e do cache do navegador, por 30 dias).
     /// </summary>
+    /// <remarks>
+    /// Duas defesas aqui nasceram do mesmo incidente, em 13/12/2026, ao trocar o armazenamento de
+    /// disco para S3:
+    ///
+    /// 1. A CHAVE EM CACHE PODE NÃO EXISTIR MAIS. As linhas de <c>vehicle_model_images</c>
+    ///    continuaram apontando para arquivos do volume antigo, e TODO carro que já tinha foto
+    ///    ficou sem. O cache agora se cura: quem descobre o arquivo ausente esquece a linha e
+    ///    rebusca na fonte, uma vez. Antes, só um DELETE na tabela à mão resolvia.
+    ///
+    /// 2. CACHE QUE DERRUBA A PÁGINA NÃO É CACHE, É DEPENDÊNCIA. O <c>OpenAsync</c> lança quando o
+    ///    armazenamento recusa (foi um 403 do S3, por falta de <c>s3:ListBucket</c>), e isso virava
+    ///    500 numa rota que serve FOTO. Uma foto que não carrega é uma silhueta; uma rota que
+    ///    estoura é uma tela quebrada. Agora degrada para 204.
+    ///
+    /// O 204 de falha NÃO é cacheado como o 204 de "este modelo não tem foto": aquele vale 7 dias,
+    /// este vale 30 segundos. Cachear uma indisponibilidade por uma semana faria o conserto demorar
+    /// uma semana para aparecer no navegador de quem já tinha aberto a tela.
+    /// </remarks>
     public static async Task<IResult> Imagem(
         string? brand, string? model, int? year, HttpContext ctx,
-        IVehicleImageProvider imagens, IFileStorage storage, CancellationToken ct)
+        IVehicleImageProvider imagens, IFileStorage storage, ILoggerFactory logs, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(brand) || string.IsNullOrWhiteSpace(model))
             return Results.NoContent();
 
+        var log = logs.CreateLogger(typeof(VehicleImagesEndpoints));
+
         var achado = await imagens.GetAsync(brand, model, year, ct);
         if (achado is null) return SemImagem(ctx);
 
-        var conteudo = await storage.OpenAsync(achado.StorageKey, ct);
-        if (conteudo is null) return SemImagem(ctx);
+        var conteudo = await AbrirAsync(storage, achado.StorageKey, log, ct);
+
+        // Chave em cache sem arquivo: esquece e tenta de novo UMA vez. Uma só, de propósito — se a
+        // segunda também vier vazia, insistir vira laço contra a Wikipedia a cada rolagem da lista.
+        if (conteudo is null)
+        {
+            await imagens.EsquecerAsync(brand, model, ct);
+            achado = await imagens.GetAsync(brand, model, year, ct);
+            if (achado is null) return SemImagem(ctx);
+
+            conteudo = await AbrirAsync(storage, achado.StorageKey, log, ct);
+            if (conteudo is null) return Indisponivel(ctx);
+        }
 
         Cabecalhos(ctx, CachePreviaSegundos);
         return Results.Stream(conteudo.Content, achado.ContentType, enableRangeProcessing: true);
     }
 
     /// <summary>
-    /// 204 também é cacheado (7 dias): sem isso, todo card de um modelo sem foto bateria no backend em
-    /// cada rolagem da lista.
+    /// Abre o arquivo, devolvendo <c>null</c> tanto para "não existe" quanto para "o armazenamento
+    /// recusou". O chamador trata os dois igual — mas o log distingue, porque um é esperado e o
+    /// outro é configuração errada que alguém precisa ver.
+    /// </summary>
+    private static async Task<FileContent?> AbrirAsync(
+        IFileStorage storage, string chave, ILogger log, CancellationToken ct)
+    {
+        try
+        {
+            return await storage.OpenAsync(chave, ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            log.LogWarning(ex, "Armazenamento recusou a prévia {Chave}. A tela mostra a silhueta.", chave);
+            return null;
+        }
+    }
+
+    /// <summary>204 de FALHA: cache curto, para o conserto aparecer rápido. Ver o remarks de <see cref="Imagem"/>.</summary>
+    public static IResult Indisponivel(HttpContext ctx)
+    {
+        Cabecalhos(ctx, 30);
+        return Results.NoContent();
+    }
+
+    /// <summary>
+    /// 204 de "este modelo não tem foto", cacheado 7 dias: sem isso, todo card de modelo sem foto
+    /// bateria no backend a cada rolagem da lista.
     /// </summary>
     public static IResult SemImagem(HttpContext ctx)
     {

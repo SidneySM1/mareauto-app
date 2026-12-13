@@ -112,6 +112,37 @@ public sealed class WikipediaImageProvider : IVehicleImageProvider
         }
     }
 
+    /// <summary>
+    /// Esquece a linha de UM modelo. Ver o porquê em <see cref="IVehicleImageProvider.EsquecerAsync"/>.
+    /// </summary>
+    public async Task EsquecerAsync(string brand, string modelFamily, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(brand) || string.IsNullOrWhiteSpace(modelFamily)) return;
+
+        // MESMA normalização do `GetAsync` — `Trim()`, nada mais. Normalizar diferente aqui faria o
+        // `BuscarLinhaAsync` não achar a linha, e o esquecimento viraria silêncio.
+        var marca = brand.Trim();
+        var familia = modelFamily.Trim();
+
+        var linha = await BuscarLinhaAsync(marca, familia, ct);
+        if (linha is null) return;
+
+        _db.VehicleModelImages.Remove(linha);
+        try
+        {
+            await _db.SaveChangesAsync(ct);
+            _log.LogInformation(
+                "Prévia de {Marca} {Familia} esquecida: o arquivo {Chave} não está mais no armazenamento. " +
+                "A próxima consulta rebusca na fonte.", marca, familia, linha.StorageKey);
+        }
+        catch (DbUpdateException ex)
+        {
+            // Duas requisições podem esquecer a mesma linha ao mesmo tempo — a segunda não tem o que
+            // fazer, e isso não é erro: o objetivo (a linha não existir) foi alcançado.
+            _log.LogDebug(ex, "Linha de prévia de {Marca} {Familia} já havia sido removida.", marca, familia);
+        }
+    }
+
     public async Task<int> ClearCacheAsync(CancellationToken ct)
     {
         var linhas = await _db.VehicleModelImages.ToListAsync(ct);
