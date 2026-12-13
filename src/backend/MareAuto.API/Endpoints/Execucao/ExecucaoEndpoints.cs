@@ -5,6 +5,7 @@ using MareAuto.Domain.Entities;
 using MareAuto.Domain.Enums;
 using MareAuto.Infrastructure.Data;
 using MareAuto.Infrastructure.Services.Execution;
+using MareAuto.Infrastructure.Services.Quotes;
 using MareAuto.Infrastructure.Services.ServiceOrders;
 using Microsoft.EntityFrameworkCore;
 using OsDtos = MareAuto.API.Endpoints.Os;
@@ -486,12 +487,42 @@ public sealed class ExecucaoEndpoints : IEndpointModule
     }
 
     private static async Task<IResult> AdicionarAoOrcamento(Guid osId, Guid resultadoId, AdicionarAoOrcamentoBody? body,
-        AppDbContext db, IChecklistService checklists, HttpContext ctx, CancellationToken ct)
+        AppDbContext db, IChecklistService checklists, QuoteService orcamentos, HttpContext ctx, CancellationToken ct)
     {
         // API §9: esta é a única rota do módulo que exige `orcamento.editar` — quem cria item no
         // orçamento é o orçamento, mesmo quando o gatilho é o checklist.
         var (os, erro) = await OsPermitidaAsync(db, ctx, osId, Permissoes.Orcamento.Editar, ct);
         if (erro is not null) return erro;
+
+        // O ORÇAMENTO NASCE AQUI SE AINDA NÃO EXISTE, e é por isso que esta chamada está no
+        // ENDPOINT e não no `ChecklistService`.
+        //
+        // Até 13/12/2026 o serviço respondia "Esta OS ainda não tem orçamento. Abra o orçamento
+        // antes de adicionar o achado do checklist." — e não havia como abrir: a tela do orçamento
+        // de uma OS nova também estava vazia (ver `OrcamentoEndpoints.AceitaEdicao`). O mecânico
+        // marcava "Atenção" no nível do óleo, o botão liberava, e o clique dava num beco.
+        //
+        // O resto do sistema nunca exigiu isso: `QuoteService.GarantirAsync` cria a versão 1 ao
+        // adicionar o primeiro item, e é o que acontece quando a recepção digita no editor. O
+        // checklist era o único lugar mais severo que os outros, sem motivo.
+        //
+        // Por que no endpoint: `ChecklistService` é do módulo `execucao` e fala com o orçamento por
+        // SQL, pela `ExecucaoBridge` (PLANO §3). Criar a linha lá seria reescrever `NovaQuote` em
+        // SQL cru, com as sete colunas de dinheiro e o índice único de versão. Aqui na API os dois
+        // módulos são visíveis, e `CriarAsync` é o código já testado que faz isso.
+        var temOrcamento = await db.Quotes.AsNoTracking()
+            .AnyAsync(q => q.TenantId == os!.TenantId && q.ServiceOrderId == osId
+                           && q.Status != QuoteStatus.Superseded, ct);
+        if (!temOrcamento)
+        {
+            // `Estimativa` segue a regra de `GarantirAsync`: antes de o carro chegar é estimativa
+            // (RN-19). No checklist o carro está no pátio, então na prática é sempre `false` — mas
+            // a regra fica escrita uma vez só, e não duas que podem divergir.
+            var estimativa = os!.Status is ServiceOrderStatus.Contact or ServiceOrderStatus.Scheduled;
+            var (_, _, falha) = await orcamentos.CriarAsync(new QuoteService.CriarOrcamento(
+                os.TenantId, osId, estimativa, Usuario.UserId(ctx), Usuario.Nome(ctx)), ct);
+            if (falha is not null) return Erros.Conflict(falha.Mensagem, falha.Code);
+        }
 
         var r = await checklists.AdicionarAoOrcamentoAsync(new AdicionarAoOrcamento(
             os!.TenantId, osId, resultadoId, Usuario.UserId(ctx), Usuario.Nome(ctx),
