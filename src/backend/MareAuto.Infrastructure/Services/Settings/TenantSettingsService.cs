@@ -5,6 +5,7 @@ using MareAuto.Domain.Enums;
 using MareAuto.Infrastructure.Data;
 using MareAuto.Infrastructure.Data.Seed;
 using MareAuto.Infrastructure.Services.Common;
+using MareAuto.Infrastructure.Services.Storage;
 using Microsoft.EntityFrameworkCore;
 
 namespace MareAuto.Infrastructure.Services.Settings;
@@ -411,28 +412,18 @@ public sealed class TenantSettingsService : ITenantSettingsService
     private static string? Vazio(string? valor) => string.IsNullOrWhiteSpace(valor) ? null : valor;
 
     /// <summary>
-    /// Guarda o endereço do logo SEM o token de acesso.
+    /// Guarda o logo pela CHAVE do arquivo, nunca pela URL que o upload devolveu.
     ///
-    /// O <c>POST /api/arquivos</c> devolve <c>/api/arquivos/{chave}?t={exp}.{assinatura}</c>, e esse
-    /// token expira em 1 h (<c>IFileStorage.GetUrl</c>). Gravar a URL com token deixaria o logo
-    /// funcionando hoje e quebrado amanhã — em toda OS impressa e em toda página <c>/p/*</c>. URL de
-    /// fora (a oficina que já hospeda o logo em outro lugar) passa intacta.
+    /// Tirar só o <c>?t=</c> (o que esta função fazia) resolvia no disco local, onde a URL é
+    /// <c>/api/arquivos/{chave}</c> e o caminho continua valendo sem token porque <c>logo</c> é
+    /// escopo público. No S3 não resolve nada: lá <c>GetUrl</c> devolve URL PRÉ-ASSINADA com uma
+    /// hora de validade e sem caminho estável por baixo — gravada, o logo da oficina sumiria de
+    /// toda página pública uma hora depois de alguém salvar a tela de Configurações.
     ///
-    /// <b>Pendência da fundação, anotada para o integrador:</b> a chave fica em
-    /// <c>tenants/{id}/logo/…</c>, que <c>IFileStorage.EhChavePublica</c> NÃO considera pública, e um
-    /// <c>&lt;img src&gt;</c> não manda o <c>Authorization</c>. Até a fundação tratar o escopo
-    /// <c>logo</c> como público (o logo da oficina já aparece nas páginas anônimas, não é dado de
-    /// cliente) ou servir o logo por rota própria, o caminho que funciona é a URL externa.
+    /// A URL volta a ser montada na leitura (<c>EnderecoDeArquivo.Estavel</c>). URL de fora — a
+    /// oficina que já hospeda o logo em outro lugar — passa intacta.
     /// </summary>
-    public static string? LogoNormalizado(string? valor)
-    {
-        var url = valor?.Trim();
-        if (url is null || url.Length == 0) return url;
-        if (!url.Contains("/api/arquivos/", StringComparison.OrdinalIgnoreCase)) return url;
-
-        var interrogacao = url.IndexOf('?', StringComparison.Ordinal);
-        return interrogacao < 0 ? url : url[..interrogacao];
-    }
+    public static string? LogoNormalizado(string? valor) => EnderecoDeArquivo.ParaGravar(valor);
 
     private static void Trocar(Dictionary<string, string> m, string campo, string? antes, string? novo, Action<string?> aplicar)
     {

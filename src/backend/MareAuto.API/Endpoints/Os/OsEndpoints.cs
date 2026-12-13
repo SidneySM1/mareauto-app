@@ -1007,7 +1007,10 @@ public sealed class OsEndpoints : IEndpointModule
         {
             var anexo = await db.Attachments.AsNoTracking().FirstOrDefaultAsync(a => a.Id == anexoId && a.TenantId == tenantId, ct);
             if (anexo is null) return Erros.NotFound("Anexo não encontrado.");
-            midiaUrl = anexos.Url(anexo);
+            // 7 dias, não a hora padrão: quem busca a mídia é o provedor de WhatsApp, e isso
+            // acontece depois — dentro da janela de envio (08h–20h) e dos retries (1, 5, 30 min).
+            // Com o TTL padrão a URL vencia gravada em `OutboxMessage.MediaUrl`, antes de sair.
+            midiaUrl = anexos.Url(anexo, AttachmentService.ValidadeDaMidia);
             midiaNome = anexo.FileName;
         }
 

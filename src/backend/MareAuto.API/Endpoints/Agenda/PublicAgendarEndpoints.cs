@@ -6,6 +6,7 @@ using MareAuto.Domain.Entities;
 using MareAuto.Domain.Enums;
 using MareAuto.Infrastructure.Data;
 using MareAuto.Infrastructure.Services.Schedule;
+using MareAuto.Infrastructure.Services.Storage;
 using Microsoft.EntityFrameworkCore;
 
 namespace MareAuto.API.Endpoints.Agenda;
@@ -197,7 +198,7 @@ public sealed class PublicAgendarEndpoints : IEndpointModule
 
         return new OficinaPublica(
             tenant.NomeExibicao,
-            tenant.LogoUrl,
+            EnderecoDeArquivo.Estavel(tenant.LogoUrl),
             tenant.Phone,
             Telefone.Formatar(tenant.Phone),
             Endereco(tenant),

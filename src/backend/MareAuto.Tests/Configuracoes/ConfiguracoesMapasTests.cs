@@ -135,6 +135,34 @@ public sealed class ConfiguracoesMapasTests
         Assert.Equal("60000000", o.Endereco.Cep);
     }
 
+    /// <summary>
+    /// O <c>logoUrl</c> da tela de Configurações não pode carregar assinatura nem validade: ele vai
+    /// para um <c>&lt;img src&gt;</c> e, no caso do logo, para toda página pública da oficina. No
+    /// banco está a CHAVE; o mapeador devolve a rota estável, que não vence.
+    /// </summary>
+    [Fact]
+    public void Logo_sai_pela_rota_estavel_e_nao_pela_url_assinada()
+    {
+        const string chave = "tenants/0199a1b2c3d47e5f8a9b0c1d2e3f4a5b/logo/x.png";
+
+        var o = ConfiguracoesMapas.Oficina(new Tenant { Name = "Maré Auto", Slug = "mare", LogoUrl = chave });
+
+        Assert.Equal($"/api/arquivos/{chave}", o.LogoUrl);
+        Assert.DoesNotContain("?", o.LogoUrl!, StringComparison.Ordinal);
+    }
+
+    /// <summary>A oficina que hospeda o logo em outro lugar continua vendo a própria URL.</summary>
+    [Fact]
+    public void Logo_de_fora_sai_intacto()
+    {
+        var o = ConfiguracoesMapas.Oficina(new Tenant
+        {
+            Name = "Maré Auto", Slug = "mare", LogoUrl = "https://cdn.oficina.com.br/logo.png?v=3",
+        });
+
+        Assert.Equal("https://cdn.oficina.com.br/logo.png?v=3", o.LogoUrl);
+    }
+
     [Fact]
     public void Baia_e_horario_saem_com_rotulo_em_portugues()
     {

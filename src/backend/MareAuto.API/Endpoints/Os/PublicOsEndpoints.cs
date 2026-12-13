@@ -6,6 +6,7 @@ using MareAuto.Domain.Enums;
 using MareAuto.Infrastructure.Data;
 using MareAuto.Infrastructure.Services.Common;
 using MareAuto.Infrastructure.Services.ServiceOrders;
+using MareAuto.Infrastructure.Services.Storage;
 using MareAuto.Infrastructure.Services.Vehicles;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Net.Http.Headers;
@@ -105,7 +106,7 @@ public sealed class PublicOsEndpoints : IEndpointModule
             : $"{baseUrl}/p/optout/{tokens.Create(PublicLinkScopes.OptOut, cliente.Id, cliente.PublicTokenVersion)}";
 
         var resposta = new AcompanhamentoPublico(
-            new OficinaPublica(tenant.NomeExibicao, tenant.Phone, tenant.LogoUrl, Endereco(tenant), "em horário comercial"),
+            new OficinaPublica(tenant.NomeExibicao, tenant.Phone, EnderecoDeArquivo.Estavel(tenant.LogoUrl), Endereco(tenant), "em horário comercial"),
             new OsPublica(os.Number, os.Status, Rotulos.EtapaPublica(os.Status), OsMapas.EtapasPublicas(os.Status),
                 os.PromisedAt, os.CustomerComplaint, os.MileageIn),
             OsMapas.Veiculo(veiculo, retratoDoCarro),
@@ -217,7 +218,7 @@ public sealed class PublicOsEndpoints : IEndpointModule
 
         return Results.Ok(new TermoDeEntregaPublico(
             os.Number, termo, kmSaida, cliente?.Name, executados, ressalvas, garantias,
-            new OficinaPublica(tenant.NomeExibicao, tenant.Phone, tenant.LogoUrl, Endereco(tenant), "em horário comercial")));
+            new OficinaPublica(tenant.NomeExibicao, tenant.Phone, EnderecoDeArquivo.Estavel(tenant.LogoUrl), Endereco(tenant), "em horário comercial")));
     }
 
     /// <summary>

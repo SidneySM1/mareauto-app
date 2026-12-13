@@ -11,6 +11,9 @@ namespace MareAuto.Tests.Configuracoes;
 /// </summary>
 public sealed class TenantSettingsServiceTests
 {
+    /// <summary>Chave de logo de uma oficina de verdade: `tenants/{32 hex}/logo/{arquivo}`.</summary>
+    private const string ChaveDoLogo = "tenants/0199a1b2c3d47e5f8a9b0c1d2e3f4a5b/logo/x.png";
+
     // ───────────────────────── Leitura ─────────────────────────
 
     [Fact]
@@ -139,29 +142,78 @@ public sealed class TenantSettingsServiceTests
         Assert.Null((await servico.ObterAsync(banco.TenantId, CancellationToken.None))!.Oficina.Phone);
     }
 
+    /// <summary>
+    /// A coluna guarda a CHAVE, e não a URL que o upload devolveu — qualquer que seja o formato em
+    /// que ela chegou. Com a URL gravada, o logo da oficina funcionava hoje e sumia amanhã: no disco
+    /// o <c>?t=</c> vence em 1 h, e no S3 a URL inteira é pré-assinada por 1 h, sem caminho estável
+    /// por baixo. Quem monta a URL de volta é <c>EnderecoDeArquivo.Estavel</c>, na leitura.
+    /// </summary>
     [Theory]
-    // A URL do upload vem com o token de 1 h; guardar o token deixaria o logo quebrado amanhã.
-    [InlineData("/api/arquivos/tenants/abc/logo/2026/12/x.png?t=1765000000.AAAA", "/api/arquivos/tenants/abc/logo/2026/12/x.png")]
-    [InlineData("/api/arquivos/tenants/abc/logo/2026/12/x.png", "/api/arquivos/tenants/abc/logo/2026/12/x.png")]
+    // Rota com o token de 1 h — o que está gravado hoje em produção.
+    [InlineData("/api/arquivos/" + ChaveDoLogo + "?t=1765000000.AAAA", ChaveDoLogo)]
+    // Rota absoluta (em staging `Storage:PublicBaseUrl` está preenchido).
+    [InlineData("https://app.mareauto.local/api/arquivos/" + ChaveDoLogo, ChaveDoLogo)]
+    // URL PRÉ-ASSINADA do bucket — o formato que o dia do S3 passaria a gravar.
+    [InlineData("https://s3.local/amzn-ma-auto/" + ChaveDoLogo + "?X-Amz-Expires=3600&X-Amz-Signature=abc", ChaveDoLogo)]
+    // Já é a chave: gravar de novo não muda nada.
+    [InlineData(ChaveDoLogo, ChaveDoLogo)]
     // URL de fora passa intacta, query e tudo: é a oficina que já hospeda o logo em outro lugar.
     [InlineData("https://cdn.oficina.com.br/logo.png?v=3", "https://cdn.oficina.com.br/logo.png?v=3")]
     [InlineData("", "")]
-    public void Logo_e_gravado_sem_o_token_de_acesso(string entrada, string esperado) =>
+    public void Logo_e_gravado_pela_chave_do_arquivo(string entrada, string esperado) =>
         Assert.Equal(esperado, TenantSettingsService.LogoNormalizado(entrada));
 
+    /// <summary>
+    /// Caminho de <c>/api/arquivos/</c> que o catálogo não reconhece (tenant que não é Guid, pasta
+    /// inventada à mão) continua a perder só o token. Não dá para virar chave o que não tem forma de
+    /// chave, e apagar o valor faria o logo de alguém desaparecer sem aviso.
+    /// </summary>
     [Fact]
-    public async Task Logo_enviado_perde_o_token_ao_salvar()
+    public void Caminho_fora_do_catalogo_perde_apenas_o_token() =>
+        Assert.Equal("/api/arquivos/tenants/abc/logo/2026/12/x.png",
+            TenantSettingsService.LogoNormalizado("/api/arquivos/tenants/abc/logo/2026/12/x.png?t=1765000000.AAAA"));
+
+    [Fact]
+    public async Task Logo_enviado_no_S3_e_gravado_como_chave()
     {
         using var banco = new ConfiguracoesBanco();
         await using var db = banco.Novo();
         var servico = ConfiguracoesBanco.Servico(db);
 
+        var chave = $"tenants/{banco.TenantId:N}/logo/a1b2c3d4e5f607182930414253647586.png";
+
+        // É isto que o front devolve ao servidor: a `url` que o upload deu. No S3, pré-assinada.
         await servico.SalvarOficinaAsync(banco.TenantId,
-            new OficinaParaSalvar { LogoUrl = "/api/arquivos/tenants/x/logo/2026/12/a.png?t=1765000000.ZZZ" }, CancellationToken.None);
+            new OficinaParaSalvar { LogoUrl = $"https://s3.local/amzn-ma-auto/{chave}?X-Amz-Expires=3600&X-Amz-Signature=zzz" },
+            CancellationToken.None);
         await db.SaveChangesAsync();
 
         var atual = (await servico.ObterAsync(banco.TenantId, CancellationToken.None))!;
-        Assert.Equal("/api/arquivos/tenants/x/logo/2026/12/a.png", atual.Oficina.LogoUrl);
+        Assert.Equal(chave, atual.Oficina.LogoUrl);
+        Assert.DoesNotContain("X-Amz", atual.Oficina.LogoUrl!, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Salvar a tela SEM MEXER no logo não pode registrar mudança. O front reenvia o que recebeu — a
+    /// rota estável —, e ela tem de ser reconhecida como a mesma chave que está gravada; senão toda
+    /// gravação da aba Oficina entraria no ActivityLog como "logo trocado".
+    /// </summary>
+    [Fact]
+    public async Task Reenviar_a_rota_que_o_GET_devolveu_nao_conta_como_mudanca()
+    {
+        using var banco = new ConfiguracoesBanco();
+        await using var db = banco.Novo();
+        var servico = ConfiguracoesBanco.Servico(db);
+
+        var chave = $"tenants/{banco.TenantId:N}/logo/a1b2c3d4e5f607182930414253647586.png";
+        await servico.SalvarOficinaAsync(banco.TenantId, new OficinaParaSalvar { LogoUrl = chave }, CancellationToken.None);
+        await db.SaveChangesAsync();
+
+        var resultado = await servico.SalvarOficinaAsync(banco.TenantId,
+            new OficinaParaSalvar { LogoUrl = $"/api/arquivos/{chave}" }, CancellationToken.None);
+
+        Assert.True(resultado.Ok);
+        Assert.DoesNotContain("logoUrl", resultado.Mudancas.Keys);
     }
 
     [Fact]

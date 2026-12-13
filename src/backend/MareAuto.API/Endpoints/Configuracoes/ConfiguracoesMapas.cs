@@ -1,6 +1,7 @@
 using MareAuto.API.Common;
 using MareAuto.Domain.Entities;
 using MareAuto.Infrastructure.Services.Settings;
+using MareAuto.Infrastructure.Services.Storage;
 
 namespace MareAuto.API.Endpoints.Configuracoes;
 
@@ -38,13 +39,18 @@ public static class ConfiguracoesMapas
             permissoes,
             VariaveisDoTermo);
 
+    /// <summary>
+    /// O <c>logoUrl</c> sai como a ROTA do sistema, montada a partir da chave guardada no banco
+    /// (<see cref="EnderecoDeArquivo"/>). Devolver o que está gravado era o que fazia a tela
+    /// funcionar no disco e quebrar no S3, onde o upload devolve URL pré-assinada de uma hora.
+    /// </summary>
     public static OficinaResponse Oficina(Tenant t) => new(
         t.Name,
         t.TradeName,
         t.Document,
         t.Phone,
         t.Email,
-        t.LogoUrl,
+        EnderecoDeArquivo.Estavel(t.LogoUrl),
         t.Timezone,
         t.Slug,
         new EnderecoResponse(t.Street, t.Number, t.Complement, t.District, t.City, t.State, t.ZipCode));

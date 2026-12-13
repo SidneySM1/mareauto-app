@@ -35,6 +35,17 @@ public sealed class AttachmentService
     /// <summary>Teto de upload da oficina (<c>Storage:MaxUploadMb</c>, padrão 10 MB).</summary>
     public int MaxUploadMb => _cfg.GetValue("Storage:MaxUploadMb", 10);
 
+    /// <summary>
+    /// Validade da URL de anexo que vai para o WhatsApp: 7 dias (INTEGRACOES §8), e NÃO a hora
+    /// padrão do provedor. Quem busca o arquivo é o provedor de WhatsApp, depois — a mensagem
+    /// espera a janela de envio (08h–20h para cliente) e ainda tem três tentativas (1, 5 e 30 min).
+    /// Com uma hora, a mídia vence antes de sair e a mensagem falha sem ninguém entender por quê.
+    ///
+    /// Fica aqui, e não em cada chamador, porque já houve duas cópias desta decisão e uma terceira
+    /// chamada que esqueceu de passar validade nenhuma.
+    /// </summary>
+    public static readonly TimeSpan ValidadeDaMidia = TimeSpan.FromDays(7);
+
     /// <summary>Tipos aceitos nos anexos da OS — a mesma lista de <c>POST /api/arquivos</c> (API §23).</summary>
     public static readonly HashSet<string> TiposAceitos = new(StringComparer.OrdinalIgnoreCase)
     {

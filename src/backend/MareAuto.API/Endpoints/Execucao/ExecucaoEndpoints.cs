@@ -80,7 +80,8 @@ public sealed class ExecucaoEndpoints : IEndpointModule
             // caía na imagem do MODELO — útil para reconhecer de longe, mas é um Argo genérico, não
             // o Argo que está no elevador. A URL precisa ser assinada: `<img src>` não manda
             // `Authorization`, e sem assinatura a rota de arquivo responde 404 em silêncio.
-            resultado.Cards.Select(c => ExecucaoMapas.Card(c, telefone, ImagemDoCarro.Url(storage, c.Veiculo))).ToList(),
+            resultado.Cards.Select(c => ExecucaoMapas.Card(c, telefone, ImagemDoCarro.Url(storage, c.Veiculo),
+                FotoDePerfil.Url(storage, c.Mecanico))).ToList(),
             geral ? resultado.Cargas.Select(ExecucaoMapas.Carga).ToList() : [],
             NomeDoFiltro(filtro),
             geral));

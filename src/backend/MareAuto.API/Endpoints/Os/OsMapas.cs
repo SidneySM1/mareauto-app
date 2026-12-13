@@ -47,14 +47,22 @@ public static class OsMapas
         ? null
         : new VeiculoResumo(v.Id, v.Plate, v.PlacaFormatada, v.PlateFormat, v.Brand, v.Model,
             v.ModelFamily, v.ModelYear, v.Color, v.CurrentMileage,
-            // Sem `PreviewImageUrl` aqui: quando a oficina troca a imagem à mão, aquilo é uma URL
-            // de arquivo com token de 1 hora — para a equipe funciona (o download autoriza por
-            // tenant), para o cliente anônimo é imagem quebrada depois da primeira hora.
+            // Sem `PreviewImageUrl` aqui: quando a oficina troca a imagem à mão, aquilo é a CHAVE
+            // do arquivo (antes era a URL de 1 hora, que envelhecia gravada), e chave crua num
+            // `<img src>` volta 404. A foto real deste carro chega assinada por `fotoDoCarro`.
             fotoDoCarro ?? ImagemDoModelo(v), v.BrandLogoUrl ?? LogoDaMarca(v.Brand));
 
-    public static UsuarioResumo? Usuario(AppUser? u) => u is null
+    /// <summary>
+    /// <paramref name="avatar"/> é a foto do mecânico JÁ ASSINADA (<see cref="FotoDePerfil"/>): no
+    /// banco está a CHAVE, e chave crua num <c>&lt;img src&gt;</c> volta 404. Opcional pelo mesmo
+    /// motivo de <c>fotoDoCarro</c> — este mapeador é o fundo de uma pilha longa (lista, Kanban,
+    /// pátio, busca) e nem todo chamador tem o storage à mão. Sem ele a tela mostra as INICIAIS,
+    /// que é o que ela já mostra hoje: a URL que ficava gravada vencia em uma hora e o
+    /// <c>&lt;img&gt;</c> anônimo voltava 404 em silêncio.
+    /// </summary>
+    public static UsuarioResumo? Usuario(AppUser? u, string? avatar = null) => u is null
         ? null
-        : new UsuarioResumo(u.Id, u.Name, u.Role, u.AvatarUrl, u.CalendarColor);
+        : new UsuarioResumo(u.Id, u.Name, u.Role, avatar, u.CalendarColor);
 
     /// <summary>Prévia servida pelo PRÓPRIO backend (CONTEXTO §4.6: nunca um CDN de terceiro).</summary>
     public static string? ImagemDoModelo(Vehicle v) =>
@@ -79,9 +87,9 @@ public static class OsMapas
     /// </remarks>
     public static OsResumo Resumo(ServiceOrder os, Customer? cliente, Vehicle? veiculo, AppUser? mecanico,
         bool telefoneCompleto, uint? rowVersion = null, SeloDoClienteResponse? selo = null,
-        string? fotoDoCarro = null) =>
+        string? fotoDoCarro = null, string? avatarDoMecanico = null) =>
         new(os.Id, os.Number, os.Status, Rotulos.Status(os.Status), os.Origin,
-            Cliente(cliente, telefoneCompleto, selo), Veiculo(veiculo, fotoDoCarro), Usuario(mecanico),
+            Cliente(cliente, telefoneCompleto, selo), Veiculo(veiculo, fotoDoCarro), Usuario(mecanico, avatarDoMecanico),
             os.PromisedAt, os.EstaAtrasada(DateTime.UtcNow), os.CustomerWaiting, os.Total,
             os.HasPendingQuote, os.UpdatedAt ?? os.CreatedAt, os.Priority, os.CheckInIncomplete, rowVersion);
 

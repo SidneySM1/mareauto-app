@@ -16,10 +16,11 @@ public static class ExecucaoMapas
     public static CronometroDto Cronometro(WorkLog? aberto, int minutosAcumulados, DateTime agora) =>
         new(aberto is not null, aberto?.StartedAt, minutosAcumulados);
 
-    public static PatioCardDto Card(PatioService.Card card, bool telefoneCompleto, string? fotoDoCarro = null)
+    public static PatioCardDto Card(PatioService.Card card, bool telefoneCompleto, string? fotoDoCarro = null,
+        string? avatarDoMecanico = null)
     {
         var os = OsMapas.Resumo(card.Os, card.Cliente, card.Veiculo, card.Mecanico, telefoneCompleto,
-            fotoDoCarro: fotoDoCarro);
+            fotoDoCarro: fotoDoCarro, avatarDoMecanico: avatarDoMecanico);
         return new PatioCardDto(
             os,
             card.AcaoPrimaria,

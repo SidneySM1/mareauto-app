@@ -330,10 +330,11 @@ public sealed class CheckInService
     }
 
     /// <summary>
-    /// Validade da URL assinada da mídia: 7 dias, como manda INTEGRACOES §8. É o prazo que cobre a
-    /// janela de envio, os retries e o cliente abrindo a foto no dia seguinte.
+    /// Validade da URL assinada da mídia: a de <see cref="AttachmentService.ValidadeDaMidia"/> — 7
+    /// dias, como manda INTEGRACOES §8, o prazo que cobre a janela de envio, os retries e o cliente
+    /// abrindo a foto no dia seguinte.
     /// </summary>
-    private static readonly TimeSpan ValidadeDaMidia = TimeSpan.FromDays(7);
+    private static readonly TimeSpan ValidadeDaMidia = AttachmentService.ValidadeDaMidia;
 
     private async Task<TenantSettings> SettingsAsync(Guid tenantId, CancellationToken ct) =>
         await _db.TenantSettings.IgnoreQueryFilters().AsNoTracking().FirstOrDefaultAsync(s => s.TenantId == tenantId, ct)

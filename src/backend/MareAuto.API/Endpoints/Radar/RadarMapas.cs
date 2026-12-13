@@ -118,7 +118,12 @@ public static class RadarMapas
             v.ModelYear, v.Color, v.CurrentMileage,
             // VEI-09: no deck do Radar isso vale dobrado — quem decide o match reconhece o
             // carro que já passou pela oficina, não a foto de catálogo do modelo.
-            fotoDoCarro ?? v.PreviewImageUrl ?? ImagemDoModelo(v), v.BrandLogoUrl ?? LogoDaMarca(v.Brand), v.Category);
+            //
+            // Sem `PreviewImageUrl` aqui, pelo mesmo motivo que `OsMapas.Veiculo` já não usa: a
+            // troca manual de imagem guarda a CHAVE do arquivo, e chave crua num `<img src>` volta
+            // 404 (antes guardava a URL assinada, que vencia em uma hora e dava o mesmo 404). A
+            // foto real deste carro chega por `fotoDoCarro`, já assinada; sem ela, a do modelo.
+            fotoDoCarro ?? ImagemDoModelo(v), v.BrandLogoUrl ?? LogoDaMarca(v.Brand), v.Category);
 
     public static ClienteDoRadar? Cliente(Customer? c, int totalOs, DateOnly? ultimaVisita,
         SeloDoClienteResponse? selo = null) => c is null

@@ -7,6 +7,7 @@ using MareAuto.Domain.Events;
 using MareAuto.Infrastructure.Data;
 using MareAuto.Infrastructure.Services.Email;
 using MareAuto.Infrastructure.Services.Security;
+using MareAuto.Infrastructure.Services.Storage;
 using Microsoft.EntityFrameworkCore;
 
 namespace MareAuto.API.Endpoints.Auth;
@@ -145,7 +146,7 @@ public sealed class AuthEndpoints : IEndpointModule
 
     // ───────────────────────── Me ─────────────────────────
 
-    private static async Task<IResult> Me(AppDbContext db, HttpContext ctx, CancellationToken ct)
+    private static async Task<IResult> Me(AppDbContext db, IFileStorage storage, HttpContext ctx, CancellationToken ct)
     {
         var userId = Usuario.UserId(ctx);
         if (userId is null || !Usuario.TryTenant(ctx, out var tenantId))
@@ -166,9 +167,12 @@ public sealed class AuthEndpoints : IEndpointModule
         }
 
         return Results.Ok(new MeResponse(
-            new UsuarioMeDto(usuario.Id, usuario.Name, usuario.Role.ToString(), usuario.AvatarUrl, usuario.CalendarColor,
+            // Foto e logo saem como URL montada AGORA: no banco está a chave, que não vence
+            // (EnderecoDeArquivo). A foto é assinada porque o escopo é privado; o logo vai pela rota
+            // estável, que é pública e serve a mesma URL para sempre.
+            new UsuarioMeDto(usuario.Id, usuario.Name, usuario.Role.ToString(), FotoDePerfil.Url(storage, usuario), usuario.CalendarColor,
                 usuario.Email, Rotulos.Papel(usuario.Role), usuario.BranchId, usuario.Phone),
-            new TenantResumoDto(tenant.Id, tenant.NomeExibicao, tenant.Timezone, tenant.LogoUrl, tenant.Phone, tenant.Slug),
+            new TenantResumoDto(tenant.Id, tenant.NomeExibicao, tenant.Timezone, EnderecoDeArquivo.Estavel(tenant.LogoUrl), tenant.Phone, tenant.Slug),
             new ModulosDto(
                 Estoque: settings?.StockEnabled ?? false,
                 Financeiro: settings?.FinanceEnabled ?? false,

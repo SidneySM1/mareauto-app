@@ -3,6 +3,7 @@ using MareAuto.API.Hospedagem;
 using MareAuto.Domain.Entities;
 using MareAuto.Domain.Enums;
 using MareAuto.Infrastructure.Data;
+using MareAuto.Infrastructure.Services.Storage;
 using MareAuto.Infrastructure.Services.Survey;
 using Microsoft.EntityFrameworkCore;
 
@@ -47,7 +48,7 @@ public sealed class PublicPesquisaEndpoints : IEndpointModule
         var linkAvaliacao = pesquisa.Respondida ? await LinkDeAvaliacaoAsync(db, pesquisa, ct) : null;
 
         return Results.Ok(new PesquisaPublica(
-            new OficinaDaPesquisa(tenant.NomeExibicao, tenant.LogoUrl, tenant.Phone),
+            new OficinaDaPesquisa(tenant.NomeExibicao, EnderecoDeArquivo.Estavel(tenant.LogoUrl), tenant.Phone),
             os?.Veiculo ?? "seu veículo",
             os?.Placa,
             os?.Numero,

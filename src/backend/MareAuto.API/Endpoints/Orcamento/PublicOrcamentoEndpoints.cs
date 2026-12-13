@@ -9,6 +9,7 @@ using MareAuto.Infrastructure.Services.Integrations;
 using MareAuto.Infrastructure.Services.Payments;
 using MareAuto.Infrastructure.Services.Quotes;
 using MareAuto.Infrastructure.Services.ServiceOrders;
+using MareAuto.Infrastructure.Services.Storage;
 using Microsoft.EntityFrameworkCore;
 
 namespace MareAuto.API.Endpoints.Orcamento;
@@ -119,7 +120,7 @@ public sealed class PublicOrcamentoEndpoints : IEndpointModule
 
         return Results.Ok(new OrcamentoPublicoResposta(
             estado,
-            new OficinaPublicaOrcamento(tenant.NomeExibicao, tenant.Phone, tenant.LogoUrl, Endereco(tenant)),
+            new OficinaPublicaOrcamento(tenant.NomeExibicao, tenant.Phone, EnderecoDeArquivo.Estavel(tenant.LogoUrl), Endereco(tenant)),
             veiculo is null
                 ? null
                 : new VeiculoPublicoOrcamento(veiculo.Brand, veiculo.ModelFamily, veiculo.Model, veiculo.ModelYear,

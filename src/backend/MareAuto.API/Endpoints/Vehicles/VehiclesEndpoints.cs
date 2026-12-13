@@ -593,11 +593,13 @@ public sealed class VehiclesEndpoints : IEndpointModule
         await using var stream = arquivo.OpenReadStream();
         var salvo = await storage.SaveAsync(chave, tipo, stream, ct);
 
-        v.PreviewImageUrl = salvo.Url;
+        // As DUAS colunas guardam a CHAVE, nunca `salvo.Url`: aquela URL vem assinada e vence (1 h
+        // no disco, 1 h pré-assinada no S3), e gravada ela envelhece na linha do banco — era prévia
+        // quebrada no deck do Radar, sem erro nenhum para explicar. Quem serve assina na hora.
+        v.PreviewImageUrl = salvo.Key;
         v.PreviewImageOverridden = true;
         // A foto escolhida à mão é a foto REAL deste carro, e vai pela mesma porta da foto de
-        // entrada (VEI-09): guardada como CHAVE, para quem serve assinar a URL na hora. `salvo.Url`
-        // continua gravado por compatibilidade, mas é a chave que manda.
+        // entrada (VEI-09).
         v.PhotoStorageKey = salvo.Key;
         v.PhotoAttachmentId = null;
         v.PhotoTakenAt = DateTime.UtcNow;

@@ -3,6 +3,7 @@ using MareAuto.Domain.Common;
 using MareAuto.Domain.Entities;
 using MareAuto.Infrastructure.Services.Catalog;
 using MareAuto.Infrastructure.Services.Portfolio;
+using MareAuto.Infrastructure.Services.Storage;
 
 namespace MareAuto.API.Endpoints.Portfolio;
 
@@ -50,7 +51,7 @@ public static class PortfolioMapas
             // Nome da filial só quando a vitrine é DE uma filial: numa oficina de endereço único o
             // rótulo "Matriz" ao lado do nome só confunde.
             v.Filial?.Name,
-            v.Tenant.LogoUrl,
+            EnderecoDeArquivo.Estavel(v.Tenant.LogoUrl),
             CapaUrl(storage, v.Vitrine),
             v.Vitrine.Headline,
             v.Vitrine.About,

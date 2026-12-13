@@ -3,6 +3,7 @@ using MareAuto.Domain.Abstractions;
 using MareAuto.Domain.Enums;
 using MareAuto.Infrastructure.Data;
 using MareAuto.Infrastructure.Services.NiveisEquipe;
+using MareAuto.Infrastructure.Services.Storage;
 using Microsoft.EntityFrameworkCore;
 
 namespace MareAuto.API.Endpoints.NiveisEquipe;
@@ -133,7 +134,7 @@ public sealed class NiveisEquipeEndpoints : IEndpointModule
     /// própria linha, a não ser que o mural esteja ligado (API §25.3).
     /// </summary>
     private static async Task<IResult> Listar(
-        HttpContext ctx, AppDbContext db, INiveisEquipeService niveis, CancellationToken ct)
+        HttpContext ctx, AppDbContext db, INiveisEquipeService niveis, IFileStorage storage, CancellationToken ct)
     {
         if (await ExigirAsync(ctx, db, Permissoes.Niveis.EquipeVer, ct) is { } erro) return erro;
         if (!Usuario.TryTenant(ctx, out var tenantId)) return Erros.Unauthorized();
@@ -145,7 +146,7 @@ public sealed class NiveisEquipeEndpoints : IEndpointModule
         var linhas = await niveis.ListarAsync(tenantId, vejoTodos ? null : eu, ct);
 
         var items = linhas.Select(l => new LinhaDaEquipeResponse(
-            l.UserId, l.Nome, l.Papel.ToString(), Rotulos.Papel(l.Papel), l.AvatarUrl,
+            l.UserId, l.Nome, l.Papel.ToString(), Rotulos.Papel(l.Papel), FotoDePerfil.Url(storage, l.AvatarUrl),
             MapasDaEquipe.Selo(l.Nivel), l.Pontos, l.NivelDesde, l.CalculadoEm,
             l.TemQuedaPendente, l.UserId == eu)).ToList();
 
@@ -158,7 +159,7 @@ public sealed class NiveisEquipeEndpoints : IEndpointModule
     /// não melhora comportamento, só gera desconfiança.
     /// </summary>
     private static async Task<IResult> Ver(
-        Guid userId, HttpContext ctx, AppDbContext db, INiveisEquipeService niveis, CancellationToken ct)
+        Guid userId, HttpContext ctx, AppDbContext db, INiveisEquipeService niveis, IFileStorage storage, CancellationToken ct)
     {
         if (await ExigirAsync(ctx, db, Permissoes.Niveis.EquipeVer, ct) is { } erro) return erro;
         if (!Usuario.TryTenant(ctx, out var tenantId)) return Erros.Unauthorized();
@@ -180,7 +181,7 @@ public sealed class NiveisEquipeEndpoints : IEndpointModule
         var (detalhe, falha) = await niveis.VerAsync(tenantId, userId, comHistorico, ct);
         if (falha is not null) return ErroHttp(falha);
 
-        return Results.Ok(Mapear(detalhe!, souEu));
+        return Results.Ok(Mapear(detalhe!, souEu, storage));
     }
 
     /// <summary>
@@ -215,7 +216,7 @@ public sealed class NiveisEquipeEndpoints : IEndpointModule
     /// </summary>
     private static async Task<IResult> AplicarNivel(
         Guid userId, AplicarNivelRequest req, HttpContext ctx, AppDbContext db,
-        INiveisEquipeService niveis, IUnitOfWork uow, CancellationToken ct)
+        INiveisEquipeService niveis, IUnitOfWork uow, IFileStorage storage, CancellationToken ct)
     {
         if (await ExigirAsync(ctx, db, Permissoes.Niveis.Editar, ct) is { } erro) return erro;
         if (!Usuario.TryTenant(ctx, out var tenantId)) return Erros.Unauthorized();
@@ -237,7 +238,7 @@ public sealed class NiveisEquipeEndpoints : IEndpointModule
         var (detalhe, erroDeLeitura) = await niveis.VerAsync(tenantId, userId, comHistorico: true, ct);
         if (erroDeLeitura is not null) return ErroHttp(erroDeLeitura);
 
-        return Results.Ok(Mapear(detalhe!, Usuario.UserId(ctx) == userId));
+        return Results.Ok(Mapear(detalhe!, Usuario.UserId(ctx) == userId, storage));
     }
 
     // ───────────────────────── Guardas ─────────────────────────
@@ -285,12 +286,12 @@ public sealed class NiveisEquipeEndpoints : IEndpointModule
 
     // ───────────────────────── Mapa e erro ─────────────────────────
 
-    private static DetalheDaEquipeResponse Mapear(DetalheDaPessoa d, bool souEu) =>
+    private static DetalheDaEquipeResponse Mapear(DetalheDaPessoa d, bool souEu, IFileStorage storage) =>
         new(d.UserId,
             d.Nome,
             d.Papel.ToString(),
             Rotulos.Papel(d.Papel),
-            d.AvatarUrl,
+            FotoDePerfil.Url(storage, d.AvatarUrl),
             MapasDaEquipe.Selo(d.Nivel),
             d.Pontos,
             d.NivelDesde,

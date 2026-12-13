@@ -7,6 +7,7 @@ using MareAuto.Domain.Events;
 using MareAuto.Infrastructure.Data;
 using MareAuto.Infrastructure.Services.Common;
 using MareAuto.Infrastructure.Services.Customers;
+using MareAuto.Infrastructure.Services.Storage;
 using Microsoft.EntityFrameworkCore;
 
 namespace MareAuto.API.Endpoints.Clientes;
@@ -47,7 +48,7 @@ public sealed class PublicOptoutEndpoints : IEndpointModule
 
         return Results.Ok(new OptOutResposta(
             new OptOutCliente(cliente.PrimeiroNome),
-            new OptOutOficina(tenant.NomeExibicao, tenant.LogoUrl, tenant.Phone),
+            new OptOutOficina(tenant.NomeExibicao, EnderecoDeArquivo.Estavel(tenant.LogoUrl), tenant.Phone),
             cliente.WhatsAppMarketingAllowed,
             cliente.WhatsAppTransactionalAllowed));
     }

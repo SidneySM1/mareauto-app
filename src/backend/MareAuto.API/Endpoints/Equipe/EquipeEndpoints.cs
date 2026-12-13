@@ -8,6 +8,7 @@ using MareAuto.Infrastructure.Data;
 using MareAuto.Infrastructure.Data.Seed;
 using MareAuto.Infrastructure.Services.Email;
 using MareAuto.Infrastructure.Services.Security;
+using MareAuto.Infrastructure.Services.Storage;
 using MareAuto.Infrastructure.Services.Team;
 using Microsoft.EntityFrameworkCore;
 
@@ -53,7 +54,7 @@ public sealed class EquipeEndpoints : IEndpointModule
     // ───────────────────────── Leitura ─────────────────────────
 
     /// <summary>Lista paginada com papel, status e último acesso; filtros <c>q</c>, <c>papel</c>, <c>ativo</c>, <c>status</c>.</summary>
-    private static async Task<IResult> Listar(AppDbContext db, HttpContext ctx, CancellationToken ct)
+    private static async Task<IResult> Listar(AppDbContext db, IFileStorage storage, HttpContext ctx, CancellationToken ct)
     {
         if (Permissoes.Exigir(ctx, Permissoes.Equipe.Ver) is { } erro) return erro;
 
@@ -82,7 +83,7 @@ public sealed class EquipeEndpoints : IEndpointModule
 
         var agora = DateTime.UtcNow;
         var filtroStatus = ctx.Request.Query["status"].FirstOrDefault();
-        var membros = itens.Select(u => Mapear(u, agora)).ToList();
+        var membros = itens.Select(u => Mapear(u, agora, storage)).ToList();
         if (Enum.TryParse<MembroStatus>(filtroStatus, ignoreCase: true, out var status))
         {
             // Status é derivado (senha + convite + ativo), então o recorte acontece depois da consulta;
@@ -95,12 +96,12 @@ public sealed class EquipeEndpoints : IEndpointModule
     }
 
     /// <summary>Detalhe: quem tem <c>equipe.ver</c> ou o próprio usuário (API §2).</summary>
-    private static async Task<IResult> Detalhe(Guid id, AppDbContext db, HttpContext ctx, CancellationToken ct)
+    private static async Task<IResult> Detalhe(Guid id, AppDbContext db, IFileStorage storage, HttpContext ctx, CancellationToken ct)
     {
         if (Usuario.UserId(ctx) != id && Permissoes.Exigir(ctx, Permissoes.Equipe.Ver) is { } erro) return erro;
 
         var u = await db.AppUsers.AsNoTracking().Include(x => x.Branch).FirstOrDefaultAsync(x => x.Id == id, ct);
-        return u is null ? NaoEncontrado() : Results.Ok(Mapear(u, DateTime.UtcNow));
+        return u is null ? NaoEncontrado() : Results.Ok(Mapear(u, DateTime.UtcNow, storage));
     }
 
     // ───────────────────────── Convite ─────────────────────────
@@ -111,7 +112,7 @@ public sealed class EquipeEndpoints : IEndpointModule
     /// SES, caixa que recusa — e aí quem convidou passa o link pelo WhatsApp e ninguém fica parado.
     /// </summary>
     private static async Task<IResult> Convidar(ConvidarRequest req, AppDbContext db, IPasswordService senhas, IUnitOfWork uow,
-        IActivityLogger log, IConfiguration cfg, EntregaDeAcessoPorEmail entrega, HttpContext ctx, CancellationToken ct)
+        IActivityLogger log, IConfiguration cfg, EntregaDeAcessoPorEmail entrega, IFileStorage storage, HttpContext ctx, CancellationToken ct)
     {
         if (Permissoes.Exigir(ctx, Permissoes.Equipe.Convidar) is { } erro) return erro;
         if (!Usuario.TryTenant(ctx, out var tenantId)) return Erros.Unauthorized();
@@ -169,12 +170,12 @@ public sealed class EquipeEndpoints : IEndpointModule
             Rotulos.Papel(membro.Role), conviteUrl, expira, ct);
 
         return Results.Created($"/api/equipe/{membro.Id}",
-            new ConviteCriadoResponse(membro.Id, conviteUrl, expira, Mapear(membro, DateTime.UtcNow)));
+            new ConviteCriadoResponse(membro.Id, conviteUrl, expira, Mapear(membro, DateTime.UtcNow, storage)));
     }
 
     /// <summary>Novo token de 7 dias para quem ainda não aceitou (o antigo deixa de valer).</summary>
     private static async Task<IResult> ReenviarConvite(Guid id, AppDbContext db, IPasswordService senhas, IUnitOfWork uow,
-        IActivityLogger log, IConfiguration cfg, EntregaDeAcessoPorEmail entrega, HttpContext ctx, CancellationToken ct)
+        IActivityLogger log, IConfiguration cfg, EntregaDeAcessoPorEmail entrega, IFileStorage storage, HttpContext ctx, CancellationToken ct)
     {
         if (Permissoes.Exigir(ctx, Permissoes.Equipe.Convidar) is { } erro) return erro;
         if (!Usuario.TryTenant(ctx, out var tenantId)) return Erros.Unauthorized();
@@ -204,7 +205,7 @@ public sealed class EquipeEndpoints : IEndpointModule
         await entrega.ConviteDeEquipeAsync(membro.Email, membro.Name, tenant.NomeExibicao,
             Rotulos.Papel(membro.Role), conviteUrl, expira, ct);
 
-        return Results.Ok(new ConviteCriadoResponse(membro.Id, conviteUrl, expira, Mapear(membro, DateTime.UtcNow)));
+        return Results.Ok(new ConviteCriadoResponse(membro.Id, conviteUrl, expira, Mapear(membro, DateTime.UtcNow, storage)));
     }
 
     /// <summary>
@@ -234,7 +235,7 @@ public sealed class EquipeEndpoints : IEndpointModule
     /// sessão por isso — fica auditado com <c>highlight</c> e a resposta avisa a tela.
     /// </summary>
     private static async Task<IResult> Atualizar(Guid id, AtualizarMembroRequest req, AppDbContext db, IActivityLogger log,
-        HttpContext ctx, CancellationToken ct)
+        IFileStorage storage, HttpContext ctx, CancellationToken ct)
     {
         if (Permissoes.Exigir(ctx, Permissoes.Equipe.Editar) is { } erro) return erro;
 
@@ -309,7 +310,7 @@ public sealed class EquipeEndpoints : IEndpointModule
         var filialNome = membro.BranchId is { } novaFilial
             ? await db.Branches.Where(b => b.Id == novaFilial).Select(b => b.Name).FirstOrDefaultAsync(ct)
             : null;
-        return Results.Ok(new { membro = Mapear(membro, DateTime.UtcNow, filialNome), papelVigenteNoProximoAcesso = trocouPapel });
+        return Results.Ok(new { membro = Mapear(membro, DateTime.UtcNow, storage, filialNome), papelVigenteNoProximoAcesso = trocouPapel });
     }
 
     /// <summary>
@@ -317,7 +318,7 @@ public sealed class EquipeEndpoints : IEndpointModule
     /// sem isso o refresh token continuaria valendo por 30 dias.
     /// </summary>
     private static async Task<IResult> MudarAtivo(Guid id, AtivoRequest req, AppDbContext db, IActivityLogger log,
-        HttpContext ctx, CancellationToken ct)
+        IFileStorage storage, HttpContext ctx, CancellationToken ct)
     {
         if (Permissoes.Exigir(ctx, Permissoes.Equipe.Editar) is { } erro) return erro;
 
@@ -344,23 +345,23 @@ public sealed class EquipeEndpoints : IEndpointModule
             await db.SaveChangesAsync(ct);
         }
 
-        return Results.Ok(Mapear(membro, DateTime.UtcNow));
+        return Results.Ok(Mapear(membro, DateTime.UtcNow, storage));
     }
 
     // ───────────────────────── Perfil (próprio usuário) ─────────────────────────
 
-    private static async Task<IResult> VerPerfil(AppDbContext db, HttpContext ctx, CancellationToken ct)
+    private static async Task<IResult> VerPerfil(AppDbContext db, IFileStorage storage, HttpContext ctx, CancellationToken ct)
     {
         var userId = Usuario.UserId(ctx);
         if (userId is null) return Erros.Unauthorized();
 
         var u = await db.AppUsers.AsNoTracking().Include(x => x.Branch).FirstOrDefaultAsync(x => x.Id == userId, ct);
-        return u is null ? NaoEncontrado() : Results.Ok(MapearPerfil(u));
+        return u is null ? NaoEncontrado() : Results.Ok(MapearPerfil(u, storage));
     }
 
     /// <summary>Nome, telefone, foto (chave de <c>POST /api/arquivos</c>), tema/densidade e aviso por WhatsApp.</summary>
     private static async Task<IResult> SalvarPerfil(AtualizarPerfilRequest req, AppDbContext db, IActivityLogger log,
-        HttpContext ctx, CancellationToken ct)
+        IFileStorage storage, HttpContext ctx, CancellationToken ct)
     {
         var userId = Usuario.UserId(ctx);
         if (userId is null) return Erros.Unauthorized();
@@ -377,12 +378,20 @@ public sealed class EquipeEndpoints : IEndpointModule
             fields["preferencias.tema"] = "Tema inválido. Use claro, escuro ou do sistema.";
         if (req.Preferencias?.Densidade is { } densidade && densidade.Length > 0 && !PreferenciasDto.DensidadesValidas.Contains(densidade))
             fields["preferencias.densidade"] = "Densidade inválida.";
-        if (req.AvatarUrl is { Length: > 400 }) fields["avatarUrl"] = "Endereço da foto muito longo.";
+        // A CHAVE é o que vai para a coluna (varchar(500)), então é o tamanho dela que se mede. Medir
+        // o que chegou rejeitaria a foto no dia do S3: a URL pré-assinada passa dos 400 caracteres
+        // sozinha (credencial, data, validade e assinatura na query), e a pessoa levaria um
+        // "endereço muito longo" sem ter digitado endereço nenhum.
+        var avatar = EnderecoDeArquivo.ParaGravar(req.AvatarUrl);
+        if (avatar is { Length: > 400 }) fields["avatarUrl"] = "Endereço da foto muito longo.";
         if (fields.Count > 0) return Erros.Validacao(fields);
 
         if (nome is not null) u.Name = Corta(nome, 120);
         if (req.Telefone is not null) u.Phone = Telefone.Normalizar(req.Telefone);
-        if (req.AvatarUrl is not null) u.AvatarUrl = req.AvatarUrl.Length == 0 ? null : req.AvatarUrl;
+        // A foto entra pela CHAVE, não pela URL que o upload devolveu: no S3 aquela URL é
+        // pré-assinada e vence em uma hora, e gravada ela levaria o avatar da pessoa consigo. Quem
+        // monta a URL de volta é `FotoDePerfil`, a cada leitura.
+        if (req.AvatarUrl is not null) u.AvatarUrl = avatar is { Length: > 0 } ? avatar : null;
         if (req.NotificarPorWhatsApp is not null) u.NotifyByWhatsApp = req.NotificarPorWhatsApp.Value;
         if (req.Preferencias is not null)
         {
@@ -395,7 +404,7 @@ public sealed class EquipeEndpoints : IEndpointModule
 
         log.Log("AppUser", u.Id, "perfil.editado", new { nome = u.Name, telefone = u.Phone, avatar = u.AvatarUrl is not null });
         await db.SaveChangesAsync(ct);
-        return Results.Ok(MapearPerfil(u));
+        return Results.Ok(MapearPerfil(u, storage));
     }
 
     /// <summary>
@@ -453,7 +462,7 @@ public sealed class EquipeEndpoints : IEndpointModule
     private static string LinkDoConvite(IConfiguration cfg, string token) =>
         $"{Auth.AuthEndpoints.BaseDoApp(cfg)}/convite/{token}";
 
-    private static MembroDto Mapear(AppUser u, DateTime agora, string? filial = null)
+    private static MembroDto Mapear(AppUser u, DateTime agora, IFileStorage storage, string? filial = null)
     {
         var status = TeamRules.Status(u, agora);
         return new MembroDto(
@@ -467,7 +476,7 @@ public sealed class EquipeEndpoints : IEndpointModule
             u.IsActive,
             u.Phone,
             Telefone.Formatar(u.Phone),
-            u.AvatarUrl,
+            FotoDePerfil.Url(storage, u),
             u.CalendarColor,
             u.Specialties ?? [],
             u.DefaultCommissionPercent,
@@ -479,7 +488,7 @@ public sealed class EquipeEndpoints : IEndpointModule
             u.CreatedAt);
     }
 
-    private static PerfilResponse MapearPerfil(AppUser u) => new(
+    private static PerfilResponse MapearPerfil(AppUser u, IFileStorage storage) => new(
         u.Id,
         u.Name,
         u.Email,
@@ -487,7 +496,7 @@ public sealed class EquipeEndpoints : IEndpointModule
         Rotulos.Papel(u.Role),
         u.Phone,
         Telefone.Formatar(u.Phone),
-        u.AvatarUrl,
+        FotoDePerfil.Url(storage, u),
         u.CalendarColor,
         u.Specialties ?? [],
         u.NotifyByWhatsApp,
