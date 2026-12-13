@@ -48,6 +48,26 @@ public class OutboxMessage : TenantEntity
     /// </remarks>
     public string? TemplateParamsJson { get; set; }
 
+    /// <summary>
+    /// O sufixo do botão de URL do template da Meta — para os 10 templates que têm um. Nulo nos
+    /// outros 18 e em todo envio que não é por template.
+    /// </summary>
+    /// <remarks>
+    /// Existe pelo mesmo motivo de <see cref="TemplateParamsJson"/>, e a falta dele custou 10 dos 28
+    /// templates: o botão "Acompanhar" dos templates aprovados é <c>https://…/p/os/{{1}}</c>, e esse
+    /// <c>{{1}}</c> é VARIÁVEL DO BOTÃO, não do corpo — não sai em <c>TemplateParamsJson</c>, que é
+    /// só o corpo. Sem ele, <c>MetaWhatsAppSender.Impedimento</c> recusa a mensagem ANTES de sair da
+    /// máquina ("tem botão de link e o token do endereço não veio") e a linha morre em
+    /// <c>Failed</c> — foi o que aconteceu com <c>service_order.checked_in</c> em 13/12/2026.
+    ///
+    /// O valor é o TOKEN, não a URL: o template já tem o endereço fixo até <c>/p/os/</c> e a Meta
+    /// concatena. Mandar a URL inteira produziria <c>…/p/os/https://…</c>.
+    ///
+    /// Quem preenche é o <c>NotificationDispatcher</c>, extraindo do <c>os.link</c> que ele já
+    /// monta para o corpo — mesma fonte, mesmo instante, sem consulta nova.
+    /// </remarks>
+    public string? TemplateButtonParam { get; set; }
+
     /// <summary>Conta no teto semanal e exige opt-in (NOTIFICACOES §0 item 2).</summary>
     public bool IsMarketing { get; set; }
 

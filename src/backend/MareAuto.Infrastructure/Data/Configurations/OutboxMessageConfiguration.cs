@@ -22,6 +22,9 @@ public sealed class OutboxMessageConfiguration : IEntityTypeConfiguration<Outbox
         // Parâmetros do template da Meta em JSON (ParametrosDaMeta): sem teto de tamanho, como o
         // Body — são até 7 valores de até 800 caracteres, e a coluna é lida inteira ou não é lida.
         b.Property(m => m.TemplateParamsJson).HasColumnType("text");
+        // 200: o token do link público tem 43 caracteres (32 bytes em base64url); a folga é para
+        // o dia em que ele mudar de forma, e o custo de `varchar(200)` nulo é zero.
+        b.Property(m => m.TemplateButtonParam).HasMaxLength(200);
         b.Property(m => m.Status).HasConversion<string>().HasMaxLength(20);
         b.Property(m => m.SuppressedReason).HasConversion<string>().HasMaxLength(20);
         b.Property(m => m.LastError).HasMaxLength(400);

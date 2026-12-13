@@ -334,11 +334,12 @@ public sealed class OutboxWorker : BackgroundService
     /// livre envia e o que a tela de Mensagens mostra — e a mídia do cabeçalho quando a linha tem.
     ///
     /// <para>
-    /// <c>ParametroDoBotao</c> vai nulo: o token do botão de URL não existe na linha da fila (o
-    /// <c>OutboxMessage</c> guarda destino, corpo e mídia, não os links do evento). Os 9 templates
-    /// com botão de URL precisam dele, e dar o token a eles é mudança de ENTIDADE (coluna nova +
-    /// migration), fora do alcance de quem só roteia. Até lá, quem envia decide o que fazer com o
-    /// botão sem sufixo.
+    /// <c>ParametroDoBotao</c> vem de <c>OutboxMessage.TemplateButtonParam</c>, gravado pelo
+    /// despachante. Já foi nulo aqui, e isso derrubava os 10 templates com botão de URL: sem o
+    /// sufixo, <c>MetaWhatsAppSender.Impedimento</c> recusa a mensagem antes de sair da máquina e a
+    /// linha morre em <c>Failed</c> ("tem botão de link e o token do endereço não veio"). Linha
+    /// antiga, enfileirada antes da coluna existir, continua vindo nula — e continua sendo recusada,
+    /// que é o certo: o template exige o botão.
     /// </para>
     /// </summary>
     private static PedidoDeTemplate PedidoDe(RoteadorDeWhatsApp.Rota rota, OutboxMessage mensagem) =>
@@ -346,7 +347,8 @@ public sealed class OutboxWorker : BackgroundService
             TemplatesDaMeta.Idioma,
             ParametrosDaMeta.Ler(mensagem.TemplateParamsJson),
             mensagem.Body,
-            Midia(mensagem));
+            Midia(mensagem),
+            mensagem.TemplateButtonParam);
 
     private static MediaMessage? Midia(OutboxMessage m) =>
         m.Channel == OutboxChannel.WhatsAppMedia && m.MediaUrl is { Length: > 0 } url

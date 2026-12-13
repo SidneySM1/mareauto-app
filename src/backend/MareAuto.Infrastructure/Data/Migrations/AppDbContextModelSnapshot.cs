@@ -2868,6 +2868,11 @@ namespace MareAuto.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(20)")
                         .HasColumnName("suppressed_reason");
 
+                    b.Property<string>("TemplateButtonParam")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("template_button_param");
+
                     b.Property<Guid?>("TemplateId")
                         .HasColumnType("uuid")
                         .HasColumnName("template_id");

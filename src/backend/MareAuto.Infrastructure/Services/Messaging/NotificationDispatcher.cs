@@ -9,6 +9,7 @@ using MareAuto.Domain.Events;
 using MareAuto.Infrastructure.Data;
 using MareAuto.Infrastructure.Services.Common;
 using MareAuto.Infrastructure.Services.Integrations;
+using MareAuto.Infrastructure.Services.Meta;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
@@ -230,6 +231,11 @@ public sealed class NotificationDispatcher : INotificationDispatcher
         // Só o canal do CLIENTE recebe isto: equipe e grupo saem pela uazapi, em texto livre, e a
         // Meta não tem template para eles.
         mensagem.TemplateParamsJson = ParametrosDaMeta.Json(evento.EventKey, vars, FusoHorario.Obter(fusoId));
+
+        // O sufixo do botão de URL, pela mesma razão e no mesmo instante: ele vive nas VARIÁVEIS do
+        // evento (o `os.link`), não no corpo renderizado, e depois daqui some. Sem ele os 10
+        // templates com botão são recusados antes de sair da máquina.
+        mensagem.TemplateButtonParam = ParametrosDaMeta.TokenDoBotao(evento.EventKey, vars);
 
         // 3) Consentimento (NOTIFICACOES §7 item 3): sem consentimento a linha nasce suprimida, para
         //    a Fila explicar o motivo — e o in-app da equipe segue normalmente.
@@ -757,6 +763,48 @@ public static class ParametrosDaMeta
         var valores = new string[nomes.Count];
         for (var i = 0; i < nomes.Count; i++) valores[i] = Valor(vars, nomes[i], fuso);
         return JsonSerializer.Serialize(valores, OpcoesDeJson);
+    }
+
+    /// <summary>
+    /// As variáveis que guardam o LINK PÚBLICO, na ordem em que se procura. São três porque os
+    /// eventos as nomeiam conforme o que o link abre: a OS, o orçamento ou a pesquisa.
+    /// </summary>
+    private static readonly string[] VariaveisDeLink = ["os.link", "orcamento.link", "pesquisa.link"];
+
+    /// <summary>
+    /// O sufixo do botão de URL: o TOKEN do link público, não a URL.
+    ///
+    /// <para>
+    /// Os templates aprovados trazem o botão como <c>https://…/p/os/{{1}}</c> — endereço fixo mais
+    /// uma variável. A Meta CONCATENA, então mandar a URL inteira produziria
+    /// <c>…/p/os/https://…</c>. O que vai é só o último pedaço do caminho.
+    /// </para>
+    ///
+    /// <para>
+    /// Devolve <c>null</c> quando o template do evento não tem botão de URL (18 dos 28) ou quando o
+    /// evento não trouxe link. Nesse segundo caso o envio pela Meta é recusado de propósito, por
+    /// <c>MetaWhatsAppSender.Impedimento</c>, e a mensagem sai pela uazapi — que manda o link no
+    /// corpo e não precisa de botão.
+    /// </para>
+    /// </summary>
+    public static string? TokenDoBotao(string eventKey, IReadOnlyDictionary<string, object?> vars)
+    {
+        var template = TemplatesDaMeta.PorEventKey(eventKey);
+        if (template?.TemBotaoUrl != true) return null;
+
+        foreach (var nome in VariaveisDeLink)
+        {
+            if (!vars.TryGetValue(nome, out var bruto)) continue;
+            var link = bruto?.ToString();
+            if (string.IsNullOrWhiteSpace(link)) continue;
+
+            // `Split` e não `Uri`: o valor pode vir relativo em teste e em ambiente sem host
+            // configurado, e `new Uri(…)` estoura nesse caso. O que interessa é o último segmento.
+            var token = link.TrimEnd('/').Split('/')[^1].Split('?')[0].Trim();
+            if (!string.IsNullOrWhiteSpace(token) && !token.Contains(':')) return token;
+        }
+
+        return null;
     }
 
     /// <summary>
