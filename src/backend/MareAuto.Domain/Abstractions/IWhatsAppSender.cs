@@ -42,13 +42,25 @@ public sealed record SendResult(
     string? ProviderMessageId,
     int? StatusCode,
     string? Error,
-    bool Retryable)
+    bool Retryable,
+    bool ProblemaDeTemplate = false)
 {
     public static SendResult Sucesso(string? providerMessageId, int statusCode = 200) =>
         new(true, providerMessageId, statusCode, null, false);
 
-    public static SendResult Falha(int? statusCode, string erro, bool retryable) =>
-        new(false, null, statusCode, erro, retryable);
+    /// <param name="problemaDeTemplate">
+    /// A recusa é DO TEMPLATE, não da mensagem: nome que não existe na conta, template ainda em
+    /// aprovação, pausado por qualidade, ou parâmetro diferente do aprovado (família <c>132xxx</c>
+    /// da Meta, e também o que o próprio sistema barra antes de enviar).
+    ///
+    /// <para>
+    /// Importa porque o remédio é outro: repetir não adianta — o template não vai ficar aprovado
+    /// porque tentamos de novo — mas o TEXTO ainda pode sair pela sessão (uazapi), que manda texto
+    /// livre. Quem decide isso é o <c>OutboxWorker</c>; aqui só se diz o que aconteceu.
+    /// </para>
+    /// </param>
+    public static SendResult Falha(int? statusCode, string erro, bool retryable, bool problemaDeTemplate = false) =>
+        new(false, null, statusCode, erro, retryable, problemaDeTemplate);
 }
 
 /// <summary>Mídia para <c>POST /send/media</c>: tipo <c>image|document|video|audio</c>.</summary>

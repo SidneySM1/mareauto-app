@@ -85,7 +85,9 @@ public sealed class MetaWhatsAppSender : IWhatsAppSender
             // Falha ANTES da rede, e definitiva: a Meta recusaria com 132xxx e nenhuma repetição
             // conserta template sem o anexo ou sem o sufixo do botão que ele exige.
             _log.LogWarning("Template {Template} não pode ser enviado: {Erro}", pedido.Nome, erro);
-            return Task.FromResult(SendResult.Falha(null, erro, retryable: false));
+            // `problemaDeTemplate`: é do template, não da mensagem — o texto ainda pode sair pela
+            // sessão. Quem decide é o `OutboxWorker`.
+            return Task.FromResult(SendResult.Falha(null, erro, retryable: false, problemaDeTemplate: true));
         }
 
         if (meta is not null && meta.Parametros != pedido.Parametros.Count)
@@ -178,6 +180,26 @@ public sealed class MetaWhatsAppSender : IWhatsAppSender
     }
 
     /// <summary>
+    /// A recusa da Meta é DO TEMPLATE, e não da mensagem?
+    ///
+    /// <para>
+    /// A família <c>132xxx</c> é toda de template: nome que não existe na conta (132001), ainda em
+    /// aprovação, pausado por qualidade, ou parâmetro diferente do aprovado (132000/132012).
+    /// Separar importa porque o remédio é outro: repetir não aprova template nenhum, mas o TEXTO
+    /// ainda pode sair pela sessão (uazapi) — é o plano B do <c>OutboxWorker</c>.
+    /// </para>
+    ///
+    /// <para>
+    /// O que NÃO entra aqui, e é o ponto: 131047 (fora da janela de 24 h), 131026 (número sem
+    /// WhatsApp), 190 (token), 131031 (conta bloqueada). Nenhum melhora trocando de provedor, e
+    /// cair na sessão nesses casos seria insistir onde a resposta foi não.
+    /// </para>
+    ///
+    /// <para>Público para ter teste: <c>MareAuto.Tests</c> não tem <c>InternalsVisibleTo</c>.</para>
+    /// </summary>
+    public static bool RecusaDeTemplate(int? codigoDaMeta) => codigoDaMeta is >= 132000 and <= 132999;
+
+    /// <summary>
     /// O que torna o envio IMPOSSÍVEL antes de sair da máquina, em português. Só o que a Meta
     /// recusa com certeza: template com cabeçalho de mídia e nenhum arquivo, template com botão de
     /// URL e nenhum sufixo, e parâmetro vazio (a Meta não aceita valor vazio em <c>{{n}}</c>).
@@ -229,7 +251,7 @@ public sealed class MetaWhatsAppSender : IWhatsAppSender
         }
         catch (MetaException ex)
         {
-            return SendResult.Falha(ex.StatusCode, ex.Message, ex.Retryable);
+            return SendResult.Falha(ex.StatusCode, ex.Message, ex.Retryable, RecusaDeTemplate(ex.Codigo));
         }
     }
 }

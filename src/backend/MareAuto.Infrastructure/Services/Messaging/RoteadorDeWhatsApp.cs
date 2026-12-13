@@ -121,6 +121,14 @@ public sealed class RoteadorDeWhatsApp
         : customerId is not null ? Audiencia.Cliente
         : Audiencia.Equipe;
 
+    /// <summary>
+    /// O enviador de SESSÃO (uazapi), quando há um ativo. Público para o <c>OutboxWorker</c> poder
+    /// cair nele quando a Meta recusa o TEMPLATE: o roteador já desvia para cá antes de enviar
+    /// (evento sem template, template sem parâmetro), e não fazia sentido a mesma mensagem morrer
+    /// quando a recusa vem depois, da própria Meta.
+    /// </summary>
+    public IWhatsAppSender? EnviadorDeSessao() => Sessao();
+
     public Rota Escolher(OutboxMessage mensagem) =>
         Escolher(mensagem.TenantId, mensagem.Destination, mensagem.CustomerId, mensagem.EventKey, mensagem.TemplateParamsJson);
 

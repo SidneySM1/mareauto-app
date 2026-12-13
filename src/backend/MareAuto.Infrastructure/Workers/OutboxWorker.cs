@@ -192,7 +192,7 @@ public sealed class OutboxWorker : BackgroundService
             if (mensagem is null) continue;
 
             await AguardarVagaAsync(tenantId, enviador.Provedor, ct);
-            await EnviarAsync(db, uow, lookup, rota, mensagem, ct);
+            await EnviarAsync(db, uow, lookup, roteador, rota, mensagem, ct);
             await PausarAsync(ct);
         }
     }
@@ -274,7 +274,7 @@ public sealed class OutboxWorker : BackgroundService
     // ───────────────────────── envio ─────────────────────────
 
     private async Task EnviarAsync(AppDbContext db, IUnitOfWork uow, IMessagingLookup lookup,
-        RoteadorDeWhatsApp.Rota rota, OutboxMessage mensagem, CancellationToken ct)
+        RoteadorDeWhatsApp roteador, RoteadorDeWhatsApp.Rota rota, OutboxMessage mensagem, CancellationToken ct)
     {
         var sender = rota.Enviador!;
 
@@ -309,6 +309,57 @@ public sealed class OutboxWorker : BackgroundService
         catch (Exception ex)
         {
             resultado = SendResult.Falha(null, ex.Message, retryable: true);
+        }
+
+        // ── PLANO B: a Meta recusou o TEMPLATE, mas o texto ainda pode sair ──
+        //
+        // Visto em 13/12/2026, na OS #96: o aviso "Veículo recebido" morreu com
+        // `(#132001) Template name does not exist in the translation`. Não era nome errado nem
+        // catálogo desalinhado — conferido um a um, os 28 do código existem na conta e 27 estão
+        // APPROVED. `koryumm_service_order_checked_in` estava PENDING, esperando a revisão da Meta.
+        //
+        // Um template na fila de aprovação não pode custar o aviso do cliente. O roteador já
+        // desviava para a sessão ANTES de enviar — evento sem template, template sem parâmetro —
+        // e era incoerente a mesma mensagem morrer quando a recusa vem depois, da própria Meta.
+        //
+        // Só para a família do TEMPLATE. Número inválido, janela de 24 h, conta bloqueada: nada
+        // disso melhora trocando de provedor, e tentar de novo por outro caminho seria insistir
+        // onde a resposta foi não.
+        //
+        // O corpo já vai renderizado na linha (`Body`) desde o despacho, justamente para isto.
+        if (!resultado.Ok && resultado.ProblemaDeTemplate && roteador.EnviadorDeSessao() is { } sessao)
+        {
+            var recusa = resultado.Error;
+            try
+            {
+                var pelaSessao = mensagem.Channel == OutboxChannel.WhatsAppMedia && mensagem.MediaUrl is { Length: > 0 }
+                    ? await sessao.SendMediaAsync(mensagem.TenantId, mensagem.Destination, Midia(mensagem)!, ct)
+                    : await sessao.SendTextAsync(mensagem.TenantId, mensagem.Destination, mensagem.Body, ct);
+
+                if (pelaSessao.Ok)
+                {
+                    _log.LogWarning(
+                        "Template {Template} recusado pela Meta ({Recusa}): a mensagem {Id} saiu pela sessão.",
+                        rota.NomeDoTemplate, recusa, mensagem.Id);
+                    Marcar(mensagem, pelaSessao);
+                    // O motivo fica gravado mesmo com a linha ENVIADA: sem isto, um template parado
+                    // em aprovação há semanas não aparece em lugar nenhum — tudo "enviado", e
+                    // ninguém descobre que o canal oficial está fora do ar.
+                    mensagem.LastError = $"Pela sessão: a Meta recusou o template. {recusa}";
+                    await db.SaveChangesAsync(ct);
+                    RegistrarEnvio(mensagem.TenantId, sessao.Provedor);
+                    return;
+                }
+
+                // A sessão também não deu: fica a recusa da META no registro, que é a causa raiz.
+                _log.LogWarning(
+                    "Template {Template} recusado pela Meta e a sessão também falhou: {Erro}",
+                    rota.NomeDoTemplate, pelaSessao.Error);
+            }
+            catch (Exception ex)
+            {
+                _log.LogWarning(ex, "Plano B pela sessão falhou para a mensagem {Id}.", mensagem.Id);
+            }
         }
 
         Marcar(mensagem, resultado);
