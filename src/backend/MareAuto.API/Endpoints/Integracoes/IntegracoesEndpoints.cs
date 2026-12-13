@@ -61,7 +61,7 @@ public sealed class IntegracoesEndpoints : IEndpointModule
         g.MapPost("/kyllm/testar", TestarIa).RequireRateLimiting(LimiteDeRequisicoes.IntegracoesTeste);
         g.MapGet("/kyllm/uso", UsoDaIa);
 
-        // Teste genérico de qualquer card (storage, smtp, webhooks, pix…).
+        // Teste genérico de qualquer card (webhooks, pix, FIPE, imagens…).
         g.MapPost("/{provider}/testar", TestarProvedor).RequireRateLimiting(LimiteDeRequisicoes.IntegracoesTeste);
 
         // PIX
@@ -185,15 +185,9 @@ public sealed class IntegracoesEndpoints : IEndpointModule
                     });
                 break;
 
-            case IntegrationProviders.Storage:
-                var tipo = cfg["provider"]?.GetValue<string>();
-                if (tipo is not null && !tipo.Equals("Local", StringComparison.OrdinalIgnoreCase)
-                                     && !tipo.Equals("S3", StringComparison.OrdinalIgnoreCase))
-                    return Erros.Validacao(new Dictionary<string, string>
-                    {
-                        ["provider"] = "Escolha entre Local e S3.",
-                    });
-                break;
+            // Não há mais caso para `storage`: a escolha Local/S3 nunca foi da oficina (quem monta
+            // o `IFileStorage` é o ambiente, em `IntegracoesModule`), e desde 13/12/2026 o card
+            // também não existe — validar aqui seria validar um corpo que nenhuma tela manda.
         }
 
         return null;
@@ -456,11 +450,10 @@ public sealed class IntegracoesEndpoints : IEndpointModule
                 break;
             }
 
-            case IntegrationProviders.Storage:
-                extras["provedorAtivo"] = cfg["Storage:Provider"] ?? "Local";
-                extras["maxUploadMb"] = cfg.GetValue("Storage:MaxUploadMb", 10);
-                break;
-
+            // Também não há `case` para `storage` nem para `email`: desde 13/12/2026 as duas são
+            // configuração de PLATAFORMA (seção `Storage` e a de e-mail, no ambiente do servidor) e
+            // saíram do catálogo. O `provedorAtivo`/`maxUploadMb` que este bloco devolvia vinham do
+            // `IConfiguration`, e era a prova de que o card já só exibia o que o ambiente decidia.
             case IntegrationProviders.Fiscal:
                 extras["explicacao"] = "A emissão integrada não entra nesta versão. Os campos da nota (tipo, número, série e link) "
                                        + "são preenchidos à mão na entrega da OS e saem na impressão.";

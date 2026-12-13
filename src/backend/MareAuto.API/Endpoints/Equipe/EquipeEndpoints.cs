@@ -6,10 +6,10 @@ using MareAuto.Domain.Enums;
 using MareAuto.Domain.Events;
 using MareAuto.Infrastructure.Data;
 using MareAuto.Infrastructure.Data.Seed;
+using MareAuto.Infrastructure.Services.Email;
 using MareAuto.Infrastructure.Services.Security;
 using MareAuto.Infrastructure.Services.Team;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Hosting;
 
 namespace MareAuto.API.Endpoints.Equipe;
 
@@ -106,11 +106,12 @@ public sealed class EquipeEndpoints : IEndpointModule
     // ───────────────────────── Convite ─────────────────────────
 
     /// <summary>
-    /// Cria o membro com convite pendente (sem senha) e publica <c>team.invited</c>. O link volta na
-    /// resposta porque a oficina pode não ter e-mail/WhatsApp configurado (EQP-02).
+    /// Cria o membro com convite pendente (sem senha), publica <c>team.invited</c> e manda o convite
+    /// por e-mail. O link TAMBÉM volta na resposta (EQP-02): o e-mail pode não sair — servidor sem
+    /// SES, caixa que recusa — e aí quem convidou passa o link pelo WhatsApp e ninguém fica parado.
     /// </summary>
     private static async Task<IResult> Convidar(ConvidarRequest req, AppDbContext db, IPasswordService senhas, IUnitOfWork uow,
-        IActivityLogger log, IConfiguration cfg, IHostEnvironment env, ILogger<EquipeEndpoints> logger, HttpContext ctx, CancellationToken ct)
+        IActivityLogger log, IConfiguration cfg, EntregaDeAcessoPorEmail entrega, HttpContext ctx, CancellationToken ct)
     {
         if (Permissoes.Exigir(ctx, Permissoes.Equipe.Convidar) is { } erro) return erro;
         if (!Usuario.TryTenant(ctx, out var tenantId)) return Erros.Unauthorized();
@@ -161,7 +162,11 @@ public sealed class EquipeEndpoints : IEndpointModule
         log.Log("AppUser", membro.Id, "equipe.convidado", new { email = membro.Email, papel = membro.Role.ToString() }, highlight: true);
         await uow.CommitAsync(ct);
 
-        if (env.IsDevelopment()) logger.LogInformation("Convite de equipe para {Email}: {Link}", membro.Email, conviteUrl);
+        // Depois do commit, nunca antes: o convite só vale com o hash do token gravado. Falha de
+        // envio não desfaz o convite nem muda a resposta — o link continua vindo nela (EQP-02), e o
+        // motivo de não ter saído fica no log. Ver EntregaDeAcessoPorEmail.
+        await entrega.ConviteDeEquipeAsync(membro.Email, membro.Name, tenant.NomeExibicao,
+            Rotulos.Papel(membro.Role), conviteUrl, expira, ct);
 
         return Results.Created($"/api/equipe/{membro.Id}",
             new ConviteCriadoResponse(membro.Id, conviteUrl, expira, Mapear(membro, DateTime.UtcNow)));
@@ -169,7 +174,7 @@ public sealed class EquipeEndpoints : IEndpointModule
 
     /// <summary>Novo token de 7 dias para quem ainda não aceitou (o antigo deixa de valer).</summary>
     private static async Task<IResult> ReenviarConvite(Guid id, AppDbContext db, IPasswordService senhas, IUnitOfWork uow,
-        IActivityLogger log, IConfiguration cfg, IHostEnvironment env, ILogger<EquipeEndpoints> logger, HttpContext ctx, CancellationToken ct)
+        IActivityLogger log, IConfiguration cfg, EntregaDeAcessoPorEmail entrega, HttpContext ctx, CancellationToken ct)
     {
         if (Permissoes.Exigir(ctx, Permissoes.Equipe.Convidar) is { } erro) return erro;
         if (!Usuario.TryTenant(ctx, out var tenantId)) return Erros.Unauthorized();
@@ -194,7 +199,10 @@ public sealed class EquipeEndpoints : IEndpointModule
         log.Log("AppUser", membro.Id, "equipe.convite_reenviado", new { email = membro.Email, expiraEm = expira });
         await uow.CommitAsync(ct);
 
-        if (env.IsDevelopment()) logger.LogInformation("Convite reenviado para {Email}: {Link}", membro.Email, conviteUrl);
+        // "Reenviar" é o botão que a recepção aperta justamente quando a pessoa diz que não recebeu:
+        // aqui o e-mail SAIR é o ponto do endpoint, e o link na resposta é o plano B.
+        await entrega.ConviteDeEquipeAsync(membro.Email, membro.Name, tenant.NomeExibicao,
+            Rotulos.Papel(membro.Role), conviteUrl, expira, ct);
 
         return Results.Ok(new ConviteCriadoResponse(membro.Id, conviteUrl, expira, Mapear(membro, DateTime.UtcNow)));
     }

@@ -66,7 +66,17 @@ public sealed class ArquivosEndpoints : IEndpointModule
                 new Dictionary<string, string> { ["file"] = $"Tipo {tipo} não aceito." });
         if (tipo is "application/vnd.ms-excel" && ext.Equals(".csv", StringComparison.OrdinalIgnoreCase)) tipo = "text/csv";
 
-        var escopo = form["escopo"].FirstOrDefault() ?? "uploads";
+        // O escopo decide a PASTA no bucket, e o bucket é um só para toda a plataforma. Enquanto ele
+        // era texto livre, qualquer pessoa autenticada criava pasta nova e nada quebrava — então
+        // ninguém descobria, e depois não havia como saber de onde veio nem se podia apagar. Agora é
+        // o catálogo fechado quem diz o que existe.
+        var escopo = form["escopo"].FirstOrDefault();
+        if (string.IsNullOrWhiteSpace(escopo)) escopo = EscoposDeArquivo.Padrao.Nome;
+        if (!EscoposDeArquivo.Existe(escopo))
+            return Erros.BadRequest($"Escopo de arquivo inválido. Use um de: {EscoposDeArquivo.NomesAceitos}.",
+                Erros.Codigos.Validacao,
+                new Dictionary<string, string> { ["escopo"] = $"'{escopo}' não existe." });
+
         var id = Guid.CreateVersion7();
         var key = IFileStorage.NovaChave(tenantId, escopo, arquivo.FileName, id);
 

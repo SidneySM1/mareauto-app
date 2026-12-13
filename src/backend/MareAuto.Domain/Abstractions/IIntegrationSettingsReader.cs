@@ -38,7 +38,20 @@ public sealed record IntegrationSnapshot<TConfig, TSecrets>(
     where TConfig : class
     where TSecrets : class;
 
-/// <summary>Nomes dos 11 providers (INTEGRACOES §0), para ninguém digitar a string solta.</summary>
+/// <summary>
+/// Nomes dos providers que o sistema conhece (INTEGRACOES §0), para ninguém digitar a string solta:
+/// os 9 que a oficina configura na tela, mais a <see cref="Meta"/>, que é da plataforma e não tem
+/// card (o nome continua aqui porque o roteador de WhatsApp e o log o escrevem).
+///
+/// <para>
+/// <b>Não há mais <c>Storage</c> nem <c>Email</c></b> (13/12/2026): armazenamento de arquivos e
+/// e-mail passaram a ser configuração de PLATAFORMA, lidos do ambiente, pelo mesmo motivo da Meta
+/// — configurar bucket pede usuário IAM e política, configurar e-mail pede domínio verificado, e
+/// nada disso é trabalho de uma oficina mecânica. Banco antigo pode ter linha de
+/// <c>integration_settings</c> com esses dois nomes; ela é ignorada por quem lê (a lista da tela
+/// vem do catálogo, não do banco) e é apagada pela migration <c>IntegracoesDaPlataforma</c>.
+/// </para>
+/// </summary>
 public static class IntegrationProviders
 {
     public const string Uazapi = "uazapi";
@@ -58,12 +71,10 @@ public static class IntegrationProviders
     public const string Fipe = "fipe";
     public const string Images = "images";
     public const string Pix = "pix";
-    public const string Storage = "storage";
-    public const string Email = "email";
     public const string Fiscal = "fiscal";
     public const string Webhooks = "webhooks";
     public const string WebPush = "webpush";
 
     public static readonly IReadOnlyList<string> Todos =
-        [Uazapi, Meta, KyLlm, Plate, Fipe, Images, Pix, Storage, Email, Fiscal, Webhooks, WebPush];
+        [Uazapi, Meta, KyLlm, Plate, Fipe, Images, Pix, Fiscal, Webhooks, WebPush];
 }

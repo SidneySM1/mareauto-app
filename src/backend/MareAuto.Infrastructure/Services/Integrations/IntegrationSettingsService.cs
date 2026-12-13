@@ -67,7 +67,9 @@ public sealed class IntegrationSettingsService
 
         var porProvider = linhas.ToDictionary(l => l.Provider, StringComparer.OrdinalIgnoreCase);
 
-        // Sempre os 11 cards, na ordem da tela — provider sem linha aparece "Não configurada".
+        // Sempre os 9 cards, na ordem da tela — provider sem linha aparece "Não configurada".
+        // A lista vem do CATÁLOGO, não do banco: linha de provider que saiu do catálogo (`meta`,
+        // `storage`, `email`) simplesmente não vira card, sem caso especial nenhum.
         return ProvedoresDeIntegracao.Todos
             .Select(p => Montar(p, porProvider.GetValueOrDefault(p.Provider)))
             .ToList();

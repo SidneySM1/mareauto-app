@@ -4,11 +4,19 @@ using MareAuto.Domain.Abstractions;
 namespace MareAuto.Infrastructure.Services.Integrations;
 
 /// <summary>
-/// Metadados dos 11 cards de integração que a OFICINA configura (INTEGRACOES §0; PLANO §6 decisão
-/// 40 — a WhatsApp Cloud API da Meta saiu da lista por ser da plataforma): rótulo, dica,
-/// quais campos são segredo e se já está disponível ou é "em breve". Fonte única para o
-/// <c>GET /api/integracoes</c>, para a validação do <c>PUT</c> e para o seed.
+/// Metadados dos 9 cards de integração que a OFICINA configura (INTEGRACOES §0; PLANO §6 decisão
+/// 40): rótulo, dica, quais campos são segredo e se já está disponível ou é "em breve". Fonte
+/// única para o <c>GET /api/integracoes</c>, para a validação do <c>PUT</c> e para o seed.
 /// <c>CamposUrl</c> são os campos de configuração que precisam ser URL https pública.
+///
+/// <para>
+/// Três coisas que eram card e hoje são da PLATAFORMA, lidas do ambiente: a WhatsApp Cloud API da
+/// Meta (12/12/2026) e, pelo mesmo motivo, o armazenamento de arquivos e o e-mail (13/12/2026).
+/// O critério é sempre o mesmo — se configurar exige coisa que ninguém numa oficina mecânica faz
+/// (criar usuário IAM com política de bucket, verificar domínio no SES, aprovar template na Meta),
+/// então não é escolha da oficina: é trabalho de quem hospeda, e deixar o campo na tela só garante
+/// que ele fique vazio e o sistema fique sem foto, sem e-mail e sem WhatsApp oficial.
+/// </para>
 /// </summary>
 public sealed record ProviderInfo(
     string Provider,
@@ -56,13 +64,24 @@ public static class ProvedoresDeIntegracao
             + "com Asaas ou Stripe a oficina cobra pelos três meios e a baixa é automática quando o dinheiro cai.",
             ["asaasApiKey", "asaasWebhookToken", "stripeSecretKey", "stripeWebhookSecret"], true, []),
 
-        new(IntegrationProviders.Storage, "Armazenamento de arquivos",
-            "Onde ficam as fotos e os documentos: no disco do servidor ou num bucket compatível com S3.",
-            ["accessKey", "secretKey"], true, ["endpoint", "publicBaseUrl"]),
-
-        new(IntegrationProviders.Email, "E-mail (SMTP)",
-            "Convite da equipe, recuperação de senha e alertas críticos por e-mail.",
-            ["senha"], true, []),
+        // Não há card de ARMAZENAMENTO DE ARQUIVOS nem de E-MAIL (SMTP), e isso é decisão de
+        // produto (13/12/2026), o mesmo caminho que a Meta tinha acabado de tomar.
+        //
+        // Apontar o armazenamento para um bucket pede criar usuário IAM e escrever política de
+        // bucket; mandar e-mail pede domínio verificado no provedor (registro DNS, DKIM) para a
+        // mensagem não cair no spam. Ninguém numa oficina mecânica faz nenhuma das duas — e
+        // enquanto não fizesse, o campo ficaria vazio na tela e o sistema ficaria SEM FOTO e SEM
+        // CONVITE DE EQUIPE, que é o pior resultado possível de oferecer a escolha.
+        //
+        // As duas passam a ser da PLATAFORMA, lidas do ambiente: `Storage:*` (quem monta é
+        // `S3FileStorage.DaConfiguracao`, com o `LocalFileStorage` como padrão quando não há
+        // bucket) e a seção de e-mail do servidor. Sem card, o `PUT /api/integracoes/storage`
+        // responde 404 e nenhum dos dois aparece na listagem — que é exatamente o que se quer.
+        //
+        // Observação que vale registrar: o card de armazenamento NUNCA mandou no armazenamento de
+        // verdade. A escolha Local/S3 já vinha do ambiente desde sempre (ver `IntegracoesModule`);
+        // o formulário por oficina gravava um `ConfigJson` que nada lia. Tirá-lo da tela é também
+        // parar de prometer um efeito que o clique não tinha.
 
         new(IntegrationProviders.Webhooks, "Webhooks de saída",
             "Avisa outro sistema quando algo acontece na oficina, com assinatura HMAC-SHA256.",
@@ -246,36 +265,18 @@ public sealed class PixSecrets
     public string? StripeWebhookSecret { get; set; }
 }
 
-public sealed class StorageConfig
-{
-    /// <summary><c>Local</c> ou <c>S3</c>.</summary>
-    public string Provider { get; set; } = "Local";
-    public int MaxUploadMb { get; set; } = 10;
-    public string? Bucket { get; set; }
-    public string? Endpoint { get; set; }
-    public string? Region { get; set; }
-    public string? PublicBaseUrl { get; set; }
-}
-
-public sealed class StorageSecrets
-{
-    public string? AccessKey { get; set; }
-    public string? SecretKey { get; set; }
-}
-
-public sealed class EmailConfig
-{
-    public string? Host { get; set; }
-    public int Porta { get; set; } = 587;
-    public bool Tls { get; set; } = true;
-    public string? Usuario { get; set; }
-    public string? Remetente { get; set; }
-}
-
-public sealed class EmailSecrets
-{
-    public string? Senha { get; set; }
-}
+// ───────────── Armazenamento de arquivos e e-mail: NÃO há classes aqui ─────────────
+// Não existem `StorageConfig`/`StorageSecrets` nem `EmailConfig`/`EmailSecrets`, de propósito: as
+// duas são configuração de PLATAFORMA e vivem no ambiente do servidor, como a Meta.
+//
+// Armazenamento: seção `Storage` (`Storage__Provider`, `Storage__Bucket`, `Storage__Endpoint`,
+// `Storage__AccessKey`, `Storage__SecretKey`, `Storage__PublicBaseUrl`, `Storage__MaxUploadMb`) —
+// quem lê é `S3FileStorage.DaConfiguracao`, e sem bucket completo fica o `LocalFileStorage`. Era
+// daí que o armazenamento já vinha mesmo quando havia card; o `ConfigJson` por oficina era enfeite.
+//
+// E-mail: também do ambiente. Pedir bucket a uma oficina é pedir usuário IAM e política; pedir
+// SMTP é pedir domínio verificado com DKIM. Nenhuma das duas é trabalho de quem conserta carro, e
+// o resultado de oferecer a escolha era o sistema ficar sem foto e sem convite de equipe.
 
 public sealed class WebhooksConfig
 {

@@ -1,9 +1,6 @@
-using System.Globalization;
 using System.Net;
-using System.Security.Cryptography;
-using System.Text;
 using MareAuto.Domain.Abstractions;
-using Microsoft.Extensions.Configuration;
+using MareAuto.Infrastructure.Services.Aws;
 
 namespace MareAuto.Infrastructure.Services.Storage;
 
@@ -11,6 +8,7 @@ namespace MareAuto.Infrastructure.Services.Storage;
 /// <see cref="IFileStorage"/> em bucket compatível com S3 (INTEGRACOES §8): MinIO, Cloudflare R2,
 /// Backblaze B2, AWS. Assinatura SigV4 feita à mão com <c>HttpClient</c> — de propósito: o AWS SDK
 /// traria dezenas de pacotes para quatro operações (PUT, GET, HEAD, DELETE) e uma URL pré-assinada.
+/// A mecânica da assinatura mora em <see cref="AssinaturaSigV4"/>, compartilhada com o SES.
 ///
 /// Caminho de acesso: estilo path (<c>{endpoint}/{bucket}/{key}</c>), que é o que MinIO e R2 aceitam
 /// sempre. <see cref="GetUrl"/> devolve URL pré-assinada (padrão 1 h; a mídia que vai para a uazapi
@@ -23,7 +21,7 @@ public sealed class S3FileStorage : IFileStorage
     public static readonly TimeSpan TtlMaximo = TimeSpan.FromDays(7);
 
     private const string ServicoS3 = "s3";
-    private const string CorpoVazioSha256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+    private const string CorpoVazioSha256 = AssinaturaSigV4.CorpoVazioSha256;
 
     private readonly IHttpClientFactory _http;
     private readonly string _endpoint;
@@ -45,20 +43,10 @@ public sealed class S3FileStorage : IFileStorage
         _secretKey = secretKey;
     }
 
-    /// <summary>Monta a partir da configuração (<c>Storage:*</c>) ou devolve <c>null</c> quando falta algo.</summary>
-    public static S3FileStorage? DaConfiguracao(IConfiguration cfg, IHttpClientFactory http)
-    {
-        if (!"S3".Equals(cfg["Storage:Provider"], StringComparison.OrdinalIgnoreCase)) return null;
-
-        var endpoint = cfg["Storage:Endpoint"];
-        var bucket = cfg["Storage:Bucket"];
-        var access = cfg["Storage:AccessKey"];
-        var secret = cfg["Storage:SecretKey"];
-        if (string.IsNullOrWhiteSpace(endpoint) || string.IsNullOrWhiteSpace(bucket)
-            || string.IsNullOrWhiteSpace(access) || string.IsNullOrWhiteSpace(secret)) return null;
-
-        return new S3FileStorage(http, endpoint, bucket, cfg["Storage:Region"] ?? "us-east-1", access, secret);
-    }
+    // Não existe mais um `DaConfiguracao(IConfiguration)` aqui: quem monta este objeto é o
+    // `ArmazenamentoDoAmbiente`, a partir da `ConfiguracaoDaAws` (`Aws__*`). Havia uma fábrica que
+    // lia `Storage:Provider`/`Storage:Bucket`/`Storage:AccessKey`, e com ela o bucket tinha duas
+    // fontes de verdade — a do ambiente e a do card de Integrações, que gravava no banco.
 
     public string Provider => "S3";
 
@@ -76,7 +64,7 @@ public sealed class S3FileStorage : IFileStorage
             Content = new ByteArrayContent(bytes),
         };
         req.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(TipoValido(contentType));
-        Assinar(req, Sha256Hex(bytes));
+        Assinar(req, AssinaturaSigV4.Sha256Hex(bytes));
 
         using var resp = await _http.CreateClient(HttpClientName).SendAsync(req, ct);
         if (!resp.IsSuccessStatusCode)
@@ -132,9 +120,9 @@ public sealed class S3FileStorage : IFileStorage
         if (validade > TtlMaximo) validade = TtlMaximo;
 
         var agora = DateTime.UtcNow;
-        var carimbo = agora.ToString("yyyyMMddTHHmmssZ", CultureInfo.InvariantCulture);
-        var dia = agora.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
-        var escopo = $"{dia}/{_region}/{ServicoS3}/aws4_request";
+        var carimbo = AssinaturaSigV4.Carimbo(agora);
+        var dia = AssinaturaSigV4.Dia(agora);
+        var escopo = AssinaturaSigV4.Escopo(dia, _region, ServicoS3);
 
         var uri = new Uri(Url(key));
         var query = string.Join('&',
@@ -146,14 +134,13 @@ public sealed class S3FileStorage : IFileStorage
 
         var canonica = string.Join('\n',
             "GET",
-            CaminhoCanonico(uri),
+            AssinaturaSigV4.CaminhoCanonico(uri),
             query,
             $"host:{uri.Host}{(uri.IsDefaultPort ? string.Empty : ":" + uri.Port)}\n",
             "host",
             "UNSIGNED-PAYLOAD");
 
-        var paraAssinar = string.Join('\n', "AWS4-HMAC-SHA256", carimbo, escopo, Sha256Hex(Encoding.UTF8.GetBytes(canonica)));
-        var assinatura = Hex(Hmac(ChaveDeAssinatura(dia), paraAssinar));
+        var assinatura = AssinaturaSigV4.Assinar(canonica, carimbo, escopo, dia, _region, ServicoS3, _secretKey);
 
         return $"{uri.AbsoluteUri}?{query}&X-Amz-Signature={assinatura}";
     }
@@ -163,49 +150,8 @@ public sealed class S3FileStorage : IFileStorage
 
     // ───────────────────────── SigV4 (header) ─────────────────────────
 
-    private void Assinar(HttpRequestMessage req, string corpoSha256)
-    {
-        var uri = req.RequestUri!;
-        var agora = DateTime.UtcNow;
-        var carimbo = agora.ToString("yyyyMMddTHHmmssZ", CultureInfo.InvariantCulture);
-        var dia = agora.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
-        var escopo = $"{dia}/{_region}/{ServicoS3}/aws4_request";
-        var host = uri.IsDefaultPort ? uri.Host : $"{uri.Host}:{uri.Port}";
-
-        req.Headers.TryAddWithoutValidation("x-amz-content-sha256", corpoSha256);
-        req.Headers.TryAddWithoutValidation("x-amz-date", carimbo);
-        req.Headers.Host = host;
-
-        const string assinados = "host;x-amz-content-sha256;x-amz-date";
-        var canonica = string.Join('\n',
-            req.Method.Method,
-            CaminhoCanonico(uri),
-            string.Empty,
-            $"host:{host}",
-            $"x-amz-content-sha256:{corpoSha256}",
-            $"x-amz-date:{carimbo}",
-            string.Empty,
-            assinados,
-            corpoSha256);
-
-        var paraAssinar = string.Join('\n', "AWS4-HMAC-SHA256", carimbo, escopo, Sha256Hex(Encoding.UTF8.GetBytes(canonica)));
-        var assinatura = Hex(Hmac(ChaveDeAssinatura(dia), paraAssinar));
-
-        req.Headers.TryAddWithoutValidation("Authorization",
-            $"AWS4-HMAC-SHA256 Credential={_accessKey}/{escopo}, SignedHeaders={assinados}, Signature={assinatura}");
-    }
-
-    private byte[] ChaveDeAssinatura(string dia)
-    {
-        var k = Hmac(Encoding.UTF8.GetBytes("AWS4" + _secretKey), dia);
-        k = Hmac(k, _region);
-        k = Hmac(k, ServicoS3);
-        return Hmac(k, "aws4_request");
-    }
-
-    /// <summary>Cada segmento do caminho codificado individualmente (a barra não é escapada).</summary>
-    private static string CaminhoCanonico(Uri uri) =>
-        "/" + string.Join('/', uri.AbsolutePath.TrimStart('/').Split('/').Select(Uri.EscapeDataString));
+    private void Assinar(HttpRequestMessage req, string corpoSha256) =>
+        AssinaturaSigV4.AssinarComCabecalho(req, corpoSha256, ServicoS3, _region, _accessKey, _secretKey);
 
     private string Url(string key) => $"{_endpoint}/{_bucket}/{key}";
 
@@ -217,11 +163,4 @@ public sealed class S3FileStorage : IFileStorage
 
     private static string TipoValido(string? contentType) =>
         string.IsNullOrWhiteSpace(contentType) ? "application/octet-stream" : contentType;
-
-    private static byte[] Hmac(byte[] chave, string dados) =>
-        HMACSHA256.HashData(chave, Encoding.UTF8.GetBytes(dados));
-
-    private static string Sha256Hex(byte[] dados) => Hex(SHA256.HashData(dados));
-
-    private static string Hex(byte[] dados) => Convert.ToHexStringLower(dados);
 }

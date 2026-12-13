@@ -8,10 +8,14 @@ using Microsoft.EntityFrameworkCore;
 namespace MareAuto.Infrastructure.Data.Seed;
 
 /// <summary>
-/// Seed do módulo <c>integracoes</c> (PLANO §4.1): **as 11 linhas de <c>IntegrationSetting</c>
-/// vazias em todo provisionamento**, para a tela ter os 11 cards sem nenhum caso especial de
+/// Seed do módulo <c>integracoes</c> (PLANO §4.1): **as 9 linhas de <c>IntegrationSetting</c>
+/// vazias em todo provisionamento**, para a tela ter os 9 cards sem nenhum caso especial de
 /// "linha não existe", e no tenant demo a chave de teste do KyLLM (<c>kyllm_test_demo</c>, que não
 /// gasta crédito) com a uazapi vazia.
+///
+/// Nove, e não onze: <c>storage</c> e <c>email</c> saíram do catálogo em 13/12/2026 por serem
+/// configuração de plataforma (ver <c>ProvedoresDeIntegracao</c>). O número vem do catálogo, então
+/// este arquivo não precisa saber disso — mas quem contar linha no banco precisa.
 ///
 /// Idempotente: roda a cada arranque com <c>Seed:Demo=true</c> e só acrescenta o que falta.
 /// </summary>
@@ -40,7 +44,9 @@ public static partial class SeedData
                 TenantId = tenantId,
                 Provider = p.Provider,
                 // FIPE e imagens nascem ligados: funcionam sem chave e sem custo (INTEGRACOES §4–5).
-                Enabled = p.Provider is IntegrationProviders.Fipe or IntegrationProviders.Images or IntegrationProviders.Storage,
+                // O armazenamento também nascia ligado; hoje ele não é card nenhum — é a plataforma
+                // que diz onde o arquivo mora, e não há toggle a ligar.
+                Enabled = p.Provider is IntegrationProviders.Fipe or IntegrationProviders.Images,
                 ConfigJson = ConfiguracaoPadrao(p.Provider),
                 Status = IntegrationStatus.Unknown,
             });
@@ -96,8 +102,6 @@ public static partial class SeedData
         IntegrationProviders.Fipe => JsonSerializer.Serialize(new FipeConfig(), JsonIntegracoes),
         IntegrationProviders.Images => JsonSerializer.Serialize(new ImagesConfig(), JsonIntegracoes),
         IntegrationProviders.Pix => JsonSerializer.Serialize(new PixConfig(), JsonIntegracoes),
-        IntegrationProviders.Storage => JsonSerializer.Serialize(new StorageConfig(), JsonIntegracoes),
-        IntegrationProviders.Email => JsonSerializer.Serialize(new EmailConfig(), JsonIntegracoes),
         IntegrationProviders.Webhooks => JsonSerializer.Serialize(new WebhooksConfig(), JsonIntegracoes),
         _ => "{}",
     };

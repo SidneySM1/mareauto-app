@@ -8,6 +8,7 @@ using MareAuto.Domain.Events;
 using MareAuto.Infrastructure.Data;
 using MareAuto.Infrastructure.Data.Seed;
 using MareAuto.Infrastructure.Services.Common;
+using MareAuto.Infrastructure.Services.Email;
 using Microsoft.EntityFrameworkCore;
 
 namespace MareAuto.API.Endpoints.Auth;
@@ -28,7 +29,7 @@ public sealed class AdminEndpoints : IEndpointModule
     }
 
     private static async Task<IResult> CriarTenant(NovoTenantRequest req, AppDbContext db, IUnitOfWork uow, IActivityLogger log,
-        IConfiguration cfg, HttpContext ctx, CancellationToken ct)
+        IConfiguration cfg, EntregaDeAcessoPorEmail entrega, HttpContext ctx, CancellationToken ct)
     {
         if (!ChaveValida(ctx, cfg))
             return Erros.Unauthorized("Chave de administração inválida.", Erros.Codigos.AdminKeyInvalida);
@@ -69,6 +70,12 @@ public sealed class AdminEndpoints : IEndpointModule
         log.Log(r.Tenant.Id, null, ActivityLogger.AtorSistema, "Tenant", r.Tenant.Id, "tenant.provisionado",
             new { nome = r.Tenant.Name, slug = r.Tenant.Slug, ownerEmail = r.Owner.Email, ip = Usuario.Ip(ctx) }, highlight: true);
         await uow.CommitAsync(ct);
+
+        // Depois do commit: o convite do dono vale só com o hash gravado. A resposta continua
+        // trazendo o link porque quem provisiona precisa dele quando o e-mail não sai — e, sem SES,
+        // é o log que guarda o motivo.
+        await entrega.ConviteDeEquipeAsync(r.Owner.Email, r.Owner.Name, r.Tenant.NomeExibicao,
+            Rotulos.Papel(r.Owner.Role), conviteUrl, expira, ct);
 
         return Results.Created($"/api/admin/tenants/{r.Tenant.Id}",
             new NovoTenantResponse(r.Tenant.Id, r.Tenant.Slug, conviteUrl, expira));

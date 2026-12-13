@@ -66,31 +66,84 @@ public sealed class IntegrationSettingsServiceTests : IDisposable
     // ── Lista ───────────────────────────────────────────────────────────────
 
     [Fact]
-    public async Task Lista_sempre_traz_os_onze_cards_mesmo_sem_linha_no_banco()
+    public async Task Lista_sempre_traz_os_nove_cards_mesmo_sem_linha_no_banco()
     {
         var (db, servico) = Abrir();
         using (db)
         {
             var lista = await servico.ListarAsync(_tenantId, default);
 
-            // ONZE de novo desde 12/12/2026: `meta` (WhatsApp oficial) entrou como card e SAIU no
-            // mesmo dia. O número do WhatsApp oficial é da PLATAFORMA — o mesmo para todas as
-            // oficinas, com os templates aprovados uma vez na conta da Meta de quem hospeda —, e
-            // configurá-lo pede id de número, token de usuário de sistema, app secret e verify
-            // token: ninguém numa oficina mecânica faz isso. Virou configuração de ambiente
-            // (`ConfiguracaoDaMeta`), e o `PUT /api/integracoes/meta` agora responde 404 de
-            // propósito.
+            // NOVE desde 13/12/2026. Três coisas que já foram card hoje são da PLATAFORMA, lidas
+            // do ambiente, e saíram daqui pelo MESMO critério: configurar cada uma exige trabalho
+            // que ninguém numa oficina mecânica faz.
+            //
+            //  · `meta`    — id de número, token de usuário de sistema, app secret, verify token,
+            //                e o número é UM SÓ para todos os tenants (12/12/2026).
+            //  · `storage` — usuário IAM e política de bucket. E o card nem mandava: a escolha
+            //                Local/S3 sempre veio do ambiente (`IntegracoesModule`).
+            //  · `email`   — domínio verificado com DKIM no provedor, senão a mensagem vira spam.
             //
             // O número cravado é o ponto: ele obriga quem mexe no catálogo a passar por aqui.
             // Provedor que falta na lista faz o PUT da tela responder 404 "Integração não
             // encontrada" e a tela não salva nada; provedor que sobra aparece como card que a
             // oficina não deveria nem ver.
-            Assert.Equal(11, lista.Count);
+            Assert.Equal(9, lista.Count);
             Assert.DoesNotContain(lista, v => v.Provider == IntegrationProviders.Meta);
+            Assert.DoesNotContain(lista, v => v.Provider is "storage" or "email");
             Assert.All(lista, v => Assert.False(v.Enabled));
             Assert.All(lista, v => Assert.Equal(IntegrationStatus.Unknown, v.Status));
             Assert.Contains(lista, v => v.Provider == IntegrationProviders.Uazapi);
             Assert.Contains(lista, v => v.Provider == IntegrationProviders.Fiscal && !v.Disponivel);
+        }
+    }
+
+    /// <summary>
+    /// Banco EXISTENTE (inclusive a produção) tem linha de <c>storage</c> e de <c>email</c>, com
+    /// segredo cifrado, gravada quando aquilo ainda era card. A migration
+    /// <c>IntegracoesDaPlataforma</c> apaga essas linhas, mas uma base que ainda não migrou — ou
+    /// um backup restaurado — vai chegar com elas. Nada pode quebrar por causa disso: a lista vem
+    /// do catálogo, o GET responde 404 e o PUT responde 404.
+    /// </summary>
+    [Fact]
+    public async Task Linha_orfa_de_provider_que_saiu_do_catalogo_nao_quebra_nem_aparece()
+    {
+        var (db, servico) = Abrir();
+        using (db)
+        {
+            db.IntegrationSettings.Add(new IntegrationSetting
+            {
+                TenantId = _tenantId,
+                Provider = "storage",
+                Enabled = true,
+                ConfigJson = """{"provider":"S3","bucket":"mare-auto"}""",
+                SecretsEncrypted = _cripto.Encrypt("""{"accessKey":"AKIA000","secretKey":"s3cr3t"}"""),
+                SecretHints = """{"accessKey":"A000"}""",
+            });
+            db.IntegrationSettings.Add(new IntegrationSetting
+            {
+                TenantId = _tenantId,
+                Provider = "email",
+                Enabled = true,
+                ConfigJson = """{"host":"smtp.exemplo.com","remetente":"oficina@exemplo.com"}""",
+            });
+            await db.SaveChangesAsync();
+
+            var lista = await servico.ListarAsync(_tenantId, default);
+
+            // A linha existe no banco e NÃO virou card: a tela não oferece o que ninguém deveria
+            // configurar, e nenhum caso especial foi preciso para isso.
+            Assert.Equal(9, lista.Count);
+            Assert.DoesNotContain(lista, v => v.Provider is "storage" or "email");
+
+            // O detalhe também não abre — é o 404 que o `GET`/`PUT /api/integracoes/storage` devolve.
+            Assert.Null(await servico.ObterAsync(_tenantId, "storage", default));
+            Assert.Null(await servico.ObterAsync(_tenantId, "email", default));
+
+            // E o leitor responde "não configurado" em vez de lançar, mesmo com a linha ligada e
+            // com todos os campos que a versão antiga exigia.
+            var reader = new IntegrationSettingsReader(db, _cripto, new MemoryCache(new MemoryCacheOptions()));
+            Assert.False(reader.IsConfigured(_tenantId, "storage"));
+            Assert.False(reader.IsConfigured(_tenantId, "email"));
         }
     }
 
@@ -393,7 +446,7 @@ public sealed class IntegrationSettingsServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task Seed_cria_as_onze_linhas_e_e_idempotente()
+    public async Task Seed_cria_as_nove_linhas_e_e_idempotente()
     {
         using var db = Novo();
         await MareAuto.Infrastructure.Data.Seed.SeedData.SeedIntegracoesAsync(db, _tenantId, default);
@@ -402,14 +455,20 @@ public sealed class IntegrationSettingsServiceTests : IDisposable
         var linhas = await db.IntegrationSettings.IgnoreQueryFilters()
             .Where(s => s.TenantId == _tenantId).ToListAsync();
 
-        // ONZE, e não doze: a Meta saiu do catálogo por ser configuração de PLATAFORMA (ambiente,
-        // `ConfiguracaoDaMeta`) e portanto não ganha linha de `IntegrationSetting` por oficina.
-        // O número cravado existe para obrigar quem mexer no catálogo a passar por este teste.
-        Assert.Equal(11, linhas.Count);
-        Assert.Equal(11, linhas.Select(l => l.Provider).Distinct().Count());
+        // NOVE: `meta`, `storage` e `email` são configuração de PLATAFORMA (ambiente) e portanto
+        // não ganham linha de `IntegrationSetting` por oficina. O número cravado existe para
+        // obrigar quem mexer no catálogo a passar por este teste.
+        //
+        // Provisionamento NOVO não grava mais `storage`/`email`; base antiga tem as linhas e a
+        // migration `IntegracoesDaPlataforma` as apaga (ver `Linha_orfa_…` para o que acontece
+        // enquanto não apagou).
+        Assert.Equal(9, linhas.Count);
+        Assert.Equal(9, linhas.Select(l => l.Provider).Distinct().Count());
         Assert.DoesNotContain(linhas, l => l.Provider == IntegrationProviders.Meta);
-        // FIPE, imagens e armazenamento funcionam sem chave: nascem ligados.
+        Assert.DoesNotContain(linhas, l => l.Provider is "storage" or "email");
+        // FIPE e imagens funcionam sem chave: nascem ligados.
         Assert.True(linhas.Single(l => l.Provider == IntegrationProviders.Fipe).Enabled);
+        Assert.True(linhas.Single(l => l.Provider == IntegrationProviders.Images).Enabled);
         Assert.False(linhas.Single(l => l.Provider == IntegrationProviders.Uazapi).Enabled);
     }
 

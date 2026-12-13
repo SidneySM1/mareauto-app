@@ -5,9 +5,9 @@ using MareAuto.Domain.Abstractions;
 using MareAuto.Domain.Entities;
 using MareAuto.Domain.Events;
 using MareAuto.Infrastructure.Data;
+using MareAuto.Infrastructure.Services.Email;
 using MareAuto.Infrastructure.Services.Security;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Hosting;
 
 namespace MareAuto.API.Endpoints.Auth;
 
@@ -184,7 +184,7 @@ public sealed class AuthEndpoints : IEndpointModule
     // ───────────────────────── Recuperação de senha ─────────────────────────
 
     private static async Task<IResult> RecuperarSenha(RecuperarSenhaRequest req, AppDbContext db, IPasswordService senhas, IUnitOfWork uow,
-        IActivityLogger log, IConfiguration cfg, IHostEnvironment env, ILogger<AuthEndpoints> logger, CancellationToken ct)
+        IActivityLogger log, IConfiguration cfg, EntregaDeAcessoPorEmail entrega, CancellationToken ct)
     {
         var email = req.Email?.Trim().ToLowerInvariant();
         // Sempre 204: não revela se o e-mail existe (API §1).
@@ -198,6 +198,10 @@ public sealed class AuthEndpoints : IEndpointModule
         var tenantIds = usuarios.Select(u => u.TenantId).Distinct().ToList();
         var tenants = await db.Tenants.Where(t => tenantIds.Contains(t.Id) && t.IsActive).ToDictionaryAsync(t => t.Id, ct);
 
+        // O mesmo e-mail pode ter conta em duas oficinas: sai um link por oficina, cada um dizendo
+        // de qual é. A entrega fica para depois do commit — ver a chamada lá embaixo.
+        var paraEnviar = new List<(string Email, string Nome, string Oficina, string Link, DateTime Expira)>();
+
         foreach (var u in usuarios)
         {
             if (!tenants.TryGetValue(u.TenantId, out var tenant)) continue;
@@ -209,13 +213,20 @@ public sealed class AuthEndpoints : IEndpointModule
             var link = $"{BaseDoApp(cfg)}/redefinir-senha/{token}";
             db.AddEvent(new TeamPasswordResetEvent(tenant.Id, u.Id, u.Name, u.Email, link, expira, tenant.NomeExibicao));
             log.Log(tenant.Id, u.Id, u.Name, "AppUser", u.Id, "usuario.recuperacao_solicitada");
-
-            // Sem e-mail/WhatsApp configurados na Fase 0, o link só existe no log de desenvolvimento.
-            if (env.IsDevelopment())
-                logger.LogInformation("Link de redefinição de senha para {Email}: {Link}", u.Email, link);
+            paraEnviar.Add((u.Email, u.Name, tenant.NomeExibicao, link, expira));
         }
 
         await uow.CommitAsync(ct);
+
+        // DEPOIS do commit, e nunca antes: o hash do token só vale quando está gravado, e um e-mail
+        // que chega na frente leva a pessoa a um link que o banco ainda não conhece.
+        //
+        // A resposta é 204 de qualquer jeito — enviado, falhado ou sem SES. Dizer "não conseguimos
+        // enviar" aqui contaria que aquele e-mail existe no sistema, que é exatamente o que o 204
+        // genérico esconde. Quando não sai, o link vai para o log com o motivo (ver a entrega).
+        foreach (var (destinatario, nome, oficina, link, expira) in paraEnviar)
+            await entrega.RecuperacaoDeSenhaAsync(destinatario, nome, oficina, link, expira, ct);
+
         return Results.NoContent();
     }
 

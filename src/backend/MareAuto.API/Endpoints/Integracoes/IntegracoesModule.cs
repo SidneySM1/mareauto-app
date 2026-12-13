@@ -15,9 +15,7 @@ namespace MareAuto.API.Endpoints.Integracoes;
 
 /// <summary>
 /// Registro de DI do módulo <c>integracoes</c> (PLANO §3). O integrador chama
-/// <c>services.AddIntegracoes()</c> em <c>Program.cs</c> — depois de <c>AddFundacao</c>, porque a
-/// escolha de armazenamento (S3) substitui de propósito o <c>LocalFileStorage</c> da fundação
-/// quando <c>Storage:Provider=S3</c> está configurado.
+/// <c>services.AddIntegracoes()</c> em <c>Program.cs</c>, depois de <c>AddFundacao</c>.
 ///
 /// Clientes HTTP nomeados com os timeouts de INTEGRACOES §11 e
 /// <c>AllowAutoRedirect=false</c> em tudo que leva URL informada pelo usuário (NF-05).
@@ -105,20 +103,17 @@ public static class IntegracoesModule
         services.AddScoped<IPaymentChargeProvider, AsaasChargeProvider>();
         services.AddScoped<IPaymentChargeProvider, StripeChargeProvider>();
 
-        // ── Armazenamento ───────────────────────────────────────────────────
-        // A fundação registra LocalFileStorage. Só substituímos quando o ambiente pede S3 e tem
-        // tudo preenchido: sem isso, nada muda (e o upload não para por configuração incompleta).
-        services.AddSingleton<IFileStorage>(sp =>
-        {
-            var cfg = sp.GetRequiredService<IConfiguration>();
-            var s3 = S3FileStorage.DaConfiguracao(cfg, sp.GetRequiredService<IHttpClientFactory>());
-            return s3 ?? (IFileStorage)new LocalFileStorage(cfg, sp.GetService<IHostEnvironment>());
-        });
-
+        // ── Armazenamento: NÃO é mais daqui ─────────────────────────────────
+        // O bucket é da plataforma, lido do ambiente (`Aws__*`), e quem escolhe entre S3 e disco é
+        // a fundação (`FundacaoModule` → `ArmazenamentoDoAmbiente.Escolher`). Este módulo só
+        // configura o cliente HTTP "s3" lá em cima. O que ficava aqui era um segundo registro de
+        // `IFileStorage` que vencia o da fundação pela ORDEM das chamadas em Program.cs — e lia
+        // `Storage:Provider`/`Storage:Bucket`, uma fonte de verdade a mais.
+        //
         // ── Worker de saúde (INT-08) ────────────────────────────────────────
         services.AddHostedService<IntegrationHealthWorker>();
 
-        // ── Seed: as 11 linhas em todo provisionamento; chave de teste no demo ──
+        // ── Seed: as 9 linhas em todo provisionamento; chave de teste no demo ──
         SeedData.PorTenant.Add(SeedData.SeedIntegracoesAsync);
         var cripto = cfg is null ? null : new EncryptionService(cfg);
         SeedData.Demo.Add((db, tenantId, ct) => SeedData.SeedIntegracoesDemoAsync(db, tenantId, cripto, ct));

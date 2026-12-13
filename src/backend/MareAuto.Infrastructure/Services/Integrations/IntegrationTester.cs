@@ -4,7 +4,6 @@ using MareAuto.Domain.Abstractions;
 using MareAuto.Domain.Enums;
 using MareAuto.Infrastructure.Services.Ai;
 using MareAuto.Infrastructure.Services.Payments;
-using MareAuto.Infrastructure.Services.Storage;
 using MareAuto.Infrastructure.Services.Uazapi;
 using Microsoft.Extensions.Logging;
 
@@ -26,12 +25,14 @@ public sealed class IntegrationTester
     private readonly IKyLlmClient _ia;
     private readonly IIntegrationSettingsReader _config;
     private readonly IPixPayloadBuilder _pix;
-    private readonly IFileStorage _storage;
     private readonly IHttpClientFactory _http;
     private readonly ILogger<IntegrationTester> _log;
 
+    // Não há `IFileStorage` aqui desde 13/12/2026: o único teste que o usava era o do card de
+    // armazenamento, e esse card saiu da tela (configuração de plataforma). Manter a dependência
+    // só para não mexer na assinatura seria guardar um ponteiro para nada.
     public IntegrationTester(IWhatsAppSender whats, IKyLlmClient ia, IIntegrationSettingsReader config,
-        IPixPayloadBuilder pix, IFileStorage storage, IHttpClientFactory http, ILogger<IntegrationTester> log)
+        IPixPayloadBuilder pix, IHttpClientFactory http, ILogger<IntegrationTester> log)
     {
         // `_whats` é o provedor de SESSÃO (a uazapi é a última registrada de propósito — ver o
         // comentário da ordem em `IntegracoesModule`), e é dele que este testador precisa: o único
@@ -43,7 +44,6 @@ public sealed class IntegrationTester
         _ia = ia;
         _config = config;
         _pix = pix;
-        _storage = storage;
         _http = http;
         _log = log;
     }
@@ -65,8 +65,12 @@ public sealed class IntegrationTester
                 IntegrationProviders.Fipe => await TestarFipeAsync(ct),
                 IntegrationProviders.Images => await TestarImagensAsync(tenantId, ct),
                 IntegrationProviders.Pix => await TestarPixAsync(tenantId, ct),
-                IntegrationProviders.Storage => await TestarArmazenamentoAsync(ct),
-                IntegrationProviders.Email => await TestarEmailAsync(tenantId, ct),
+                // Nem armazenamento nem e-mail têm caso aqui (13/12/2026): saíram do catálogo por
+                // serem configuração de PLATAFORMA, logo não têm card, não têm PUT e não têm botão
+                // "Testar" — mesma situação da Meta. Gravar um arquivo de diagnóstico e conferir
+                // SMTP continua sendo coisa útil, mas é diagnóstico de QUEM HOSPEDA; o lugar disso
+                // é o arranque do servidor e o log, não um botão na tela da oficina, que não tem o
+                // que corrigir se a resposta for "falhou".
                 IntegrationProviders.Webhooks => await TestarWebhooksAsync(tenantId, ct),
                 _ => new Resultado(false, "Esta integração ainda não pode ser testada.", "em_breve"),
             };
@@ -254,36 +258,6 @@ public sealed class IntegrationTester
         return payload is null
             ? new Resultado(false, "Preencha chave PIX, nome do recebedor e cidade.", "pix_incompleto")
             : new Resultado(true, "BR Code gerado e com CRC válido. A forma PIX já aparece no pagamento.");
-    }
-
-    private async Task<Resultado> TestarArmazenamentoAsync(CancellationToken ct)
-    {
-        var chave = $"diagnostico/teste-{Guid.CreateVersion7():N}.txt";
-        try
-        {
-            using var conteudo = new MemoryStream("mare-auto"u8.ToArray());
-            await _storage.SaveAsync(chave, "text/plain", conteudo, ct);
-            var existe = await _storage.ExistsAsync(chave, ct);
-            await _storage.DeleteAsync(chave, ct);
-
-            return existe
-                ? new Resultado(true, $"Gravação e leitura funcionando no provedor {_storage.Provider}.")
-                : new Resultado(false, $"O arquivo de teste não foi encontrado após gravar ({_storage.Provider}).", "armazenamento_falhou");
-        }
-        catch (Exception ex)
-        {
-            return new Resultado(false, $"Falha ao gravar no armazenamento ({_storage.Provider}): {ex.Message}", "armazenamento_falhou");
-        }
-    }
-
-    private async Task<Resultado> TestarEmailAsync(Guid tenantId, CancellationToken ct)
-    {
-        var snap = await _config.GetAsync<EmailConfig, EmailSecrets>(tenantId, IntegrationProviders.Email, ct);
-        if (snap is null || string.IsNullOrWhiteSpace(snap.Config.Host) || string.IsNullOrWhiteSpace(snap.Config.Remetente))
-            return new Resultado(false, "Preencha servidor SMTP e remetente.", "smtp_incompleto");
-
-        // O envio de verdade é P2 (INTEGRACOES §10): aqui só confirmamos a configuração.
-        return new Resultado(true, $"Configuração salva ({snap.Config.Host}:{snap.Config.Porta}). O envio por e-mail entra na próxima entrega.");
     }
 
     private async Task<Resultado> TestarWebhooksAsync(Guid tenantId, CancellationToken ct)

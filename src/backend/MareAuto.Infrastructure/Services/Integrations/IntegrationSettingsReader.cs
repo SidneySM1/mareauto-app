@@ -165,11 +165,18 @@ public sealed class IntegrationSettingsReader : IIntegrationSettingsReader
                 "stripe" => Tem(sec, "stripeSecretKey"),
                 _ => Tem(cfg, "chave") && Tem(cfg, "nomeRecebedor") && Tem(cfg, "cidade"),
             },
-            IntegrationProviders.Storage => !"S3".Equals(Texto(cfg, "provider"), StringComparison.OrdinalIgnoreCase)
-                                            || (Tem(cfg, "bucket") && Tem(sec, "accessKey") && Tem(sec, "secretKey")),
-            IntegrationProviders.Email => Tem(cfg, "host") && Tem(cfg, "remetente"),
             IntegrationProviders.Webhooks => Tem(cfg, "url"),
-            _ => false, // fiscal e webpush: cards "em breve".
+
+            // `storage` e `email` também não aparecem aqui, e desde 13/12/2026 pelo mesmo motivo
+            // da Meta: armazenamento de arquivos e e-mail são configuração de PLATAFORMA, lidos do
+            // ambiente (seção `Storage` e a seção de e-mail do servidor), não de uma linha por
+            // oficina. Quem responde "dá para gravar arquivo?" é o próprio `IFileStorage` que o
+            // contêiner montou.
+            //
+            // Banco antigo pode ainda ter a linha gravada (a migration `IntegracoesDaPlataforma`
+            // apaga, mas uma base que não migrou ainda a tem). Cair no `_ => false` é o que se
+            // quer: provider desconhecido devolve "não configurado" em vez de lançar.
+            _ => false, // fiscal e webpush (cards "em breve") e qualquer linha órfã de versão anterior.
         };
     }
 
