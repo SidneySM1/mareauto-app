@@ -101,7 +101,7 @@ public sealed class OrcamentoEndpoints : IEndpointModule
             OrcamentoMapas.Totais(totais, quote?.ApprovedTotal ?? 0m, limite),
             os.Status,
             Rotulos.Status(os.Status),
-            PodeEditar(quote, ctx),
+            PodeEditar(quote, os, ctx),
             Permissoes.Pode(ctx, Permissoes.Orcamento.Enviar),
             os.HasPendingQuote,
             settings.QuoteValidityDays,
@@ -597,8 +597,35 @@ public sealed class OrcamentoEndpoints : IEndpointModule
         return usuarioId is not null && (os.LeadMechanicId == usuarioId || os.AssignedAgentId == usuarioId);
     }
 
-    private static bool PodeEditar(Quote? quote, HttpContext ctx) =>
-        quote is not null && quote.Editavel && Permissoes.Pode(ctx, Permissoes.Orcamento.Editar);
+    /// <summary>
+    /// O orçamento desta OS aceita edição — e <b>não ter orçamento ainda é um SIM</b>.
+    ///
+    /// <para>
+    /// Isto esteve errado desde a fundação e só apareceu em 13/12/2026, quando alguém abriu
+    /// "Orçar agora" numa OS recém-criada: a condição era <c>quote is not null &amp;&amp;
+    /// quote.Editavel</c>, então numa OS SEM orçamento a resposta vinha <c>podeEditar: false</c>,
+    /// o front escondia a busca do catálogo, "Item avulso", "Serviço de terceiro" e "Sugerir
+    /// itens" — e a tela ficava zerada, sem nenhum caminho para começar. O recurso inteiro era
+    /// inalcançável exatamente na hora em que se precisa dele: a primeira.
+    /// </para>
+    ///
+    /// <para>
+    /// O servidor nunca exigiu orçamento antes do primeiro item: <c>QuoteService.GarantirAsync</c>
+    /// cria a versão 1 ao adicionar o item, e é por isso que o defeito era SÓ de resposta — a
+    /// chamada que o front não oferecia teria funcionado.
+    /// </para>
+    ///
+    /// <para>Público para ter teste: <c>MareAuto.Tests</c> não tem <c>InternalsVisibleTo</c>.</para>
+    /// </summary>
+    public static bool AceitaEdicao(Quote? quote) => quote is null || quote.Editavel;
+
+    /// <remarks>
+    /// Espelha <see cref="ExigirEdicaoAsync"/>: mesma permissão e mesma regra de "esta OS é minha".
+    /// Faltava a segunda — um mecânico com alcance <c>Proprio</c> via o editor numa OS de outro e
+    /// tomava 403 em cada clique, que é a pior forma de dizer não.
+    /// </remarks>
+    private static bool PodeEditar(Quote? quote, ServiceOrder os, HttpContext ctx) =>
+        AceitaEdicao(quote) && Permissoes.Pode(ctx, Permissoes.Orcamento.Editar) && PodeMexerNestaOs(os, ctx);
 
     /// <summary>
     /// Decisões do corpo + a lista separada <c>confirmacaoSegurancaItens</c> (que é como o link
