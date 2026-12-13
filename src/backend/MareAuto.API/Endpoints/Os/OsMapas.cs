@@ -26,7 +26,8 @@ public static class OsMapas
     public static ClienteResumo? Cliente(Customer? c, bool telefoneCompleto, SeloDoClienteResponse? selo = null) => c is null
         ? null
         : new ClienteResumo(c.Id, c.NomeExibicao, telefoneCompleto ? c.Phone : null,
-            Telefone.Mascarar(c.Phone), c.PhoneIsWhatsApp, c.Type, selo);
+            Telefone.Mascarar(c.Phone), c.PhoneIsWhatsApp, c.Type, selo,
+            TemDocumento: !string.IsNullOrWhiteSpace(c.Document));
 
     /// <summary>
     /// VEI-09: a foto real do carro ganha da imagem do modelo — é o carro deste cliente, com a cor

@@ -227,7 +227,13 @@ public sealed record DescontoRequest(string? Tipo, decimal Valor, uint? RowVersi
 /// </summary>
 public sealed record DescontoDoNivelRequest(uint? RowVersion);
 
-public sealed record EnviarRequest(int? ValidadeDias, DestinatarioRequest? Destinatario, string? Mensagem, uint? RowVersion);
+/// <param name="DocumentoDoCliente">
+/// CPF (ou CNPJ, se for empresa) digitado na hora do envio. OPCIONAL — sem ele o orçamento sai do
+/// mesmo jeito. Só é gravado quando o cliente ainda não tem documento: a gaveta só pergunta a quem
+/// não tem, e um envio às pressas não deve sobrescrever cadastro existente.
+/// </param>
+public sealed record EnviarRequest(int? ValidadeDias, DestinatarioRequest? Destinatario, string? Mensagem,
+    uint? RowVersion, string? DocumentoDoCliente = null);
 
 public sealed record DestinatarioRequest(string? Telefone, Guid? ContatoId);
 

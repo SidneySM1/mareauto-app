@@ -13,8 +13,13 @@ namespace MareAuto.API.Endpoints.Os;
 /// quatro telas. <c>null</c> com o módulo desligado, sem degrau e sem marca — a tela não precisa
 /// saber da flag. Nenhuma rota de <c>/api/public/</c> devolve este objeto (NIVEIS §1.5).
 /// </summary>
+/// <param name="TemDocumento">
+/// O cliente já tem CPF ou CNPJ no cadastro. É um SIM/NÃO, e não o documento: quem pergunta isto é
+/// a gaveta de "Enviar orçamento", que só precisa saber se deve PEDIR. Mandar o número para uma
+/// tela que não o mostra seria espalhar dado pessoal sem motivo (LGPD, e o bom senso).
+/// </param>
 public sealed record ClienteResumo(Guid Id, string Nome, string? Telefone, string TelefoneMascarado,
-    bool TemWhatsApp, CustomerType Tipo, SeloDoClienteResponse? Selo = null);
+    bool TemWhatsApp, CustomerType Tipo, SeloDoClienteResponse? Selo = null, bool TemDocumento = false);
 
 /// <summary>Veículo resumido de API §0 (<c>imagemUrl</c>/<c>logoUrl</c> são rotas do próprio backend).</summary>
 public sealed record VeiculoResumo(Guid Id, string? Placa, string PlacaFormatada, PlateFormat FormatoPlaca,

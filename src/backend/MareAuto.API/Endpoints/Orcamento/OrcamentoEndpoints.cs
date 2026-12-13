@@ -339,7 +339,8 @@ public sealed class OrcamentoEndpoints : IEndpointModule
             AtorId: Usuario.UserId(ctx),
             AtorNome: Usuario.Nome(ctx),
             RowVersion: req?.RowVersion,
-            IdempotencyKey: ctx.Request.Headers["Idempotency-Key"].FirstOrDefault()), ct);
+            IdempotencyKey: ctx.Request.Headers["Idempotency-Key"].FirstOrDefault(),
+            DocumentoDoCliente: req?.DocumentoDoCliente), ct);
         if (!r.Ok) return ErroHttp(r.Erro!);
 
         return Results.Ok(new EnvioResposta(

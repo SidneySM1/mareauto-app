@@ -1,4 +1,5 @@
 using MareAuto.Domain.Abstractions;
+using MareAuto.Domain.Common;
 using MareAuto.Domain.Entities;
 using MareAuto.Domain.Enums;
 using MareAuto.Domain.Events;
@@ -178,6 +179,33 @@ public sealed class QuoteService
 
         await _uow.CommitAsync(ct);
         return (quote, true, null);
+    }
+
+    /// <summary>
+    /// Guarda o CPF/CNPJ que a recepção digitou na gaveta de envio. Devolve o erro quando o número
+    /// é inválido, e <c>null</c> quando deu certo — ou quando não havia o que fazer.
+    ///
+    /// <para>
+    /// Em branco é o caminho normal e silencioso: "opcional, se não tiver, segue sem". O que NÃO é
+    /// silencioso é um documento digitado errado — aí a recepção precisa saber, senão o número
+    /// entra torto no cadastro e aparece no PDF de um cliente que nunca o conferiu.
+    /// </para>
+    /// </summary>
+    private async Task<OsErro?> GravarDocumentoAsync(Guid tenantId, Guid? clienteId, string? documento, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(documento) || clienteId is not { } id) return null;
+
+        if (!Documentos.DocumentoValido(documento))
+            return new OsErro(CodigosDeOrcamento.OperacaoInvalida,
+                "O CPF ou CNPJ digitado não confere. Confira os números, ou deixe em branco para enviar sem.");
+
+        var cliente = await _db.Customers.FirstOrDefaultAsync(c => c.Id == id && c.TenantId == tenantId, ct);
+        if (cliente is null || !string.IsNullOrWhiteSpace(cliente.Document)) return null;
+
+        cliente.Document = Documentos.TipoDe(documento) == Documentos.Tipo.Cnpj
+            ? Documentos.NormalizarCnpj(documento)
+            : Documentos.NormalizarCpf(documento);
+        return null;
     }
 
     /// <summary>
@@ -851,7 +879,8 @@ public sealed class QuoteService
         Guid? AtorId = null,
         string? AtorNome = null,
         uint? RowVersion = null,
-        string? IdempotencyKey = null);
+        string? IdempotencyKey = null,
+        string? DocumentoDoCliente = null);
 
     /// <summary>Resultado do envio: orçamento, OS e a mensagem que entrou na fila.</summary>
     public sealed record ResultadoDeEnvio(Quote? Quote, ServiceOrder? Os, string Link, Guid? OutboxId,
@@ -893,6 +922,17 @@ public sealed class QuoteService
         if (decidiveis == 0)
             return ResultadoDeEnvio.Falha(new OsErro(CodigosDeOrcamento.OrcamentoVazio,
                 "O orçamento está vazio: adicione pelo menos um item antes de enviar."));
+
+        // CPF/CNPJ pedido na hora do envio (pedido do dono, 13/12/2026). OPCIONAL: sem ele o
+        // orçamento sai do mesmo jeito. Mas quando vem, é aqui que entra no cadastro, porque é
+        // aqui que o documento passa a valer para alguma coisa — o PDF o imprime, e é ele que
+        // transforma o papel em peça que o cliente leva ao seguro ou à frota.
+        //
+        // NÃO SOBRESCREVE o que já existe: a gaveta só pergunta a quem não tem (`TemDocumento`),
+        // e se dois envios correrem juntos o primeiro vale. Documento trocado por digitação às
+        // pressas num envio é o tipo de alteração que ninguém procura depois.
+        if (await GravarDocumentoAsync(tenantId, os.CustomerId, pedido.DocumentoDoCliente, ct) is { } erroDoDocumento)
+            return ResultadoDeEnvio.Falha(erroDoDocumento);
 
         var settings = await SettingsAsync(tenantId, ct);
         var dias = Math.Clamp(pedido.ValidadeDias ?? settings.QuoteValidityDays, 1, 60);
