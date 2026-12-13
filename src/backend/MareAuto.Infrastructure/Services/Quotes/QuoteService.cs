@@ -180,6 +180,32 @@ public sealed class QuoteService
         return (quote, true, null);
     }
 
+    /// <summary>
+    /// A OS já andou além do orçamento — logo, REENVIAR não deve mexer no status dela.
+    ///
+    /// <para>
+    /// Sem isto, reenviar era impossível depois que o cliente aprovava: <c>EnviarAsync</c> forçava a
+    /// OS para <c>QuoteSent</c>, e de <c>Pronto</c> (ou de <c>Em execução</c>) essa transição não
+    /// existe no fluxo. A tela recusava com "Esta mudança de status não existe no fluxo da OS" —
+    /// uma frase sobre STATUS para quem só queria mandar o orçamento de novo pelo WhatsApp.
+    /// </para>
+    ///
+    /// <para>
+    /// Medido em 13/12/2026 na OS #96, com o carro já pronto: o botão "Enviar para aprovação"
+    /// continuava na tela, abria a gaveta, e devolvia 409 sem reenviar nada. Oferecer uma ação e
+    /// recusá-la por um motivo que não é da ação é pior que não oferecer.
+    /// </para>
+    ///
+    /// <para>
+    /// Mandar o orçamento de novo é conversa com o cliente, não mudança de etapa da oficina: o
+    /// carro continua pronto. Para TRÁS o fluxo não anda, e não é isto que se quer — quer-se o
+    /// link na mão do cliente outra vez. <c>Cancelled</c> fica de fora: OS cancelada não reenvia.
+    /// </para>
+    /// </summary>
+    private static bool JaPassouDoOrcamento(ServiceOrderStatus status) =>
+        status is ServiceOrderStatus.Approved or ServiceOrderStatus.InProgress
+            or ServiceOrderStatus.WaitingParts or ServiceOrderStatus.Ready or ServiceOrderStatus.Delivered;
+
     private Quote NovaQuote(ServiceOrder os, int versao, bool estimativa) => new()
     {
         TenantId = os.TenantId,
@@ -843,6 +869,15 @@ public sealed class QuoteService
     ///
     /// Estimativa em <c>Contact</c>/<c>Scheduled</c> NÃO é transição (RN-19): o link sai, o status da
     /// OS fica como está.
+    ///
+    /// <para>
+    /// <b>Reenviar é livre</b> (pedido do dono, 13/12/2026): depois que a OS passou do orçamento
+    /// — aprovado, em execução, aguardando peça, pronto, entregue — este método manda o link de
+    /// novo e NÃO mexe no status da OS nem rebaixa a decisão já tomada. Ver
+    /// <see cref="JaPassouDoOrcamento"/>. Antes disso, reenviar era impossível a partir do momento
+    /// em que o cliente aprovava, que é justamente quando mais se reenvia ("manda de novo que eu
+    /// perdi o link").
+    /// </para>
     /// </summary>
     public async Task<ResultadoDeEnvio> EnviarAsync(Guid tenantId, Guid osId, PedidoDeEnvio pedido, CancellationToken ct)
     {
@@ -867,7 +902,7 @@ public sealed class QuoteService
             && os.Status is ServiceOrderStatus.Contact or ServiceOrderStatus.Scheduled;
 
         string? transicao = null;
-        if (!estimativaSemCarro)
+        if (!estimativaSemCarro && !JaPassouDoOrcamento(os.Status))
         {
             var dados = new DadosDaTransicao(
                 Papel: pedido.Papel,
@@ -880,7 +915,12 @@ public sealed class QuoteService
             transicao = r.Transicao?.Codigo;
         }
 
-        quote.Status = QuoteStatus.Sent;
+        // REENVIO NÃO REBAIXA DECISÃO JÁ TOMADA. Um orçamento aprovado, com itens já executados,
+        // voltando para `Sent` diria "aguardando cliente" no cabeçalho enquanto a execução mostra
+        // "Feito" — e o aprovado já registrado viraria pendente de novo. Quem decidiu, decidiu; o
+        // reenvio é só o link na mão do cliente outra vez.
+        if (quote.Status is QuoteStatus.Draft or QuoteStatus.Expired) quote.Status = QuoteStatus.Sent;
+
         quote.SentAt = agora;
         quote.SentById = pedido.AtorId;
         quote.ValidUntil = agora.AddDays(dias);
