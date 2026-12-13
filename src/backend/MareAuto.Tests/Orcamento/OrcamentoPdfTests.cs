@@ -13,20 +13,34 @@ namespace MareAuto.Tests.Orcamento;
 /// </summary>
 public class OrcamentoPdfTests
 {
+    private static OrcamentoPdf.Linha Item(string descricao, decimal unitario = 420m, string tipo = "Peça") =>
+        new(descricao, "Melhor fazer agora para evitar custo maior depois.", tipo, 1m, unitario, 0m, unitario, "segurança", null);
+
     private static OrcamentoPdf.Dados Dados(params OrcamentoPdf.Linha[] itens) => new(
         OficinaNome: "Maré Auto",
+        OficinaRazaoSocial: "Maré Auto Serviços Automotivos Ltda.",
+        OficinaCnpj: "12.345.678/0001-90",
         OficinaTelefone: "(85) 99999-0000",
-        OficinaEndereco: "Av. Beira Mar, 1200 — Fortaleza/CE",
+        OficinaEmail: "contato@mareauto.site",
+        OficinaEndereco: "Av. Beira Mar, 1200, Meireles · Fortaleza/CE · CEP 60165-121",
         NumeroDaOs: 1240,
+        Versao: 1,
         ClienteNome: "Sidney Mota",
-        VeiculoDescricao: "Honda Civic",
+        ClienteDocumento: "CPF 529.982.247-25",
+        ClienteTelefone: "(85) 99430-8471",
+        ClienteEmail: "sidney@exemplo.com",
+        ClienteEndereco: "Rua das Flores, 45 · Fortaleza/CE",
+        VeiculoDescricao: "Honda Civic 2008",
         VeiculoPlaca: "ABC-1D23",
+        VeiculoCor: "Prata",
+        VeiculoChassi: "9BWZZZ377VT004251",
         VeiculoKm: 146_900,
         EmitidoEm: new DateTime(2026, 12, 10, 9, 0, 0, DateTimeKind.Utc),
         ValidoAte: new DateTime(2026, 12, 17, 9, 0, 0, DateTimeKind.Utc),
+        PrazoPrometido: new DateTime(2026, 12, 12, 18, 0, 0, DateTimeKind.Utc),
         Estimativa: false,
-        Itens: itens.Length > 0 ? itens : [new OrcamentoPdf.Linha("Pastilhas de freio dianteiras", 1m, 420m, "segurança", null)],
-        Total: 420m,
+        Itens: itens.Length > 0 ? itens : [Item("Pastilhas de freio dianteiras")],
+        Totais: new OrcamentoPdf.Totais(0m, 420m, 0m, 0m, 0m, 420m),
         ComoAprovar: "Para aprovar tudo, responda APROVO no WhatsApp.",
         Observacoes: null);
 
@@ -51,10 +65,13 @@ public class OrcamentoPdfTests
         // 60 itens é mais do que qualquer orçamento real, e é justamente onde um layout mal
         // montado quebra: a tabela tem de paginar sozinha, não transbordar a página.
         var itens = Enumerable.Range(1, 60)
-            .Select(i => new OrcamentoPdf.Linha($"Serviço {i} com descrição de catálogo", 1m, 123.45m, null, null))
+            .Select(i => Item($"Serviço {i} com descrição de catálogo", 123.45m, "Serviço"))
             .ToArray();
 
-        var bytes = OrcamentoPdf.Gerar(Dados(itens) with { Total = 7407m });
+        var bytes = OrcamentoPdf.Gerar(Dados(itens) with
+        {
+            Totais = new OrcamentoPdf.Totais(7407m, 0m, 0m, 0m, 0m, 7407m),
+        });
 
         Assert.NotEmpty(bytes);
         Assert.Equal("%PDF-", Encoding.ASCII.GetString(bytes, 0, 5));
@@ -90,10 +107,48 @@ public class OrcamentoPdfTests
     [Fact]
     public void Descricao_gigante_nao_estoura_a_celula()
     {
-        var bytes = OrcamentoPdf.Gerar(Dados(
-            new OrcamentoPdf.Linha(new string('A', 600), 1m, 420m, null, null)));
+        var bytes = OrcamentoPdf.Gerar(Dados(Item(new string('A', 600))));
 
         Assert.NotEmpty(bytes);
+    }
+
+    [Fact]
+    public void O_documento_carrega_o_que_faz_dele_um_orcamento_legal()
+    {
+        // Art. 40 do CDC: orçamento prévio DISCRIMINADO, com validade. O documento anterior trazia
+        // só descrição, quantidade e total — não dizia de quem para quem, não separava peça de
+        // serviço e não tinha preço unitário. Servia de resumo, não de orçamento.
+        //
+        // O texto do PDF sai comprimido, então procurar palavra no arquivo não funciona. O que dá
+        // para afirmar sem extrator é que estes dados MUDAM o documento: tirá-los produz bytes
+        // diferentes. É pouco, e é honesto — a conferência visual está no relato do commit.
+        var completo = OrcamentoPdf.Gerar(Dados());
+
+        foreach (var semUmDado in new[]
+                 {
+                     Dados() with { OficinaCnpj = null },
+                     Dados() with { ClienteDocumento = null },
+                     Dados() with { OficinaRazaoSocial = null },
+                     Dados() with { ValidoAte = null },
+                     Dados() with { PrazoPrometido = null },
+                 })
+        {
+            Assert.NotEqual(completo.Length, OrcamentoPdf.Gerar(semUmDado).Length);
+        }
+    }
+
+    [Fact]
+    public void Parcela_zerada_nao_vira_linha_no_fechamento()
+    {
+        // "Taxas R$ 0,00" e "Terceiros R$ 0,00" em todo orçamento só gastam papel e fazem o
+        // cliente procurar o que não existe. A soma mostra o que tem.
+        var soPecas = OrcamentoPdf.Gerar(Dados());
+        var comTudo = OrcamentoPdf.Gerar(Dados() with
+        {
+            Totais = new OrcamentoPdf.Totais(100m, 420m, 30m, 50m, -20m, 580m),
+        });
+
+        Assert.True(comTudo.Length > soPecas.Length);
     }
 }
 

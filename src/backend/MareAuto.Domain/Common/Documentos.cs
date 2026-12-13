@@ -96,6 +96,24 @@ public static class Documentos
         return Tipo.Nenhum;
     }
 
+    /// <summary>
+    /// Formata o que for: CPF com pontos, CNPJ com barra, e <c>null</c> quando não é nem um nem
+    /// outro. Existe porque todo chamador que só tem "um documento" na mão estava decidindo
+    /// sozinho entre <see cref="FormatarCpf"/> e <see cref="FormatarCnpj"/> — e quem erra a
+    /// escolha imprime 14 dígitos no formato de CPF.
+    ///
+    /// <para>
+    /// Devolve <c>null</c>, e não o valor cru, porque quem chama quer saber se há documento: um
+    /// campo em branco é melhor que uma sequência de dígitos sem forma num documento.
+    /// </para>
+    /// </summary>
+    public static string? Formatar(string? valor) => TipoDe(valor) switch
+    {
+        Tipo.Cpf => FormatarCpf(valor),
+        Tipo.Cnpj => FormatarCnpj(valor),
+        _ => null,
+    };
+
     /// <summary>CPF ou CNPJ válido.</summary>
     public static bool DocumentoValido(string? valor) => TipoDe(valor) switch
     {

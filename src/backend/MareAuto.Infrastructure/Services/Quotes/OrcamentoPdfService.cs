@@ -75,22 +75,39 @@ public sealed class OrcamentoPdfService
         var veiculo = await _db.Vehicles.AsNoTracking()
             .FirstOrDefaultAsync(v => v.Id == os.VehicleId && v.TenantId == tenantId, ct);
 
+        var ordenados = itens.OrderBy(i => i.CreatedAt).ToList();
+
         var dados = new OrcamentoPdf.Dados(
             OficinaNome: tenant?.NomeExibicao ?? "Oficina",
+            // Razão social E nome fantasia: num orçamento é a razão social que identifica a
+            // empresa, e o fantasia é o que o cliente reconhece. O documento mostra os dois.
+            OficinaRazaoSocial: tenant?.Name,
+            OficinaCnpj: Documentos.Formatar(tenant?.Document),
             // Formatado, não os dígitos crus do banco: é um documento que o cliente lê e
             // encaminha, e "5585999990000" num papel timbrado parece defeito.
             OficinaTelefone: Telefone.Formatar(tenant?.Phone),
-            OficinaEndereco: Endereco(tenant),
+            OficinaEmail: Vazio(tenant?.Email),
+            OficinaEndereco: Endereco(tenant?.Street, tenant?.Number, tenant?.District, tenant?.City, tenant?.State, tenant?.ZipCode),
             NumeroDaOs: os.Number,
+            Versao: quote.Version,
             ClienteNome: cliente?.NomeExibicao ?? "Cliente",
-            VeiculoDescricao: veiculo is null ? null : $"{veiculo.Brand} {veiculo.ModelFamily}".Trim(),
+            // CPF ou CNPJ do cliente: e o que liga o documento a uma pessoa. Sem ele o orcamento
+            // vale como estimativa de balcao, nao como peca que alguem leva ao seguro ou a frota.
+            ClienteDocumento: DocumentoDoCliente(cliente),
+            ClienteTelefone: Telefone.Formatar(cliente?.Phone),
+            ClienteEmail: Vazio(cliente?.Email),
+            ClienteEndereco: Endereco(cliente?.Street, cliente?.Number, cliente?.District, cliente?.City, cliente?.State, cliente?.ZipCode),
+            VeiculoDescricao: Veiculo(veiculo),
             VeiculoPlaca: veiculo?.Plate is null ? null : veiculo.PlacaFormatada,
+            VeiculoCor: Vazio(veiculo?.Color),
+            VeiculoChassi: Vazio(veiculo?.Vin),
             VeiculoKm: veiculo?.CurrentMileage,
             EmitidoEm: quote.SentAt ?? DateTime.UtcNow,
             ValidoAte: quote.ValidUntil,
+            PrazoPrometido: os.PromisedAt,
             Estimativa: quote.IsEstimate,
-            Itens: [.. itens.OrderBy(i => i.CreatedAt).Select(Linha)],
-            Total: quote.Total,
+            Itens: [.. ordenados.Select(Linha)],
+            Totais: Somar(quote, ordenados),
             ComoAprovar: comoAprovar,
             Observacoes: quote.Notes);
 
@@ -109,11 +126,74 @@ public sealed class OrcamentoPdfService
     /// total impresso embaixo.
     /// </summary>
     private static OrcamentoPdf.Linha Linha(QuoteItem i) => new(
-        i.Description.Trim(),
-        i.Quantity,
-        i.Total,
-        i.Type == QuoteItemType.Discount ? "desconto" : Urgencia(i.Urgency),
-        Decidido(i.ApprovalStatus));
+        Descricao: i.Description.Trim(),
+        // A explicacao e o que o cliente usa para DECIDIR. Sem ela o PDF vira uma lista de precos,
+        // e lista de preco nao convence ninguem a autorizar um servico.
+        Explicacao: Vazio(i.Explanation),
+        Tipo: Tipo(i.Type),
+        Quantidade: i.Quantity,
+        PrecoUnitario: i.UnitPrice,
+        Desconto: i.Discount,
+        Total: i.Total,
+        Urgencia: i.Type == QuoteItemType.Discount ? "desconto" : Urgencia(i.Urgency),
+        Decidido: Decidido(i.ApprovalStatus));
+
+    /// <summary>
+    /// A soma aberta por natureza. Mao de obra separada de material e exigencia do art. 40 do CDC,
+    /// e e tambem o que a oficina usa para conferir a margem.
+    ///
+    /// <para>
+    /// Vem dos ITENS, e nao dos campos gravados na Quote: o PDF do envio e gerado com o orcamento
+    /// ainda nao salvo (ver a sobrecarga acima), e ali os totais da entidade podem estar um passo
+    /// atras. Somar o que esta sendo impresso e o que faz a conta do papel fechar com as linhas
+    /// dele, que e o unico lugar onde o cliente vai conferir.
+    /// </para>
+    /// </summary>
+    private static OrcamentoPdf.Totais Somar(Quote quote, IReadOnlyList<QuoteItem> itens)
+    {
+        decimal Soma(QuoteItemType tipo) => itens.Where(i => i.Type == tipo).Sum(i => i.Total);
+
+        var total = itens.Sum(i => i.Total);
+
+        return new OrcamentoPdf.Totais(
+            MaoDeObra: Soma(QuoteItemType.Labor),
+            Pecas: Soma(QuoteItemType.Part),
+            Taxas: Soma(QuoteItemType.Fee),
+            Terceiros: Soma(QuoteItemType.ThirdParty),
+            Desconto: Soma(QuoteItemType.Discount),
+            // O total impresso e o do documento: se a entidade ja fechou a conta (`Recalcular`),
+            // e ela que manda, e as parcelas acima sao a abertura dela.
+            Total: quote.Total != 0 ? quote.Total : total);
+    }
+
+    private static string Tipo(QuoteItemType t) => t switch
+    {
+        QuoteItemType.Labor => "Serviço",
+        QuoteItemType.Part => "Peça",
+        QuoteItemType.Fee => "Taxa",
+        QuoteItemType.ThirdParty => "Terceiro",
+        QuoteItemType.Discount => "Desconto",
+        _ => "—",
+    };
+
+    /// <summary>Marca, familia e ano: o que identifica o carro num documento.</summary>
+    private static string? Veiculo(Vehicle? v)
+    {
+        if (v is null) return null;
+        var texto = string.Join(" ", new[] { v.Brand, v.ModelFamily, v.ModelYear?.ToString() }
+            .Where(p => !string.IsNullOrWhiteSpace(p)));
+        return Vazio(texto);
+    }
+
+    /// <summary>CPF ou CNPJ formatado, com o rotulo na frente: 11 digitos sozinhos nao dizem o que sao.</summary>
+    private static string? DocumentoDoCliente(Customer? c)
+    {
+        if (Documentos.Formatar(c?.Document) is not { } formatado) return null;
+        var rotulo = Documentos.TipoDe(c!.Document) == Documentos.Tipo.Cnpj ? "CNPJ" : "CPF";
+        return rotulo + " " + formatado;
+    }
+
+    private static string? Vazio(string? valor) => string.IsNullOrWhiteSpace(valor) ? null : valor.Trim();
 
     private static string? Urgencia(Urgency u) => u switch
     {
@@ -135,11 +215,22 @@ public sealed class OrcamentoPdfService
         _ => null,
     };
 
-    private static string? Endereco(Tenant? t)
+    /// <summary>
+    /// Endereco numa linha. Serve para a oficina e para o cliente: os dois tem os mesmos campos, e
+    /// escrever isto duas vezes e como um lado passa a mostrar o CEP e o outro nao.
+    /// </summary>
+    private static string? Endereco(string? rua, string? numero, string? bairro, string? cidade, string? uf, string? cep)
     {
-        if (t is null) return null;
-        var texto = string.Join(", ", new[] { t.Street, t.Number, t.District, t.City, t.State }
-            .Where(p => !string.IsNullOrWhiteSpace(p)));
+        var logradouro = string.Join(", ", new[] { rua, numero, bairro }.Where(p => !string.IsNullOrWhiteSpace(p)));
+        var municipio = string.Join("/", new[] { cidade, uf }.Where(p => !string.IsNullOrWhiteSpace(p)));
+        var texto = string.Join(" · ", new[] { logradouro, municipio, Cep(cep) }.Where(p => !string.IsNullOrWhiteSpace(p)));
         return string.IsNullOrWhiteSpace(texto) ? null : texto;
+    }
+
+    /// <summary>CEP com o hifen que todo mundo espera ver. Oito digitos ou nada.</summary>
+    private static string? Cep(string? valor)
+    {
+        var digitos = new string((valor ?? string.Empty).Where(char.IsDigit).ToArray());
+        return digitos.Length == 8 ? "CEP " + digitos[..5] + "-" + digitos[5..] : null;
     }
 }
