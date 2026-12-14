@@ -59,16 +59,29 @@ public sealed record ClienteResumo(
 public sealed record OsAbertaResumo(Guid Id, int Numero, string Status, string StatusRotulo, DateTime? Prazo);
 
 /// <summary>
-/// Uma foto de entrada DESTE carro (VEI-09). A URL é do próprio backend e vai sem token: quem lê a
-/// lista ou a ficha está logado, e o download autoriza pelo tenant da chave.
+/// Uma mídia DESTE carro (VEI-09): foto de entrada ou vídeo de qualquer etapa. A URL é do próprio
+/// backend e vai sem token: quem lê a lista ou a ficha está logado, e o download autoriza pelo
+/// tenant da chave.
+///
+/// <para>
+/// O nome continua <c>FotoDoCarro</c> porque é o nome do contrato que a tela já consome, e
+/// renomear um DTO público para ganhar uma palavra custaria mais do que vale. O que diz a natureza
+/// é o <see cref="Tipo"/>.
+/// </para>
 /// </summary>
+/// <param name="Tipo"><c>"Photo"</c> ou <c>"Video"</c>: é por aqui que a tela escolhe entre
+/// <c>&lt;img&gt;</c> e <c>&lt;video&gt;</c>.</param>
+/// <param name="Etapa">Etapa da OS em que a mídia nasceu, para a legenda ("da entrada", "do
+/// serviço", "da entrega").</param>
 public sealed record FotoDoCarro(
     Guid Id,
     string Url,
     string? Angulo,
     string? AnguloRotulo,
     int? OsNumero,
-    DateTime TiradaEm);
+    DateTime TiradaEm,
+    string Tipo = "Photo",
+    string? Etapa = null);
 
 /// <summary>Linha da lista de veículos (TELAS §3.15).</summary>
 public sealed record VeiculoDaLista(

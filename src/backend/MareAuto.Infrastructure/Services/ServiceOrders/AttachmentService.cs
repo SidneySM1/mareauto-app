@@ -36,6 +36,24 @@ public sealed class AttachmentService
     public int MaxUploadMb => _cfg.GetValue("Storage:MaxUploadMb", 10);
 
     /// <summary>
+    /// Teto de VÍDEO (<c>Storage:MaxVideoUploadMb</c>, padrão 150 MB). Separado do teto de foto, e
+    /// generoso de propósito: o arquivo que chega é o que o celular gravou, e é o
+    /// <c>VideoWorker</c> que o encolhe depois. Recusar na porta por tamanho obrigaria o mecânico a
+    /// resolver compressão no pátio, que é exatamente o que o servidor existe para fazer por ele.
+    ///
+    /// 150 MB cobre com folga um minuto de 1080p de iPhone (~110 MB). Acima disso é filmagem longa,
+    /// que não é o uso — e aí a recusa é informação honesta, não obstáculo.
+    /// </summary>
+    public int MaxVideoUploadMb => _cfg.GetValue("Storage:MaxVideoUploadMb", 150);
+
+    /// <summary>O teto que vale para este arquivo. Vídeo tem o seu; todo o resto usa o da oficina.</summary>
+    public int TetoMb(string? contentType) => EhVideo(contentType) ? MaxVideoUploadMb : MaxUploadMb;
+
+    /// <summary>Se o tipo é de vídeo. Uma linha só, porque três lugares perguntavam isso.</summary>
+    public static bool EhVideo(string? contentType) =>
+        contentType?.StartsWith("video/", StringComparison.OrdinalIgnoreCase) == true;
+
+    /// <summary>
     /// Validade da URL de anexo que vai para o WhatsApp: 7 dias (INTEGRACOES §8), e NÃO a hora
     /// padrão do provedor. Quem busca o arquivo é o provedor de WhatsApp, depois — a mensagem
     /// espera a janela de envio (08h–20h para cliente) e ainda tem três tentativas (1, 5 e 30 min).
@@ -47,10 +65,23 @@ public sealed class AttachmentService
     public static readonly TimeSpan ValidadeDaMidia = TimeSpan.FromDays(7);
 
     /// <summary>Tipos aceitos nos anexos da OS — a mesma lista de <c>POST /api/arquivos</c> (API §23).</summary>
+    /// <summary>
+    /// Tipos aceitos nos anexos da OS — a mesma lista de <c>POST /api/arquivos</c> (API §23).
+    ///
+    /// <para>
+    /// <b>Por que mais de um tipo de vídeo.</b> Só <c>video/mp4</c> recusava o iPhone na cara do
+    /// mecânico: no ajuste "Alta Eficiência" (o padrão da Apple há anos) ele grava <c>.mov</c> com
+    /// HEVC. O Android manda <c>video/3gpp</c> em alguns aparelhos antigos e <c>video/webm</c>
+    /// quando a gravação vem do próprio navegador. Todos entram aqui porque o
+    /// <c>VideoWorker</c> converte para mp4/H.264 logo depois — aceitar o que o aparelho gravou e
+    /// normalizar no servidor é o oposto de exigir que a oficina saiba de codec.
+    /// </para>
+    /// </summary>
     public static readonly HashSet<string> TiposAceitos = new(StringComparer.OrdinalIgnoreCase)
     {
         "image/jpeg", "image/png", "image/webp", "image/gif", "image/heic",
-        "application/pdf", "video/mp4",
+        "application/pdf",
+        "video/mp4", "video/quicktime", "video/webm", "video/3gpp", "video/x-matroska",
     };
 
     /// <summary>
@@ -67,13 +98,15 @@ public sealed class AttachmentService
     {
         if (tamanho <= 0)
             return (null, new OsErro(CodigosDeErro.Validacao, "Arquivo vazio. Escolha outro arquivo."));
-        if (tamanho > MaxUploadMb * 1024L * 1024L)
-            return (null, new OsErro(CodigosDeErro.ArquivoGrande,
-                $"Arquivo maior que {MaxUploadMb} MB. Reduza o tamanho e tente de novo."));
 
+        // O TIPO É DESCOBERTO ANTES DO TAMANHO, e a ordem importa: vídeo tem teto próprio
+        // (`MaxVideoUploadMb`) porque chega como o celular gravou e é o servidor que o encolhe.
+        // Medir contra o teto de foto recusaria todo vídeo na porta.
         var tipo = string.IsNullOrWhiteSpace(contentType) ? TipoPelaExtensao(nomeArquivo) : contentType;
         if (!TiposAceitos.Contains(tipo))
-            return (null, new OsErro(CodigosDeErro.Validacao, "Tipo de arquivo não aceito. Envie imagem, PDF ou vídeo MP4."));
+            return (null, new OsErro(CodigosDeErro.Validacao, "Tipo de arquivo não aceito. Envie imagem, PDF ou vídeo."));
+
+        if (ExcedeTeto(tamanho, tipo) is { } grande) return (null, grande);
 
         var id = Guid.CreateVersion7();
         var chave = IFileStorage.NovaChave(tenantId, "os", nomeArquivo, id);
@@ -159,16 +192,16 @@ public sealed class AttachmentService
         if (anexo is null || anexo.DeletedAt is not null)
             return (null, new OsErro(CodigosDeErro.NaoEncontrado, "Anexo não encontrado."));
 
-        if (tamanho > MaxUploadMb * 1024L * 1024L)
-        {
-            anexo.UploadStatus = UploadStatus.Failed;
-            return (null, new OsErro(CodigosDeErro.ArquivoGrande,
-                $"Arquivo maior que {MaxUploadMb} MB. Reduza o tamanho e tente de novo."));
-        }
-
         var tipo = string.IsNullOrWhiteSpace(contentType) ? TipoPelaExtensao(nomeArquivo) : contentType;
         if (!TiposAceitos.Contains(tipo))
-            return (null, new OsErro(CodigosDeErro.Validacao, "Tipo de arquivo não aceito. Envie imagem, PDF ou vídeo MP4."));
+            return (null, new OsErro(CodigosDeErro.Validacao, "Tipo de arquivo não aceito. Envie imagem, PDF ou vídeo."));
+
+        // Mesma ordem do `SalvarAsync`: o teto depende do tipo.
+        if (ExcedeTeto(tamanho, tipo) is { } grande)
+        {
+            anexo.UploadStatus = UploadStatus.Failed;
+            return (null, grande);
+        }
 
         var chave = IFileStorage.NovaChave(tenantId, "os", nomeArquivo, anexo.Id);
         var salvo = await _storage.SaveAsync(chave, tipo, conteudo, ct);
@@ -289,6 +322,21 @@ public sealed class AttachmentService
         catch (FormatException) { return null; }
     }
 
+    /// <summary>
+    /// O erro de "arquivo grande", ou <c>null</c> se couber. Pura e num lugar só: os dois caminhos
+    /// de upload tinham a mesma conta copiada, e a cópia é como um deles ficaria para trás quando o
+    /// teto de vídeo entrou.
+    /// </summary>
+    public OsErro? ExcedeTeto(long tamanho, string? contentType)
+    {
+        var teto = TetoMb(contentType);
+        if (tamanho <= teto * 1024L * 1024L) return null;
+
+        return new OsErro(CodigosDeErro.ArquivoGrande, EhVideo(contentType)
+            ? $"Vídeo maior que {teto} MB. Grave um trecho mais curto e tente de novo."
+            : $"Arquivo maior que {teto} MB. Reduza o tamanho e tente de novo.");
+    }
+
     private static string TipoPelaExtensao(string nome) => Path.GetExtension(nome).ToLowerInvariant() switch
     {
         ".jpg" or ".jpeg" => "image/jpeg",
@@ -297,7 +345,12 @@ public sealed class AttachmentService
         ".gif" => "image/gif",
         ".heic" => "image/heic",
         ".pdf" => "application/pdf",
-        ".mp4" => "video/mp4",
+        ".mp4" or ".m4v" => "video/mp4",
+        // `.mov` é o que o iPhone entrega na maioria dos aparelhos em uso.
+        ".mov" => "video/quicktime",
+        ".webm" => "video/webm",
+        ".3gp" or ".3gpp" => "video/3gpp",
+        ".mkv" => "video/x-matroska",
         _ => "application/octet-stream",
     };
 

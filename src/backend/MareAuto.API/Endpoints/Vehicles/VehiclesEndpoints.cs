@@ -202,10 +202,13 @@ public sealed class VehiclesEndpoints : IEndpointModule
             // VEI-09: as fotos que a oficina já tirou deste carro em toda entrada. Antes elas só
             // existiam penduradas em cada OS, e o histórico visual do carro não existia em lugar
             // nenhum — que é justamente o que resolve uma discussão de "isso já estava assim".
-            (await FotoDoVeiculo.CandidatasAsync(db, id, LimiteDaGaleria, ct)).Select(c => Foto(storage, c)).ToList()));
+            // `MidiaDaFichaAsync` e não `CandidatasAsync`: a faixa da ficha mostra foto de entrada
+            // E VÍDEO DE QUALQUER ETAPA desde 13/12/2026. A outra continua sendo a do RETRATO do
+            // carro, que é só foto de entrada e não pode mudar por causa desta.
+            (await FotoDoVeiculo.MidiaDaFichaAsync(db, id, LimiteDaGaleria, ct)).Select(c => Foto(storage, c)).ToList()));
     }
 
-    /// <summary>Quantas fotos de entrada a ficha mostra. Umas duas entradas e meia de histórico.</summary>
+    /// <summary>Quanta mídia a ficha mostra. Umas duas entradas e meia de histórico.</summary>
     private const int LimiteDaGaleria = 12;
 
     /// <summary>
@@ -220,7 +223,9 @@ public sealed class VehiclesEndpoints : IEndpointModule
         c.Slot?.ToString(),
         c.Slot is { } slot ? Rotulos.PosicaoDaFoto(slot) : null,
         c.OsNumero,
-        c.Quando);
+        c.Quando,
+        c.Kind.ToString(),
+        c.Etapa?.ToString());
 
     /// <summary>
     /// As outras fotos da MESMA entrada que deu a foto de cada carro da página (VEI-09) — é o que o

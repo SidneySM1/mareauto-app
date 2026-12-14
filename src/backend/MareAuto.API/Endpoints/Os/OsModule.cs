@@ -4,11 +4,13 @@ using MareAuto.Infrastructure.Data.Seed;
 using MareAuto.Infrastructure.Services.Customers;
 using MareAuto.Infrastructure.Services.Finance;
 using MareAuto.Infrastructure.Services.Maintenance;
+using MareAuto.Infrastructure.Services.Media;
 using MareAuto.Infrastructure.Services.Messaging;
 using MareAuto.Infrastructure.Services.ServiceOrders;
 using MareAuto.Infrastructure.Services.ServiceOrders.Jobs;
 using MareAuto.Infrastructure.Services.Vehicles;
 using MareAuto.Infrastructure.Services.Warranties;
+using MareAuto.Infrastructure.Workers;
 
 namespace MareAuto.API.Endpoints.Os;
 
@@ -58,6 +60,13 @@ public static class OsModule
             sp.GetRequiredService<IFileStorage>(),
             sp.GetRequiredService<IActivityLogger>(),
             sp.GetRequiredService<IConfiguration>()));
+
+        // Conversão de vídeo (ffmpeg): o anexo sobe como o celular gravou e o `VideoWorker` o
+        // encolhe depois, para o mecânico não esperar com o carro na frente dele. Sem ffmpeg no
+        // ambiente (`Video:FfmpegPath` vazio) o worker não sai do lugar e nada aqui quebra — o
+        // vídeo original continua servível.
+        services.AddScoped<ConversorDeVideo>();
+        services.AddHostedService<VideoWorker>();
 
         // O consentimento de marketing do termo de entrada é do `clientes` (RN-08): opcional.
         services.AddScoped(sp => new AcceptanceService(

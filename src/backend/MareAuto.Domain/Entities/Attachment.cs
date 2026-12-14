@@ -58,6 +58,43 @@ public class Attachment : TenantEntity
 
     public Guid? UploadedById { get; set; }
 
+    /// <summary>
+    /// Quando o vídeo foi convertido para mp4/H.264 pelo <c>VideoWorker</c>. Nulo em vídeo que
+    /// ainda espera (ou que falhou de vez), e SEMPRE nulo em foto e PDF — a conversão não os toca.
+    ///
+    /// <para>
+    /// Existe porque o arquivo que o celular manda não é o arquivo que serve: iPhone em "Alta
+    /// Eficiência" grava <c>.mov</c> com HEVC, que o Chrome do Android não toca, e 30 segundos de
+    /// 1080p passam de 50 MB — num produto cujo armazenamento é, hoje, o volume de uma máquina só.
+    /// </para>
+    /// </summary>
+    public DateTime? TranscodedAt { get; set; }
+
+    /// <summary>
+    /// Quantas vezes a conversão já foi tentada. O worker para em
+    /// <see cref="MaximoDeTentativasDeConversao"/> — vídeo que o ffmpeg não abre não melhora na
+    /// quarta tentativa, e insistir prenderia a fila atrás dele para sempre.
+    /// </summary>
+    public int TranscodeAttempts { get; set; }
+
+    /// <summary>Por que a conversão falhou, para alguém poder olhar. Nulo quando deu certo.</summary>
+    public string? TranscodeError { get; set; }
+
+    /// <summary>Teto de tentativas de conversão de um mesmo vídeo.</summary>
+    public const int MaximoDeTentativasDeConversao = 3;
+
+    /// <summary>
+    /// Se este anexo ainda espera conversão. Vídeo que falhou as três vezes sai da fila e CONTINUA
+    /// valendo: o arquivo original está lá e a tela o entrega como veio. Perder o vídeo do cliente
+    /// porque o conversor não gostou dele seria pior que guardar um arquivo grande.
+    /// </summary>
+    public bool EsperaConversao =>
+        Kind == AttachmentKind.Video
+        && UploadStatus == UploadStatus.Uploaded
+        && TranscodedAt is null
+        && TranscodeAttempts < MaximoDeTentativasDeConversao
+        && DeletedAt is null;
+
     /// <summary>Soft delete (DELETE da API só marca; o arquivo segue no storage para auditoria).</summary>
     public DateTime? DeletedAt { get; set; }
 

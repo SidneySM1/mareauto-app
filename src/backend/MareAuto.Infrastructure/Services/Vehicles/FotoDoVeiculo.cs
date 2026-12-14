@@ -42,7 +42,8 @@ public static class FotoDoVeiculo
     ];
 
     /// <summary>Uma foto de entrada e o que se precisa saber dela para escolher.</summary>
-    public readonly record struct Candidata(Guid AnexoId, string Chave, PhotoSlot? Slot, Guid OsId, int OsNumero, DateTime Quando);
+    public readonly record struct Candidata(Guid AnexoId, string Chave, PhotoSlot? Slot, Guid OsId, int OsNumero,
+        DateTime Quando, AttachmentKind Kind = AttachmentKind.Photo, AttachmentStage? Etapa = null);
 
     /// <summary>Painel e avaria nunca viram retrato do carro.</summary>
     public static bool Elegivel(PhotoSlot? slot) => slot is not PhotoSlot.Dashboard and not PhotoSlot.Damage;
@@ -58,7 +59,13 @@ public static class FotoDoVeiculo
     /// <summary>A foto que representa o carro, ou <c>null</c> quando nenhuma candidata serve.</summary>
     public static Candidata? Melhor(IEnumerable<Candidata> candidatas)
     {
-        var elegiveis = candidatas.Where(c => Elegivel(c.Slot) && !string.IsNullOrWhiteSpace(c.Chave)).ToList();
+        // `Kind == Photo` explícito, e não só confiando em quem consultou: desde 13/12/2026 a ficha
+        // do veículo mostra VÍDEO junto das fotos, e a mesma `Candidata` passa a carregar os dois.
+        // Um vídeo virando o retrato do carro deixaria a lista de veículos com um quadro preto no
+        // lugar da miniatura — e ninguém entenderia por quê.
+        var elegiveis = candidatas
+            .Where(c => c.Kind == AttachmentKind.Photo && Elegivel(c.Slot) && !string.IsNullOrWhiteSpace(c.Chave))
+            .ToList();
         if (elegiveis.Count == 0) return null;
 
         var ultimaEntrada = elegiveis
@@ -104,6 +111,45 @@ public static class FotoDoVeiculo
     /// <c>DeletedAt</c> entra à mão: o filtro global do contexto é só de tenant, e foto removida que
     /// voltasse como retrato do carro seria exatamente o bug que o soft delete existe para evitar.
     /// </summary>
+    /// <summary>
+    /// A MÍDIA DA FICHA DO CARRO: as fotos de entrada (como sempre) <b>mais os vídeos de qualquer
+    /// etapa</b>, da mais nova para a mais velha.
+    ///
+    /// <para>
+    /// Pedido do dono em 13/12/2026, junto com a troca da aba "Fotos" por "Mídia". A regra de etapa
+    /// é diferente de propósito: foto da entrada é o registro do estado em que o carro chegou, e
+    /// por isso a faixa sempre foi só de <c>CheckIn</c>. Vídeo quase nunca é da entrada — é da
+    /// EXECUÇÃO, o barulho, o vazamento, a peça gasta. Filtrá-lo por <c>CheckIn</c> faria a ficha
+    /// prometer vídeo e não mostrar nenhum.
+    /// </para>
+    ///
+    /// <para>
+    /// Separada de <see cref="CandidatasAsync"/>, que continua existindo e continua só de foto de
+    /// entrada: é dela que sai o RETRATO do carro, e aquela escolha não pode mudar por causa desta.
+    /// </para>
+    /// </summary>
+    public static async Task<List<Candidata>> MidiaDaFichaAsync(AppDbContext db, Guid veiculoId, int limite,
+        CancellationToken ct = default)
+    {
+        var brutas = await (
+                from a in db.Attachments.AsNoTracking()
+                join o in db.ServiceOrders.AsNoTracking() on a.ServiceOrderId equals o.Id
+                where o.VehicleId == veiculoId
+                      && a.DeletedAt == null
+                      && (a.Kind == AttachmentKind.Video
+                          || (a.Kind == AttachmentKind.Photo && a.Stage == AttachmentStage.CheckIn))
+                      && a.UploadStatus == UploadStatus.Uploaded
+                      && a.StorageKey != ""
+                orderby (a.TakenAt ?? a.CreatedAt) descending
+                select new { a.Id, a.StorageKey, a.Slot, a.Kind, a.Stage, OsId = o.Id, o.Number, Quando = a.TakenAt ?? a.CreatedAt })
+            .Take(limite)
+            .ToListAsync(ct);
+
+        return brutas
+            .Select(x => new Candidata(x.Id, x.StorageKey, x.Slot, x.OsId, x.Number, x.Quando, x.Kind, x.Stage))
+            .ToList();
+    }
+
     public static async Task<List<Candidata>> CandidatasAsync(AppDbContext db, Guid veiculoId, int limite,
         CancellationToken ct = default)
     {

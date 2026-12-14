@@ -21,8 +21,14 @@ FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 WORKDIR /app
 # libgssapi: o Npgsql tenta GSS antes de cair para SSL; sem a lib loga erro em
 # toda conexão. wget: o healthcheck do compose usa.
+#
+# ffmpeg: converte o vídeo que a oficina sobe para mp4/H.264/720p (`VideoWorker`).
+# Entra na imagem porque é a única forma de normalizar o `.mov`/HEVC que o iPhone
+# grava por padrão — o Chrome do Android não o reproduz — e de encolher 50 MB de
+# 1080p num produto cujo armazenamento é o volume de UMA máquina. Pesa ~80 MB na
+# imagem; sem ele o `VideoWorker` dorme e o vídeo original continua servível.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends libgssapi-krb5-2 wget \
+    && apt-get install -y --no-install-recommends libgssapi-krb5-2 wget ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=build /app/publish .
 RUN mkdir -p /app/logs /app/storage

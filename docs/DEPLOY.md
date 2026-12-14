@@ -736,6 +736,39 @@ configurado. Resolver é escolher o destino pelo número que recebeu — e hoje 
 | SES provavelmente em sandbox | Mesmo com a chave configurada, só entrega para endereço verificado — sair leva dias, então peça antes de precisar (§5.2) |
 | `MAREAUTO_SEED_DEMO=true` no ar | `app.mareauto.site` ainda é demonstração; antes do cliente real, `false` e limpar os fictícios |
 | Par VAPID do push não existe (§12.1) | O aviso no celular da equipe está no ar e **não apita**: a tela diz que o administrador não ligou |
+| Vídeo na OS ocupa o volume local (§12.2) | A aba Mídia aceita vídeo desde 13/12/2026; sem o S3 (§5) cada arquivo vai para o disco da EC2, sem backup automático |
+
+### 12.2. Vídeo na OS: o que ligar e o que vigiar
+
+A aba **Mídia** (antiga "Fotos") aceita vídeo. O arquivo sobe como o celular gravou — inclusive o
+`.mov`/HEVC que o iPhone produz no ajuste "Alta Eficiência" — e o **`VideoWorker`** o converte
+depois para **mp4 / H.264 / 720p**, sobrescrevendo a mesma chave no storage (nenhuma URL já enviada
+por WhatsApp quebra).
+
+Medido em 13/12/2026 com um `.mov` de 1080p: **1.391.448 → 132.685 bytes**, 91% menor, áudio
+preservado e metadado do arquivo original removido (inclusive geolocalização, que o celular grava e
+que iria junto para a página pública do cliente).
+
+| Variável | Padrão | Para que serve |
+|---|---|---|
+| `Video__FfmpegPath` | `ffmpeg` | Caminho do binário. **Vazio desliga a conversão**: o worker dorme e o vídeo original continua servível |
+| `Video__MaxHeight` | `720` | Altura máxima do convertido. A escala só REDUZ, nunca amplia |
+| `Video__TimeoutSeconds` | `300` | Teto por conversão. A EC2 é compartilhada (§9); ffmpeg preso seguraria CPU |
+| `Storage__MaxVideoUploadMb` | `150` | Teto de upload de vídeo, separado do de foto (`Storage__MaxUploadMb`, 10 MB) |
+
+Nada disso precisa ser configurado para funcionar: o `ffmpeg` entra na imagem da API pelo
+`docker/Dockerfile.api` e os padrões servem. As variáveis existem para **desligar ou afrouxar** se a
+máquina apertar.
+
+**O que vigiar:**
+
+- **Disco.** Enquanto o S3 não estiver ligado (§5), vídeo vai para o volume `mareauto-api-storage`,
+  que não tem backup automático (§10). Um vídeo convertido fica na casa das centenas de KB a poucos
+  MB, mas o original de até 150 MB TRAFEGA pela máquina antes de ser trocado.
+- **CPU.** A conversão é **uma por vez**, de propósito. Se mesmo assim a API ficar lenta em horário
+  de pico, `Video__FfmpegPath` vazio desliga tudo sem perder vídeo nenhum.
+- **Falha não perde o vídeo.** Depois de três tentativas o anexo sai da fila e continua servível
+  como veio. O motivo fica em `attachments.transcode_error`.
 
 ### 12.1. Ligar o aviso no celular da equipe (Web Push)
 

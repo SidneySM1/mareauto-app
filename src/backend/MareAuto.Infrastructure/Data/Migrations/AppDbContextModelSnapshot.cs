@@ -667,6 +667,19 @@ namespace MareAuto.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(600)")
                         .HasColumnName("thumbnail_url");
 
+                    b.Property<int>("TranscodeAttempts")
+                        .HasColumnType("integer")
+                        .HasColumnName("transcode_attempts");
+
+                    b.Property<string>("TranscodeError")
+                        .HasMaxLength(400)
+                        .HasColumnType("character varying(400)")
+                        .HasColumnName("transcode_error");
+
+                    b.Property<DateTime?>("TranscodedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("transcoded_at");
+
                     b.Property<DateTime?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
@@ -691,6 +704,10 @@ namespace MareAuto.Infrastructure.Data.Migrations
                         .HasColumnName("visible_to_customer");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("CreatedAt")
+                        .HasDatabaseName("ix_attachments_video_pendente")
+                        .HasFilter("kind = 'Video' AND transcoded_at IS NULL AND deleted_at IS NULL");
 
                     b.HasIndex("ServiceOrderId");
 
