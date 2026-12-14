@@ -47,6 +47,18 @@ public sealed class TokenDoBotaoTests
         var linkPorEvento = new Dictionary<string, string>
         {
             ["payment.received"] = "os.link",
+            // OS CINCO ÚLTIMOS (14/12/2026), e com eles a regra fica fechada: todo aviso ao
+            // cliente cujo evento tem OS leva o link.
+            //
+            // O motivo é operacional, não estético. A mensagem sai do número da PLATAFORMA, e não
+            // do da oficina: quem responde ali não está falando com a oficina, e a oficina não
+            // fica sabendo. O link é o caminho de volta — a página pública tem "Falar com a
+            // oficina", com o WhatsApp real dela.
+            ["payment.pending"] = "os.link",
+            ["post_delivery.follow_up"] = "os.link",
+            ["receivable.overdue"] = "os.link",
+            ["service_order.cancelled"] = "os.link",
+            ["service_order.manual_message"] = "os.link",
             // OS TRÊS DO MEIO DO SERVIÇO, acrescentadas em 14/12/2026. Sete avisos ao cliente
             // levavam a página pública e estes não — justamente os que chegam enquanto o carro
             // ESTÁ na oficina: orçamento aprovado, esperando peça e previsão mudou. O cliente só

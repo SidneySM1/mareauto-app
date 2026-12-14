@@ -98,9 +98,9 @@ public static class TemplatesDaMeta
         Marketing("customer.vip_granted", 3, respostas: [Parar]),
         Marketing("maintenance.due", 5, respostas: [Agendar, Parar]),
 
-        Utilitario("payment.pending", 5),
+        Utilitario("payment.pending", 5, botaoUrl: true),
         Utilitario("payment.received", 4, botaoUrl: true),
-        Utilitario("post_delivery.follow_up", 2),
+        Utilitario("post_delivery.follow_up", 2, botaoUrl: true),
 
         Utilitario("quote.additional_authorization", 4, midia: MidiaDocumento, botaoUrl: true, respostas: [Autorizo]),
         // O MEIO DO SERVIÇO TAMBÉM LEVA O LINK (14/12/2026).
@@ -114,15 +114,24 @@ public static class TemplatesDaMeta
         Utilitario("quote.sent", 6, midia: MidiaDocumento, botaoUrl: true, respostas: [Aprovo]),
 
         Marketing("radar.matched", 4, respostas: [Agendar, Parar]),
-        Utilitario("receivable.overdue", 5),
+        Utilitario("receivable.overdue", 5, botaoUrl: true),
 
-        Utilitario("service_order.cancelled", 3),
+        // TODO AVISO AO CLIENTE QUE TEM OS LEVA O LINK (14/12/2026).
+        //
+        // A mensagem sai do número da PLATAFORMA, não do da oficina. Quem responde ali não
+        // está falando com a oficina — e a oficina não fica sabendo. O link é o caminho de
+        // volta: a página pública tem "Falar com a oficina", com o WhatsApp real dela.
+        //
+        // Por isso o botão deixou de ser conforto e virou regra: todo template de cliente
+        // cujo evento publica `os.link` tem botão. Os que não têm (agenda, manutenção,
+        // garantia, níveis, Radar) é porque o evento não tem OS — não por escolha.
+        Utilitario("service_order.cancelled", 3, botaoUrl: true),
         Utilitario("service_order.checked_in", 5, botaoUrl: true),
         Utilitario("service_order.checkin_photos", 3, midia: MidiaImagem, botaoUrl: true),
         Utilitario("service_order.delivered", 2, botaoUrl: true),
         Utilitario("service_order.eta_changed", 3, botaoUrl: true),
         Utilitario("service_order.in_progress", 4, botaoUrl: true),
-        Utilitario("service_order.manual_message", 5),
+        Utilitario("service_order.manual_message", 5, botaoUrl: true),
         Utilitario("service_order.ready", 5, botaoUrl: true),
         // COM BOTÃO, como o `service_order.ready` logo acima. O dono recebeu este aviso em
         // 14/12/2026 e relatou: "não tem ação, link, nem nada". Era verdade — a primeira

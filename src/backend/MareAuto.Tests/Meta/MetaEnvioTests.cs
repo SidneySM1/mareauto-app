@@ -65,7 +65,7 @@ public class MetaEnvioTests
         var (sender, rede) = MetaBanco.Montar();
 
         await sender.SendTemplateAsync(Tenant, MetaBanco.Destino,
-            MetaBanco.Pedido("koryumm_post_delivery_follow_up", ["Sidney", "Civic"]), default);
+            MetaBanco.Pedido("koryumm_appointment_rescheduled_or_cancelled", ["Sidney", "remarcado", "19/12", "14:00"]), default);
 
         Assert.Equal(
             $"https://graph.facebook.com/{ConfiguracaoDaMeta.ApiVersionPadrao}/{MetaBanco.PhoneNumberId}/messages",
@@ -217,11 +217,14 @@ public class MetaEnvioTests
     {
         var (sender, rede) = MetaBanco.Montar();
 
-        // `service_order.cancelled`, e não `waiting_parts`: este ganhou botão de URL em 14/12/2026
-        // (o cliente que espera peça quer acompanhar). O que se mede aqui é o template SEM botão
-        // nenhum, então a fixture tem de ser um que continue sem — e com os mesmos 3 parâmetros.
+        // A FIXTURE DE "SEM BOTÃO" É DE AGENDA, de propósito.
+        //
+        // Ela já trocou duas vezes em 14/12/2026: `waiting_parts` e depois `cancelled` ganharam
+        // botão de URL no mesmo dia, porque a regra virou "todo aviso ao cliente com OS leva o
+        // link". `appointment.rescheduled_or_cancelled` é estável para este papel: o evento é de
+        // AGENDA e não tem OS, então não há link para pôr nele.
         await sender.SendTemplateAsync(Tenant, MetaBanco.Destino, MetaBanco.Pedido(
-            "koryumm_service_order_cancelled", ["Sidney", "1042", "Civic"]), default);
+            "koryumm_appointment_rescheduled_or_cancelled", ["Sidney", "remarcado", "19/12", "14:00"]), default);
 
         var componentes = MetaBanco.Componentes(MetaBanco.CorpoEnviado(rede));
         Assert.Single(componentes);
@@ -235,9 +238,14 @@ public class MetaEnvioTests
     {
         var (sender, rede) = MetaBanco.Montar();
 
+        // `botao:` preenchido porque a mensagem avulsa ganhou botão de URL em 14/12/2026, e o
+        // sender RECUSA mandar template com botão sem o token (`MetaWhatsAppSender`). O que se
+        // mede aqui é outra coisa — o achatamento da quebra de linha —, e sem o token o envio
+        // nem chegaria a acontecer.
         await sender.SendTemplateAsync(Tenant, MetaBanco.Destino, MetaBanco.Pedido(
             "koryumm_service_order_manual_message",
-            ["Sidney", "Maré Auto", "Civic", "93", "Chegou a peça.\nPode buscar    amanhã."]), default);
+            ["Sidney", "Maré Auto", "Civic", "93", "Chegou a peça.\nPode buscar    amanhã."],
+            botao: "OXCiAYCT33Gfz"), default);
 
         var textos = MetaBanco.Textos(MetaBanco.Componente(MetaBanco.CorpoEnviado(rede), "body"));
         Assert.Equal("Chegou a peça. Pode buscar amanhã.", textos[4]);
@@ -250,7 +258,7 @@ public class MetaEnvioTests
         var (sender, rede) = MetaBanco.Montar();
 
         var r = await sender.SendTemplateAsync(Tenant, MetaBanco.Destino, MetaBanco.Pedido(
-            "koryumm_service_order_cancelled", ["Sidney", "   ", "Civic"]), default);
+            "koryumm_appointment_rescheduled_or_cancelled", ["Sidney", "   ", "19/12", "14:00"]), default);
 
         Assert.False(r.Ok);
         Assert.False(r.Retryable);

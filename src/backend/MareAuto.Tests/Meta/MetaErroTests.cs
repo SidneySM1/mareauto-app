@@ -102,7 +102,7 @@ public class MetaErroTests
             HttpStatusCode.NotFound, MetaBanco.EnvelopeDeErro(132001, 2494010, "Template name does not exist")));
 
         var r = await sender.SendTemplateAsync(Tenant, MetaBanco.Destino,
-            MetaBanco.Pedido("koryumm_post_delivery_follow_up", ["Sidney", "Civic"]), default);
+            MetaBanco.Pedido("koryumm_appointment_rescheduled_or_cancelled", ["Sidney", "remarcado", "19/12", "14:00"]), default);
 
         Assert.False(r.Ok);
         Assert.False(r.Retryable);

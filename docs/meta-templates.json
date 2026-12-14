@@ -234,6 +234,19 @@
             ]
           ]
         }
+      },
+      {
+        "type": "BUTTONS",
+        "buttons": [
+          {
+            "type": "URL",
+            "text": "Ver os detalhes",
+            "url": "https://app.mareauto.site/p/os/{{1}}",
+            "example": [
+              "https://app.mareauto.site/p/os/7f3a9c2b5e"
+            ]
+          }
+        ]
       }
     ]
   },
@@ -287,6 +300,19 @@
             ]
           ]
         }
+      },
+      {
+        "type": "BUTTONS",
+        "buttons": [
+          {
+            "type": "URL",
+            "text": "Ver o resumo",
+            "url": "https://app.mareauto.site/p/os/{{1}}",
+            "example": [
+              "https://app.mareauto.site/p/os/7f3a9c2b5e"
+            ]
+          }
+        ]
       }
     ]
   },
@@ -513,6 +539,19 @@
             ]
           ]
         }
+      },
+      {
+        "type": "BUTTONS",
+        "buttons": [
+          {
+            "type": "URL",
+            "text": "Ver os detalhes",
+            "url": "https://app.mareauto.site/p/os/{{1}}",
+            "example": [
+              "https://app.mareauto.site/p/os/7f3a9c2b5e"
+            ]
+          }
+        ]
       }
     ]
   },
@@ -533,6 +572,19 @@
             ]
           ]
         }
+      },
+      {
+        "type": "BUTTONS",
+        "buttons": [
+          {
+            "type": "URL",
+            "text": "Ver os detalhes",
+            "url": "https://app.mareauto.site/p/os/{{1}}",
+            "example": [
+              "https://app.mareauto.site/p/os/7f3a9c2b5e"
+            ]
+          }
+        ]
       }
     ]
   },
@@ -731,6 +783,19 @@
             ]
           ]
         }
+      },
+      {
+        "type": "BUTTONS",
+        "buttons": [
+          {
+            "type": "URL",
+            "text": "Acompanhar a OS",
+            "url": "https://app.mareauto.site/p/os/{{1}}",
+            "example": [
+              "https://app.mareauto.site/p/os/7f3a9c2b5e"
+            ]
+          }
+        ]
       }
     ]
   },

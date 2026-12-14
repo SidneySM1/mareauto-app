@@ -33,7 +33,8 @@ A uazapi **continua** para grupo da oficina, equipe e resumos: a Cloud API não 
 | `UTILITY` | 22 |
 | `MARKETING` | 6 (`is_marketing = true` no banco) |
 | Com cabeçalho de mídia | 3 (2 `DOCUMENT`, 1 `IMAGE`) |
-| Com botão | 18 (8 só URL, 7 só resposta rápida, 3 mistos) |
+| Com botão | 26 (16 só URL, 7 só resposta rápida, 3 mistos) |
+| Sem botão | 2 — `appointment.created` e `appointment.rescheduled_or_cancelled`, os dois de AGENDA |
 | Idioma | `pt_BR` em todos |
 
 **28 e não 27**: os 27 eventos que têm `message_templates` de cliente no banco, mais `service_order.manual_message` — que tem regra de notificação (`WhatsAppCustomer`, habilitada) mas nenhum corpo semeado, porque hoje o texto é digitado na hora. Na Meta, digitado na hora fora da janela de 24 h = não sai. Ver §6.3.
@@ -54,6 +55,33 @@ A uazapi **continua** para grupo da oficina, equipe e resumos: a Cloud API não 
 1. **WABA id** — vai no caminho do `POST`.
 2. **Domínio definitivo.** Os botões de URL usam `https://app.mareauto.site`. **O domínio entra no template aprovado**: trocar depois exige criar template novo e esperar aprovação outra vez. Confirmar antes de submeter (hoje `Storage:PublicBaseUrl` está vazio no `appsettings.json`).
 3. **`header_handle` dos 3 templates de mídia** (`koryumm_quote_sent`, `koryumm_quote_additional_authorization`, `koryumm_service_order_checkin_photos`). O valor está como `SUBSTITUIR_PELO_HANDLE_DO_UPLOAD_RESUMABLE` porque é **impossível** saber antes: o handle sai do Resumable Upload API (`POST /{app-id}/uploads`) com um PDF e uma foto de exemplo. Não é omissão, é a ordem que a Meta impõe. Os outros 25 vão sem edição nenhuma.
+
+## 3.9 Todo aviso ao cliente com OS leva o link
+
+**Decisão do dono, 14/12/2026.** A mensagem ao cliente sai pelo número da **plataforma**, não pelo
+da oficina. Quem responde ali não está falando com a oficina — e a oficina não fica sabendo. O
+botão de URL é o **caminho de volta**: a página pública da OS tem "Falar com a oficina", com o
+WhatsApp real dela.
+
+Por isso a regra deixou de ser caso a caso:
+
+> Todo template de cliente cujo evento publica `os.link` **tem** botão de URL.
+
+**19 dos 28** têm botão de URL. Os 9 que não têm é porque o evento **não tem OS** para apontar, e
+não por escolha:
+
+| Evento | Por que não dá |
+|---|---|
+| `appointment.created`, `appointment.rescheduled_or_cancelled`, `appointment.reminder_24h` | `AgendaEvents` não publica link; o agendamento pode nem ter OS |
+| `maintenance.due` | `ManutencaoEvents` não publica link — é sobre o veículo, não sobre uma OS |
+| `warranty.expiring` | idem em `GarantiaEvents` |
+| `customer.birthday`, `customer.tier_up`, `customer.vip_granted` | `ClientesEvents` não publica link |
+| `radar.matched` | `RadarEvents` traz `radar.osId` e o link INTERNO (`/os/{id}`), não o token público. Dá para resolver: ver abaixo |
+
+**O que falta para o `radar.matched`.** Ele é o caso em que o link mais faria falta — é a mensagem
+que o cliente menos espera, vinda de um número que ele não conhece. A OS em `Contact` já existe no
+mesmo Match; falta o evento publicar `os.link` a partir do token público dela, como os eventos de
+OS fazem. Enquanto isso, ele tem as duas respostas rápidas.
 
 ## 4. Tabela do catálogo
 
@@ -160,7 +188,9 @@ Se quiser adiantar, o PIX é este:
 Obrigado pela confiança!
 ```
 `{{1}}` cliente.primeiroNome · `{{2}}` os.numero · `{{3}}` pagamento.valor · `{{4}}` parcela.vencimento · `{{5}}` pagamento.pix
-A chave PIX fica **no corpo** de propósito: não é link, é copia-e-cola. Sem botão porque o payload deste evento não traz `os.link` (§6.2).
+A chave PIX fica **no corpo** de propósito: não é link, é copia-e-cola — e continua lá, ao lado do botão.
+
+> **Corrigido em 14/12/2026.** Esta linha dizia *"sem botão porque o payload deste evento não traz `os.link`"*. Traz: `FinanceiroEvents` publica `os.link` junto das variáveis de pagamento. A afirmação estava errada e segurou o botão de dois templates (`payment.pending` e `receivable.overdue`) por um motivo que não existia. Os dois têm botão agora (§3.9).
 
 ### `koryumm_payment_received` · `payment.received` · UTILITY
 ```

@@ -61,18 +61,22 @@ public class TemplatesDaMetaTests
     }
 
     [Fact]
-    public void Vinte_e_um_templates_tem_botao_contados_como_no_catalogo()
+    public void Vinte_e_seis_templates_tem_botao_contados_como_no_catalogo()
     {
         // Era 17 até 14/12/2026. Primeiro `service_order.ready_not_collected` ganhou o botão de URL:
         // o dono recebeu aquele aviso e relatou "não tem ação, link, nem nada". O
         // `service_order.ready` levava o botão e a cobrança de retirada não — justamente a que vai
         // para quem ainda não foi buscar o carro. Depois vieram `quote.approved`,
         // `service_order.waiting_parts` e `service_order.eta_changed`, as três que chegam enquanto
-        // o cliente está esperando e eram as únicas do meio do serviço sem link.
+        // o cliente está esperando e eram as únicas do meio do serviço sem link. Por fim os cinco
+        // que fecham a regra — todo aviso ao cliente cujo evento tem OS leva o link, porque a
+        // mensagem sai do número da plataforma e o link é o caminho de volta até a oficina.
+        //
+        // Os 2 que seguem sem botão nenhum são de AGENDA: não existe OS para apontar.
         var comBotao = TemplatesDaMeta.Todos.Where(t => t.TemBotaoUrl || t.RespostasRapidas.Count > 0).ToList();
 
-        Assert.Equal(21, comBotao.Count);
-        Assert.Equal(11, TemplatesDaMeta.Todos.Count(t => t.TemBotaoUrl && t.RespostasRapidas.Count == 0));
+        Assert.Equal(26, comBotao.Count);
+        Assert.Equal(16, TemplatesDaMeta.Todos.Count(t => t.TemBotaoUrl && t.RespostasRapidas.Count == 0));
         Assert.Equal(7, TemplatesDaMeta.Todos.Count(t => !t.TemBotaoUrl && t.RespostasRapidas.Count > 0));
         Assert.Equal(3, TemplatesDaMeta.Todos.Count(t => t.TemBotaoUrl && t.RespostasRapidas.Count > 0));
     }
