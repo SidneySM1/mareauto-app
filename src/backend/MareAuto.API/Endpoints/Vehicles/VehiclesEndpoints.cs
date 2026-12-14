@@ -57,7 +57,8 @@ public sealed class VehiclesEndpoints : IEndpointModule
     /// chassi, cor e nome do cliente (VEI-01).
     /// </summary>
     private static async Task<IResult> Listar(
-        HttpContext ctx, AppDbContext db, LeitoresDeOutrosModulos leitores, IFileStorage storage, CancellationToken ct)
+        HttpContext ctx, AppDbContext db, LeitoresDeOutrosModulos leitores, IFileStorage storage, IUnitOfWork uow,
+        CancellationToken ct)
     {
         if (Permissoes.Exigir(ctx, Permissoes.Veiculos.Ver) is { } erro) return erro;
         var tenantId = Usuario.Tenant(ctx);
@@ -99,6 +100,13 @@ public sealed class VehiclesEndpoints : IEndpointModule
         var clientes = await leitores.ClientesAsync(tenantId, itens.Select(v => v.CustomerId).ToList(), ct);
         var visitas = await leitores.UltimasVisitasAsync(tenantId, itens.Select(v => v.Id).ToList(), ct);
         var telefoneCompleto = Permissoes.Pode(ctx, Permissoes.Clientes.TelefoneCompleto);
+
+        // CARRO COM FOTO NÃO PODE APARECER COM SILHUETA. O retrato é um campo gravado no veículo e
+        // só era recalculado quando alguém subia foto numa OS — então todo carro anterior à regra
+        // nova (qualquer etapa, não só check-in) continuaria com o campo vazio para sempre. Isto
+        // completa quem está faltando, nesta página, numa consulta só, e grava.
+        if (await FotoDoVeiculo.GarantirAsync(db, itens, ct) > 0) await uow.CommitAsync(ct);
+
         var fotosExtras = await FotosDaListaAsync(db, storage, itens, ct);
 
         var linhas = itens.Select(v =>
@@ -155,13 +163,17 @@ public sealed class VehiclesEndpoints : IEndpointModule
 
     private static async Task<IResult> Ficha(
         Guid id, HttpContext ctx, AppDbContext db, LeitoresDeOutrosModulos leitores,
-        IVehicleImageProvider imagens, IFileStorage storage, CancellationToken ct)
+        IVehicleImageProvider imagens, IFileStorage storage, IUnitOfWork uow, CancellationToken ct)
     {
         if (Permissoes.Exigir(ctx, Permissoes.Veiculos.Ver) is { } erro) return erro;
         var tenantId = Usuario.Tenant(ctx);
 
         var v = await db.Vehicles.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct);
         if (v is null) return Erros.NotFound("Veículo não encontrado.");
+
+        // Mesmo preenchimento da lista: carro com foto não pode mostrar a ilustração do modelo só
+        // porque o retrato foi calculado sob uma regra antiga. Não faz nada quando já há retrato.
+        if (await FotoDoVeiculo.GarantirAsync(db, [v], ct) > 0) await uow.CommitAsync(ct);
 
         var km = await db.VehicleMileageLogs.AsNoTracking()
             .Where(l => l.VehicleId == id)
@@ -259,10 +271,9 @@ public sealed class VehiclesEndpoints : IEndpointModule
                 where osIds.Contains(o.Id)
                       && a.DeletedAt == null
                       && a.Kind == AttachmentKind.Photo
-                      && a.Stage == AttachmentStage.CheckIn
                       && a.UploadStatus == UploadStatus.Uploaded
                       && a.StorageKey != ""
-                select new { o.VehicleId, a.Id, a.StorageKey, a.Slot, OsId = o.Id, o.Number, Quando = a.TakenAt ?? a.CreatedAt })
+                select new { o.VehicleId, a.Id, a.StorageKey, a.Slot, a.Stage, OsId = o.Id, o.Number, Quando = a.TakenAt ?? a.CreatedAt })
             .ToListAsync(ct);
 
         return fotos
@@ -270,10 +281,16 @@ public sealed class VehiclesEndpoints : IEndpointModule
             .ToDictionary(
                 g => g.Key,
                 g => (IReadOnlyList<FotoDoCarro>)g
-                    .OrderBy(f => FotoDoVeiculo.Posto(f.Slot))
+                    // A MESMA ORDEM DO RETRATO (`FotoDoVeiculo.Melhor`): exterior antes de
+                    // painel/avaria, entrada antes das outras etapas, depois ângulo e recência.
+                    // Se o popover mostrasse outra ordem, a primeira miniatura dele não seria a
+                    // foto grande do carro — e a pessoa acharia que são de veículos diferentes.
+                    .OrderBy(f => FotoDoVeiculo.Elegivel(f.Slot) ? 0 : 1)
+                    .ThenBy(f => f.Stage == AttachmentStage.CheckIn ? 0 : 1)
+                    .ThenBy(f => FotoDoVeiculo.Posto(f.Slot))
                     .ThenByDescending(f => f.Quando)
                     .Take(LimiteDoPopover)
-                    .Select(f => Foto(storage, new FotoDoVeiculo.Candidata(f.Id, f.StorageKey, f.Slot, f.OsId, f.Number, f.Quando)))
+                    .Select(f => Foto(storage, new FotoDoVeiculo.Candidata(f.Id, f.StorageKey, f.Slot, f.OsId, f.Number, f.Quando, AttachmentKind.Photo, f.Stage)))
                     .ToList());
     }
 

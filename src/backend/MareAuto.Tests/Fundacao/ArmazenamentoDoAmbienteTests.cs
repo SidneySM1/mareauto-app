@@ -2,6 +2,7 @@ using MareAuto.Domain.Abstractions;
 using MareAuto.Infrastructure.Services.Aws;
 using MareAuto.Infrastructure.Services.Storage;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
 namespace MareAuto.Tests.Fundacao;
@@ -31,10 +32,29 @@ public class ArmazenamentoDoAmbienteTests
         new("Storage:Root", Path.Combine(Path.GetTempPath(), "mare-auto-testes-storage")),
     ];
 
+    /// <summary>
+    /// AMBIENTE DE DESENVOLVIMENTO, explícito — e isto mudou em 13/12/2026.
+    ///
+    /// <para>
+    /// Estes testes exercitam o caminho do DISCO LOCAL, que a partir de agora só existe em
+    /// <c>Development</c>: fora dele, faltar S3 virou falha de arranque, não degradação (decisão do
+    /// dono: "não existe modo sem S3"). Antes o parâmetro era omitido e o padrão `null` caía no
+    /// disco; hoje `null` RECUSA, porque ambiente indefinido é quase sempre processo real mal
+    /// configurado. A recusa tem suíte própria em <c>ArmazenamentoObrigatorioTests</c>.
+    /// </para>
+    /// </summary>
+    private sealed class Desenvolvimento : IHostEnvironment
+    {
+        public string EnvironmentName { get; set; } = "Development";
+        public string ApplicationName { get; set; } = "MareAuto.Tests";
+        public string ContentRootPath { get; set; } = Path.GetTempPath();
+        public Microsoft.Extensions.FileProviders.IFileProvider ContentRootFileProvider { get; set; } = null!;
+    }
+
     private static IFileStorage Escolher(params KeyValuePair<string, string?>[] ambiente)
     {
         var cfg = new ConfigurationBuilder().AddInMemoryCollection([.. Base, .. ambiente]).Build();
-        return ArmazenamentoDoAmbiente.Escolher(new ConfiguracaoDaAws(cfg), cfg, new FabricaDeClientesVazia());
+        return ArmazenamentoDoAmbiente.Escolher(new ConfiguracaoDaAws(cfg), cfg, new FabricaDeClientesVazia(), new Desenvolvimento());
     }
 
     private static KeyValuePair<string, string?>[] Credencial =>
@@ -158,7 +178,7 @@ public class ArmazenamentoDoAmbienteTests
         var aws = new ConfiguracaoDaAws(cfg);
         var log = new LogDeMentira();
 
-        await new AvisoDeArmazenamento(ArmazenamentoDoAmbiente.Escolher(aws, cfg, new FabricaDeClientesVazia()), aws, log)
+        await new AvisoDeArmazenamento(ArmazenamentoDoAmbiente.Escolher(aws, cfg, new FabricaDeClientesVazia(), new Desenvolvimento()), aws, log)
             .StartAsync(CancellationToken.None);
 
         return (log.Primeiro.Nivel, log.Primeiro.Mensagem);

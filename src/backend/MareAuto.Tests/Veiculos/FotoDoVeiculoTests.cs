@@ -11,11 +11,17 @@ namespace MareAuto.Tests.Veiculos;
 /// <summary>
 /// VEI-09: qual foto REAL representa o carro.
 ///
-/// A regra tem duas metades, e as duas erram sozinhas de um jeito que ninguém percebe olhando a
-/// tela: se a ENTRADA mais nova não mandar, a ficha congela num carro de três anos atrás; se o
-/// ÂNGULO não mandar dentro da entrada, o retrato vira a última foto que o celular terminou de
-/// subir — que no padrão de quatro cantos é a traseira esquerda, e com o painel na jogada seria uma
-/// foto de odômetro.
+/// A regra erra sozinha de jeitos que ninguém percebe olhando a tela: se a ENTRADA mais nova não
+/// mandar, a ficha congela num carro de três anos atrás; se o ÂNGULO não mandar dentro da entrada,
+/// o retrato vira a última foto que o celular terminou de subir — que no padrão de quatro cantos é
+/// a traseira esquerda, e com o painel na jogada seria uma foto de odômetro.
+///
+/// <para>
+/// Em 13/12/2026 ela deixou de EXCLUIR: foto de qualquer etapa vale, e painel/avaria passaram de
+/// proibidos a último caso. O motivo foi um relato do dono — carro com foto aparecendo com a
+/// ilustração da Wikipedia, na ficha e na lista. Mostrar o carro errado é pior que mostrar o carro
+/// certo de um ângulo ruim.
+/// </para>
 /// </summary>
 public class FotoDoVeiculoEscolhaTests
 {
@@ -24,8 +30,11 @@ public class FotoDoVeiculoEscolhaTests
             numero, new DateTime(2026, 12, 1, 8, 0, 0, DateTimeKind.Utc).AddMinutes(minutos));
 
     [Fact]
-    public void Painel_e_avaria_nunca_viram_retrato()
+    public void Painel_e_avaria_ficam_no_fim_da_fila_do_retrato()
     {
+        // `Elegivel` deixou de ser um VETO e virou o primeiro critério de ordem (13/12/2026): com
+        // qualquer exterior disponível, painel e avaria perdem; sem nenhum, eles valem como retrato.
+
         Assert.False(FotoDoVeiculo.Elegivel(PhotoSlot.Dashboard));
         Assert.False(FotoDoVeiculo.Elegivel(PhotoSlot.Damage));
 
@@ -75,12 +84,36 @@ public class FotoDoVeiculoEscolhaTests
     }
 
     [Fact]
-    public void Sem_candidata_que_sirva_nao_inventa_retrato()
+    public void Sem_foto_nenhuma_nao_inventa_retrato()
     {
-        var entrada = Guid.CreateVersion7();
-
         Assert.Null(FotoDoVeiculo.Melhor([]));
-        Assert.Null(FotoDoVeiculo.Melhor([Foto(PhotoSlot.Dashboard, entrada, 0), Foto(PhotoSlot.Damage, entrada, 1)]));
+    }
+
+    [Fact]
+    public void So_painel_e_avaria_viram_retrato_em_ultimo_caso()
+    {
+        // MUDOU EM 13/12/2026. Painel e avaria eram PROIBIDOS como retrato, e o resultado era carro
+        // COM foto aparecendo com a ilustração genérica da Wikipedia. O dono: "quero que mostre a
+        // foto real quando tem, seja da entrada ou de onde for, qualquer foto que o veículo tenha".
+        //
+        // Um close de painel é um retrato ruim; a ilustração de um carro que não é o dele é pior.
+        var entrada = Guid.CreateVersion7();
+        var escolhida = FotoDoVeiculo.Melhor([Foto(PhotoSlot.Dashboard, entrada, 0), Foto(PhotoSlot.Damage, entrada, 1)]);
+
+        Assert.NotNull(escolhida);
+    }
+
+    [Fact]
+    public void Mas_qualquer_foto_de_fora_ganha_do_painel()
+    {
+        // Último caso é último caso: havendo exterior, é ele que identifica o carro na lista.
+        var entrada = Guid.CreateVersion7();
+        var escolhida = FotoDoVeiculo.Melhor([
+            Foto(PhotoSlot.Dashboard, entrada, 10),  // mais recente, e perde mesmo assim
+            Foto(PhotoSlot.Left, entrada, 0),
+        ]);
+
+        Assert.Equal(PhotoSlot.Left, escolhida!.Value.Slot);
     }
 }
 
@@ -211,15 +244,35 @@ public class FotoDoVeiculoRecalculoTests : IDisposable
     }
 
     [Fact]
-    public async Task Foto_ainda_subindo_e_foto_de_outra_etapa_nao_valem()
+    public async Task Foto_ainda_subindo_nao_vale_mas_foto_de_outra_etapa_VALE()
     {
+        // MUDOU EM 13/12/2026. Só foto de CHECK-IN virava retrato, e carro fotografado apenas
+        // durante o serviço ficava com a ilustração do modelo — foto existia e a tela dizia que
+        // não. Pedido do dono: "qualquer foto que o veículo tenha".
+        //
+        // O que NÃO mudou: foto ainda subindo (`Pending`) continua fora. Ela não tem arquivo no
+        // storage, então viraria um retrato quebrado.
         await using var db = Novo();
         db.Attachments.Add(Anexo(_osNova, PhotoSlot.FrontLeft, 500, "subindo", status: UploadStatus.Pending));
         db.Attachments.Add(Anexo(_osNova, PhotoSlot.FrontRight, 501, "execucao", stage: AttachmentStage.Execution));
         await db.SaveChangesAsync();
 
-        Assert.False(await FotoDoVeiculo.RecalcularAsync(db, _oficina, _veiculoId));
-        Assert.Null((await db.Vehicles.FirstAsync(x => x.Id == _veiculoId)).PhotoStorageKey);
+        Assert.True(await FotoDoVeiculo.RecalcularAsync(db, _oficina, _veiculoId));
+        Assert.Equal("execucao", (await db.Vehicles.FirstAsync(x => x.Id == _veiculoId)).PhotoStorageKey);
+    }
+
+    [Fact]
+    public async Task Entre_a_de_entrada_e_a_de_execucao_da_MESMA_OS_a_entrada_ganha()
+    {
+        // A foto de check-in nasceu para ser esta imagem: o carro inteiro, nos quatro cantos. A de
+        // execução costuma ser um detalhe de peça.
+        await using var db = Novo();
+        db.Attachments.Add(Anexo(_osNova, PhotoSlot.Left, 500, "da-entrada"));
+        db.Attachments.Add(Anexo(_osNova, PhotoSlot.FrontLeft, 501, "da-execucao", stage: AttachmentStage.Execution));
+        await db.SaveChangesAsync();
+
+        Assert.True(await FotoDoVeiculo.RecalcularAsync(db, _oficina, _veiculoId));
+        Assert.Equal("da-entrada", (await db.Vehicles.FirstAsync(x => x.Id == _veiculoId)).PhotoStorageKey);
     }
 
     [Fact]

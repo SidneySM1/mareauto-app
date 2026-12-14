@@ -37,8 +37,8 @@ trocar uma variável e subir. Não reconstrói e não depende do estado do git n
 | Compose | `~/neohub/docker-compose.mareauto.prod.yml` | repositório `neohub`, branch `staging` |
 | Script do deploy | `~/neohub/scripts/deploy-mareauto.sh` | versionado; roda à mão também |
 | Segredos | `~/mareauto/.env` na EC2 | **não** o `.env.staging` do neohub (§9.1) |
-| Arquivos (foto, PDF, logo) | bucket S3 `amzn-ma-auto`, `sa-east-1` | credencial da plataforma; vazio = volume `mareauto-api-storage` (§5) |
-| E-mail (convite, recuperação) | SES em `sa-east-1` | idem; vazio = e-mail não sai e o convite vai só por WhatsApp (§5) |
+| Arquivos (foto, vídeo, PDF, logo) | bucket S3 `amzn-ma-auto`, `sa-east-1` | **ligado**; sem credencial a API recusa subir fora de `Development` (§5.1) |
+| E-mail (convite, recuperação) | SES em `sa-east-1` | **configurado**; o canal de fila `Email` ainda não é despachado pelo `OutboxWorker` (§12) |
 | Roteamento | `MAREAUTO_HOSTS` no `~/neohub/.env.staging` | única variável do produto que mora lá: quem lê é o edge |
 | Banco | Postgres `neohub-db-staging`, banco `mareauto`, usuário `mareauto_app` | instância compartilhada, dados não (§8.1) |
 | TLS | Cloudflare | **não há certbot nesta máquina**; o edge fala HTTP na 80 dentro da rede |
@@ -91,7 +91,7 @@ se a máquina divergiu, é melhor falhar ali e alguém olhar.
 
 Nada disto precisa ser refeito. Está aqui para quando precisar entender ou recriar. É a AWS do
 **deploy** — publicar imagem e mandar comando; a AWS do **produto** (bucket de arquivos e envio de
-e-mail) é outra coisa, está em §5, e **essa ainda não foi feita**.
+e-mail) é outra coisa, está em §5, e **essa já está ligada** (bucket `amzn-ma-auto`, SES em `sa-east-1`).
 
 | Item | Valor |
 |---|---|
@@ -209,21 +209,41 @@ e não mandaria convite.
 | Credenciais | `Aws__AccessKey`, `Aws__SecretKey`, `Aws__Region`, `Aws__S3Bucket`, `Aws__S3Endpoint`, `Aws__SesFrom` |
 | Vêm de | `MAREAUTO_AWS_*` em **`~/mareauto/.env`** — **não** o `.env.staging` do neohub (§9.1) |
 
-### 5.1. Vazio é um estado válido — e é o de hoje
+### 5.1. Está LIGADO — e sem S3 a API não sobe
 
-Sem credencial o sistema **não quebra**, degrada:
+**Estado em 13/12/2026:** o `~/mareauto/.env` da EC2 tem as credenciais, a região `sa-east-1`, o
+bucket **`amzn-ma-auto`** e o remetente do SES preenchidos. `MAREAUTO_AWS_S3_ENDPOINT` fica vazio
+de propósito: endpoint só se preenche para bucket compatível que não seja a AWS (MinIO).
 
-- **arquivo** vai para o disco do container, no volume `mareauto-api-storage`, e é servido por
-  `/api/arquivos/{key}?t=…` com token assinado. Funciona igual; o que se perde é durabilidade
-  (o volume é de uma máquina só) e o backup passa a ser o `tar` de §10;
-- **e-mail não sai.** Convite de equipe e recuperação de senha têm dois canais, EM e WT
-  (`NOTIFICACOES.md`), então a equipe continua recebendo **pelo WhatsApp** enquanto a uazapi
-  estiver conectada. O canal de e-mail é que fica morto — e na EC2, que sobe como `Staging`, o
-  link **não** aparece no log (local, em `Development`, aparece).
+> Este parágrafo já disse o contrário ("vazio é um estado válido — e é o de hoje") depois de a
+> AWS ter sido ligada. Documento que descreve um estado passado como se fosse o atual é pior que
+> documento ausente: ele é lido com confiança. Se mudar, mude aqui também.
 
-É por isso que a máquina do Sidney roda sem conta na AWS, e é o que impede uma subida mal
-configurada de ficar sem foto **e** sem aviso. Credencial preenchida **sem** bucket cai no disco
-local do mesmo jeito, em silêncio: `S3Configurado` exige os dois.
+**Não existe mais "modo sem S3"** (decisão do dono, 13/12/2026). Fora de `Development` a API
+**recusa subir** sem credencial e bucket, com uma mensagem que diz qual chave falta e como
+conferir. Antes ela caía no disco do container em silêncio, e o silêncio é o problema:
+
+- o volume `mareauto-api-storage` é de **uma máquina só**, sem backup automático (§10) — foto e
+  vídeo novos iriam para lá sem ninguém notar;
+- **as fotos que já estão no bucket somem da tela no mesmo instante**, porque a chave passa a ser
+  procurada no disco. O sintoma ("as fotos sumiram") aparece longe da causa, que é uma variável de
+  ambiente.
+
+Credencial preenchida **sem** bucket não conta como configurado — `S3Configurado` exige os dois —
+e agora isso também recusa, em vez de enganar.
+
+Disco local continua valendo em **`Development`**: é o que permite rodar a pilha local sem conta na
+AWS. A EC2 sobe como `Staging`, então ela exige.
+
+**Antes de publicar backend, confira o mapeamento** — o `~/mareauto/.env` usa `MAREAUTO_AWS_*` e o
+container recebe `Aws__*`; quem traduz é o compose do neohub:
+
+```bash
+docker exec mareauto-api printenv | grep -i '^Aws__'   # tem de listar as seis
+```
+
+Se não listar, **conserte o compose antes de subir a imagem nova**: com a recusa em vigor, a API
+não sobe.
 
 ### 5.2. O que o Sidney faz no console (uma vez)
 
@@ -415,13 +435,16 @@ Depois, os dois testes que provam de ponta a ponta:
 
 ### 5.3. O que é obrigatório e o que pode esperar
 
-**Obrigatório antes do primeiro cliente real:**
+**Obrigatório antes do primeiro cliente real — tudo FEITO em 13/12/2026:**
 
-1. usuário IAM próprio + política de §5.2 (passo 2);
-2. identidade verificada no SES e `MAREAUTO_AWS_SES_FROM` preenchido — senão ninguém recupera
-   senha por e-mail;
-3. `Block all public access` confirmado em ON;
-4. os valores em `~/mareauto/.env`, com `chmod 600`.
+1. ✅ usuário IAM próprio + política de §5.2 (passo 2);
+2. ✅ identidade verificada no SES e `MAREAUTO_AWS_SES_FROM` preenchido;
+3. ✅ `Block all public access` em ON (reconfira se o bucket for recriado);
+4. ✅ os valores em `~/mareauto/.env`, com `chmod 600`.
+
+Falta uma coisa para o e-mail chegar de fato: o `OutboxWorker` **exclui** `OutboxChannel.Email` nas
+duas consultas, enquanto o despachante cria as linhas — elas ficam `Pending` para sempre. O SES
+está pronto; o caminho até ele, não (§12).
 
 **Pode esperar:**
 
@@ -732,11 +755,11 @@ configurado. Resolver é escolher o destino pelo número que recebeu — e hoje 
 | Pacote do front num arquivo só | Primeira abertura no 4G paga tudo de uma vez |
 | `Microsoft.Bcl.Cryptography` com CVE de severidade alta | Dependência transitiva; conferir se há versão corrigida |
 | Sem backup automático | §10 é manual |
-| A AWS do produto não está ligada (§5) | Foto e PDF existem só no volume de uma máquina, e **nenhum e-mail sai**: quem perder a senha depende do WhatsApp |
+| O canal de e-mail da fila nunca é enviado | O SES está configurado, mas o `OutboxWorker` exclui `OutboxChannel.Email` nas duas consultas: o despachante CRIA as linhas e elas ficam `Pending` para sempre |
 | SES provavelmente em sandbox | Mesmo com a chave configurada, só entrega para endereço verificado — sair leva dias, então peça antes de precisar (§5.2) |
 | `MAREAUTO_SEED_DEMO=true` no ar | `app.mareauto.site` ainda é demonstração; antes do cliente real, `false` e limpar os fictícios |
 | Par VAPID do push não existe (§12.1) | O aviso no celular da equipe está no ar e **não apita**: a tela diz que o administrador não ligou |
-| Vídeo na OS ocupa o volume local (§12.2) | A aba Mídia aceita vídeo desde 13/12/2026; sem o S3 (§5) cada arquivo vai para o disco da EC2, sem backup automático |
+| Vídeo na OS consome bucket (§12.2) | A aba Mídia aceita vídeo desde 13/12/2026; o convertido fica em centenas de KB, mas o original de até 150 MB trafega pela máquina antes da troca |
 
 ### 12.2. Vídeo na OS: o que ligar e o que vigiar
 
@@ -762,9 +785,10 @@ máquina apertar.
 
 **O que vigiar:**
 
-- **Disco.** Enquanto o S3 não estiver ligado (§5), vídeo vai para o volume `mareauto-api-storage`,
-  que não tem backup automático (§10). Um vídeo convertido fica na casa das centenas de KB a poucos
-  MB, mas o original de até 150 MB TRAFEGA pela máquina antes de ser trocado.
+- **Disco e bucket.** O vídeo vai para o `amzn-ma-auto` como todo anexo (§5). O convertido fica na
+  casa das centenas de KB a poucos MB, mas o original de até 150 MB **trafega pela máquina** antes
+  de ser trocado: ele é baixado para `/tmp` para o ffmpeg ler. O temporário é apagado sempre, no
+  `finally`.
 - **CPU.** A conversão é **uma por vez**, de propósito. Se mesmo assim a API ficar lenta em horário
   de pico, `Video__FfmpegPath` vazio desliga tudo sem perder vídeo nenhum.
 - **Falha não perde o vídeo.** Depois de três tentativas o anexo sai da fila e continua servível
