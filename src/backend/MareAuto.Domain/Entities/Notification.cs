@@ -26,5 +26,20 @@ public class Notification : TenantEntity
     public string DedupeKey { get; set; } = string.Empty;
     public DateTime? ReadAt { get; set; }
 
+    /// <summary>
+    /// Quando o <c>PushWorker</c> já tratou esta linha — inclusive quando NÃO havia aparelho inscrito
+    /// ou o envio falhou. É marca de "já passou por aqui", não de entrega: o carimbo existe para o
+    /// worker não repescar a mesma notificação a cada tique.
+    ///
+    /// <para>
+    /// <b>Não volta a ser nulo quando a notificação é reaproveitada.</b> O despachante ATUALIZA a
+    /// linha não lida de mesma <c>DedupeKey</c> (corpo e data) em vez de criar outra — era tentador
+    /// limpar este campo junto para o aparelho apitar de novo, e é exatamente o que o dedupe existe
+    /// para evitar: três peças chegando em dez minutos virariam três apitos sobre a mesma OS. O sino
+    /// já sobe para o topo da lista; um apito por notificação basta.
+    /// </para>
+    /// </summary>
+    public DateTime? PushEnviadoEm { get; set; }
+
     public bool Lida => ReadAt is not null;
 }

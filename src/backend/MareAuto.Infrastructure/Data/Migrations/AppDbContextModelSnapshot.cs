@@ -2590,6 +2590,10 @@ namespace MareAuto.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(300)")
                         .HasColumnName("link");
 
+                    b.Property<DateTime?>("PushEnviadoEm")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("push_enviado_em");
+
                     b.Property<DateTime?>("ReadAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("read_at");
@@ -2619,6 +2623,10 @@ namespace MareAuto.Infrastructure.Data.Migrations
                         .HasColumnName("user_id");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "CreatedAt")
+                        .HasDatabaseName("ix_notifications_push_pendente")
+                        .HasFilter("push_enviado_em IS NULL");
 
                     b.HasIndex("TenantId", "UserId", "DedupeKey")
                         .IsUnique()
@@ -3748,6 +3756,75 @@ namespace MareAuto.Infrastructure.Data.Migrations
                     b.HasIndex("TenantId", "PurchaseOrderId", "SortOrder");
 
                     b.ToTable("purchase_order_items", "auto");
+                });
+
+            modelBuilder.Entity("MareAuto.Domain.Entities.PushSubscription", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Auth")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("auth");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTime?>("DesativadaEm")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("desativada_em");
+
+                    b.Property<string>("Endpoint")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("endpoint");
+
+                    b.Property<string>("P256dh")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("p256dh");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTime?>("UltimoEnvioEm")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("ultimo_envio_em");
+
+                    b.Property<string>("UltimoErro")
+                        .HasMaxLength(400)
+                        .HasColumnType("character varying(400)")
+                        .HasColumnName("ultimo_erro");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<string>("UserAgent")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("user_agent");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "Endpoint")
+                        .IsUnique();
+
+                    b.HasIndex("TenantId", "UserId", "DesativadaEm");
+
+                    b.ToTable("push_subscriptions", "auto");
                 });
 
             modelBuilder.Entity("MareAuto.Domain.Entities.Quote", b =>

@@ -1,6 +1,7 @@
 using MareAuto.Domain.Abstractions;
 using MareAuto.Infrastructure.Data.Seed;
 using MareAuto.Infrastructure.Services.Messaging;
+using MareAuto.Infrastructure.Services.Push;
 using MareAuto.Infrastructure.Workers;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -34,6 +35,14 @@ public static class MensagensModule
 
         // O único remetente de WhatsApp do sistema.
         services.AddHostedService<OutboxWorker>();
+
+        // Push no navegador para a EQUIPE, espelhando o canal Sino (ver `Services/Push`). A
+        // configuração é Singleton como `ConfiguracaoDaAws`: é da plataforma, não do tenant. Sem par
+        // VAPID no ambiente, o `PushWorker` não sai do lugar e nada aqui quebra.
+        services.AddSingleton<ConfiguracaoDoWebPush>();
+        services.AddScoped<IEnviadorDeWebPush, EnviadorDeWebPush>();
+        services.AddHttpClient(EnviadorDeWebPush.HttpClientName, c => c.Timeout = EnviadorDeWebPush.Timeout);
+        services.AddHostedService<PushWorker>();
 
         // Seed por tenant: as 58 regras do catálogo + os templates pt-BR (PLANO §4.1).
         SeedData.PorTenant.Add(SeedData.SeedMensagensAsync);

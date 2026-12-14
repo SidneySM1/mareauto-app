@@ -26,5 +26,12 @@ public sealed class NotificationConfiguration : IEntityTypeConfiguration<Notific
         b.HasIndex(n => new { n.TenantId, n.UserId, n.DedupeKey })
             .IsUnique()
             .HasFilter("read_at IS NULL");
+
+        // A fila do `PushWorker`. PARCIAL de propósito: o índice só guarda o que ainda não foi
+        // tratado, então ele não cresce com o histórico — a cada tique a consulta varre um punhado de
+        // linhas, não a tabela inteira de notificações do ano.
+        b.HasIndex(n => new { n.TenantId, n.CreatedAt })
+            .HasDatabaseName("ix_notifications_push_pendente")
+            .HasFilter("push_enviado_em IS NULL");
     }
 }

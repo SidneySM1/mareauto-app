@@ -12,4 +12,7 @@ public partial class AppDbContext
     public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
     public DbSet<InboundMessage> InboundMessages => Set<InboundMessage>();
     public DbSet<UserNotificationPreference> UserNotificationPreferences => Set<UserNotificationPreference>();
+
+    /// <summary>Aparelhos da equipe inscritos para push no navegador (ver <c>Services/Push</c>).</summary>
+    public DbSet<PushSubscription> PushSubscriptions => Set<PushSubscription>();
 }
