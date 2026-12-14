@@ -3,7 +3,23 @@
 > Catálogo dos **28 templates** que cobrem as mensagens **ao cliente** na API oficial da Meta.
 > O corpo pronto para enviar está em [`meta-templates.json`](meta-templates.json) — cada item do array é exatamente o corpo de um `POST /{waba-id}/message_templates`.
 >
-> **Nada foi submetido à Meta.** Falta o id da conta (WABA). Este documento é o que se revisa antes de submeter.
+> **Submetidos em 12-13/12/2026** na conta (WABA) `1440722274599370` — e esta linha dizia o contrário
+> por um dia inteiro depois de deixar de ser verdade, o que custou meia hora de diagnóstico no dia 13.
+>
+> Estado conferido em 13/12/2026, 14h: **27 dos 28 `APPROVED`**; `koryumm_service_order_checked_in`
+> em `PENDING`, com `rejected_reason: NONE` — ou seja, na fila de revisão, sem nada a corrigir.
+>
+> Para ver o estado agora, na máquina do servidor:
+>
+> ```bash
+> cd ~/neohub && python3 scripts/submeter-templates-meta.py        # relata
+> cd ~/neohub && python3 scripts/submeter-templates-meta.py --aplicar   # submete o que faltar
+> ```
+>
+> O script pula o que já existe, e o token nunca é escrito nem ecoado.
+>
+> **Template em `PENDING` não derruba mais o aviso do cliente**: desde 13/12/2026 a recusa da
+> família `132xxx` cai na sessão (uazapi), que manda o mesmo texto. Ver `OutboxWorker.EnviarAsync`.
 
 ## 1. Por que este catálogo existe
 
@@ -17,7 +33,7 @@ A uazapi **continua** para grupo da oficina, equipe e resumos: a Cloud API não 
 | `UTILITY` | 22 |
 | `MARKETING` | 6 (`is_marketing = true` no banco) |
 | Com cabeçalho de mídia | 3 (2 `DOCUMENT`, 1 `IMAGE`) |
-| Com botão | 17 (7 só URL, 7 só resposta rápida, 3 mistos) |
+| Com botão | 18 (8 só URL, 7 só resposta rápida, 3 mistos) |
 | Idioma | `pt_BR` em todos |
 
 **28 e não 27**: os 27 eventos que têm `message_templates` de cliente no banco, mais `service_order.manual_message` — que tem regra de notificação (`WhatsAppCustomer`, habilitada) mas nenhum corpo semeado, porque hoje o texto é digitado na hora. Na Meta, digitado na hora fora da janela de 24 h = não sai. Ver §6.3.
@@ -36,7 +52,7 @@ A uazapi **continua** para grupo da oficina, equipe e resumos: a Cloud API não 
 ## 3. Antes de submeter — três coisas que ainda não dão para saber
 
 1. **WABA id** — vai no caminho do `POST`.
-2. **Domínio definitivo.** Os botões de URL usam `https://mareauto.site`. **O domínio entra no template aprovado**: trocar depois exige criar template novo e esperar aprovação outra vez. Confirmar antes de submeter (hoje `Storage:PublicBaseUrl` está vazio no `appsettings.json`).
+2. **Domínio definitivo.** Os botões de URL usam `https://app.mareauto.site`. **O domínio entra no template aprovado**: trocar depois exige criar template novo e esperar aprovação outra vez. Confirmar antes de submeter (hoje `Storage:PublicBaseUrl` está vazio no `appsettings.json`).
 3. **`header_handle` dos 3 templates de mídia** (`koryumm_quote_sent`, `koryumm_quote_additional_authorization`, `koryumm_service_order_checkin_photos`). O valor está como `SUBSTITUIR_PELO_HANDLE_DO_UPLOAD_RESUMABLE` porque é **impossível** saber antes: o handle sai do Resumable Upload API (`POST /{app-id}/uploads`) com um PDF e uma foto de exemplo. Não é omissão, é a ordem que a Meta impõe. Os outros 25 vão sem edição nenhuma.
 
 ## 4. Tabela do catálogo
@@ -69,7 +85,7 @@ Legenda de botões: **URL** = botão de link (sufixo variável) · **RR** = resp
 | `koryumm_service_order_in_progress` | `service_order.in_progress` | UTILITY | — | URL "Acompanhar a OS" |
 | `koryumm_service_order_manual_message` | `service_order.manual_message` | UTILITY | — | — |
 | `koryumm_service_order_ready` | `service_order.ready` | UTILITY | — | URL "Ver os detalhes" |
-| `koryumm_service_order_ready_not_collected` | `service_order.ready_not_collected` | UTILITY | — | — |
+| `koryumm_service_order_ready_not_collected` | `service_order.ready_not_collected` | UTILITY | — | URL "Ver os detalhes" |
 | `koryumm_service_order_waiting_parts` | `service_order.waiting_parts` | UTILITY | — | — |
 | `koryumm_survey_sent` | `survey.sent` | UTILITY | — | URL "Responder a pesquisa" |
 | `koryumm_warranty_expiring` | `warranty.expiring` | **MARKETING** | — | RR "Quero agendar" · RR "Parar promoções" |
@@ -153,7 +169,7 @@ Recebemos {{1}} via {{2}} da OS {{3}}.
 Obrigado, {{4}}! 🙏
 ```
 `{{1}}` pagamento.valor · `{{2}}` pagamento.forma · `{{3}}` os.numero · `{{4}}` cliente.primeiroNome
-Botão URL "Ver o recibo" → `https://mareauto.site/p/os/{{1}}`, parâmetro = **token** de `os.link`.
+Botão URL "Ver o recibo" → `https://app.mareauto.site/p/os/{{1}}`, parâmetro = **token** de `os.link`.
 
 ### `koryumm_post_delivery_follow_up` · `post_delivery.follow_up` · UTILITY
 ```
@@ -295,9 +311,21 @@ Botão URL "Ver os detalhes" → token de `os.link`.
 ```
 Oi, {{1}}! 🚗 Seu {{2}} está pronto desde {{3}} e esperando você aqui na {{4}}.
 Quer combinar um horário para a retirada? 🕐
+Os detalhes estão no botão aqui embaixo.
 ```
 `{{1}}` cliente.primeiroNome · `{{2}}` veiculo.modelo · `{{3}}` os.prontoEm · `{{4}}` oficina.nome
-Sem botão de propósito: qualquer resposta em texto já cai em `inbound.customer_replied` e acende a fila da recepção. Um botão aqui só criaria um `payload` novo para o backend tratar sem ganhar nada.
+Botão URL "Ver os detalhes" → token de `os.link`.
+
+> **Mudou em 14/12/2026, e vale registrar por quê.** Este parágrafo dizia *"sem botão de
+> propósito: qualquer resposta em texto já cai em `inbound.customer_replied`… um botão aqui só
+> criaria um `payload` novo para o backend tratar sem ganhar nada"*. O argumento é bom — e é sobre
+> botão de RESPOSTA RÁPIDA, que de fato gera um `payload`. Botão de **URL** não gera nada: é um
+> link, o backend não trata coisa alguma. Ao recusar a resposta rápida, a decisão derrubou o link
+> junto.
+>
+> O dono recebeu este aviso e resumiu: *"não tem ação, link, nem nada"*. E era o pior lugar para
+> faltar — o `service_order.ready` leva o botão, e esta é a COBRANÇA que vai para quem ainda não
+> foi buscar o carro, perguntando "quer combinar um horário?" sem oferecer como.
 
 ### `koryumm_service_order_waiting_parts` · `service_order.waiting_parts` · UTILITY
 ```
@@ -312,7 +340,7 @@ Oi, {{1}}! De 0 a 10, quanto você recomendaria a {{2}}? ⭐
 Leva 10 segundinhos e ajuda muito a gente. 🙏
 ```
 `{{1}}` cliente.primeiroNome · `{{2}}` oficina.nome
-Botão URL "Responder a pesquisa" → `https://mareauto.site/p/pesquisa/{{1}}`, parâmetro = token de `pesquisa.link`.
+Botão URL "Responder a pesquisa" → `https://app.mareauto.site/p/pesquisa/{{1}}`, parâmetro = token de `pesquisa.link`.
 `UTILITY` porque `is_marketing = false` e a pesquisa é consequência direta de um serviço entregue. **Risco conhecido**: pesquisa de satisfação é a fronteira onde a Meta mais recategoriza. Se vier `MARKETING`, aceitar a recategorização e tratar o evento como marketing no `NotificationDispatcher` (teto semanal + opt-in) — não insistir.
 
 ### `koryumm_warranty_expiring` · `warranty.expiring` · MARKETING
@@ -344,9 +372,9 @@ Links do sistema e para onde vão:
 
 | Variável de hoje | Botão | URL do template |
 |---|---|---|
-| `os.link` | "Acompanhar a OS" / "Ver os detalhes" / "Ver o resumo" / "Ver o recibo" / "Ver todas as fotos" | `https://mareauto.site/p/os/{{1}}` |
-| `orcamento.link` | "Escolher item por item" / "Ver o orçamento" / "Ver e autorizar" | `https://mareauto.site/p/orcamento/{{1}}` |
-| `pesquisa.link` | "Responder a pesquisa" | `https://mareauto.site/p/pesquisa/{{1}}` |
+| `os.link` | "Acompanhar a OS" / "Ver os detalhes" / "Ver o resumo" / "Ver o recibo" / "Ver todas as fotos" | `https://app.mareauto.site/p/os/{{1}}` |
+| `orcamento.link` | "Escolher item por item" / "Ver o orçamento" / "Ver e autorizar" | `https://app.mareauto.site/p/orcamento/{{1}}` |
+| `pesquisa.link` | "Responder a pesquisa" | `https://app.mareauto.site/p/pesquisa/{{1}}` |
 | `link.optout` | resposta rápida "Parar promoções" (§6.3) | — |
 | `link.agenda` | resposta rápida "Quero agendar" (§6.3) | — |
 | `pagamento.pix` | **nenhum** — não é link, é chave de copia-e-colar; fica no corpo | — |

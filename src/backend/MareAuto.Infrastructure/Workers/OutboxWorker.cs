@@ -386,7 +386,7 @@ public sealed class OutboxWorker : BackgroundService
     ///
     /// <para>
     /// <c>ParametroDoBotao</c> vem de <c>OutboxMessage.TemplateButtonParam</c>, gravado pelo
-    /// despachante. Já foi nulo aqui, e isso derrubava os 10 templates com botão de URL: sem o
+    /// despachante. Já foi nulo aqui, e isso derrubava os templates com botão de URL: sem o
     /// sufixo, <c>MetaWhatsAppSender.Impedimento</c> recusa a mensagem antes de sair da máquina e a
     /// linha morre em <c>Failed</c> ("tem botão de link e o token do endereço não veio"). Linha
     /// antiga, enfileirada antes da coluna existir, continua vindo nula — e continua sendo recusada,

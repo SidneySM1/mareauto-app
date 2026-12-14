@@ -781,7 +781,7 @@ public static class ParametrosDaMeta
     /// </para>
     ///
     /// <para>
-    /// Devolve <c>null</c> quando o template do evento não tem botão de URL (18 dos 28) ou quando o
+    /// Devolve <c>null</c> quando o template do evento não tem botão de URL (17 dos 28) ou quando o
     /// evento não trouxe link. Nesse segundo caso o envio pela Meta é recusado de propósito, por
     /// <c>MetaWhatsAppSender.Impedimento</c>, e a mensagem sai pela uazapi — que manda o link no
     /// corpo e não precisa de botão.

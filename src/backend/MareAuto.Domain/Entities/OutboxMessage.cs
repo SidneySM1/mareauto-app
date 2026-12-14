@@ -49,7 +49,7 @@ public class OutboxMessage : TenantEntity
     public string? TemplateParamsJson { get; set; }
 
     /// <summary>
-    /// O sufixo do botão de URL do template da Meta — para os 10 templates que têm um. Nulo nos
+    /// O sufixo do botão de URL do template da Meta — para os 11 templates que têm um. Nulo nos
     /// outros 18 e em todo envio que não é por template.
     /// </summary>
     /// <remarks>

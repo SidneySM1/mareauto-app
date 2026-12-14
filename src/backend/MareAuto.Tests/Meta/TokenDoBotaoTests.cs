@@ -55,9 +55,15 @@ public sealed class TokenDoBotaoTests
             ["service_order.delivered"] = "os.link",
             ["service_order.in_progress"] = "os.link",
             ["service_order.ready"] = "os.link",
-            // A décima, e a que o catálogo não contava: a pesquisa de satisfação leva o próprio
-            // link (`pesquisa.link`), e não o da OS. Os comentários do código diziam "os 9
-            // templates com botão de URL" — este teste é que mostrou que são 10.
+            // A DÉCIMA PRIMEIRA, acrescentada em 14/12/2026 por relato do dono: ele recebeu o aviso
+            // de "pronto e não retirado" e disse "não tem ação, link, nem nada". Era verdade — o
+            // `service_order.ready` logo acima levava o botão e a COBRANÇA de retirada não levava,
+            // justamente a que vai para quem ainda não foi buscar o carro. A mensagem pergunta
+            // "quer combinar um horário?" e não oferecia como responder.
+            ["service_order.ready_not_collected"] = "os.link",
+            // A pesquisa de satisfação leva o PRÓPRIO link (`pesquisa.link`), e não o da OS. Os
+            // comentários do código diziam "os 9 templates com botão de URL"; este teste mostrou
+            // que eram 10, e hoje são 11.
             ["survey.sent"] = "pesquisa.link",
         };
 

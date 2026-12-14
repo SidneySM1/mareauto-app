@@ -118,7 +118,12 @@ public static class TemplatesDaMeta
         Utilitario("service_order.in_progress", 4, botaoUrl: true),
         Utilitario("service_order.manual_message", 5),
         Utilitario("service_order.ready", 5, botaoUrl: true),
-        Utilitario("service_order.ready_not_collected", 4),
+        // COM BOTÃO, como o `service_order.ready` logo acima. O dono recebeu este aviso em
+        // 14/12/2026 e relatou: "não tem ação, link, nem nada". Era verdade — a primeira
+        // mensagem de "está pronto" leva o botão e a COBRANÇA de retirada não levava,
+        // justamente a que vai para quem ainda não veio buscar. Ela pergunta "quer combinar
+        // um horário?" e não dava como responder nada.
+        Utilitario("service_order.ready_not_collected", 4, botaoUrl: true),
         Utilitario("service_order.waiting_parts", 3),
 
         Utilitario("survey.sent", 2, botaoUrl: true),

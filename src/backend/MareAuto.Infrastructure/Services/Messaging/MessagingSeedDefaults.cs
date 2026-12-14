@@ -220,7 +220,7 @@ public static class MessagingSeedDefaults
         new("service_order.ready_not_collected", "Pronto e não retirado", GrupoCliente,
             "24 h no sino; 48 h no WhatsApp e a cada 3 dias (máx. 3).",
             [IA, WC], [Recepcao], null, JC, TresDias, 0, false, Aviso,
-            [Cliente("Oi {{cliente.primeiroNome}}! 🚗 Seu {{veiculo.modelo}} está pronto desde {{os.prontoEm}} e esperando você aqui na {{oficina.nome}}. Quer combinar um horário para a retirada? 🕐"),
+            [Cliente("Oi {{cliente.primeiroNome}}! 🚗 Seu {{veiculo.modelo}} está pronto desde {{os.prontoEm}} e esperando você aqui na {{oficina.nome}}. Quer combinar um horário para a retirada? 🕐\nDetalhes e contato: {{os.link}}"),
              Sino("Pronto e não retirado", "OS #{{os.numero}} pronta desde {{os.prontoEm}}.")]),
 
         new("service_order.delivered", "Veículo entregue", GrupoCliente,

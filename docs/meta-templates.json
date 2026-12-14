@@ -6,7 +6,7 @@
     "components": [
       {
         "type": "BODY",
-        "text": "Agendado, {{1}}! ✅\n{{2}} às {{3}} para {{4}} no {{5}}, aqui na {{6}}.\n📍 {{7}}\nAté lá!",
+        "text": "Agendado, {{1}}! ✅\nSeu horário está confirmado para o dia {{2}}, às {{3}}, para fazer {{4}} no {{5}}.\nTe esperamos aqui na {{6}}, no endereço {{7}}. Se precisar remarcar, é só responder esta mensagem.\nAté lá!",
         "example": {
           "body_text": [
             [
@@ -262,9 +262,9 @@
           {
             "type": "URL",
             "text": "Ver o recibo",
-            "url": "https://mareauto.site/p/os/{{1}}",
+            "url": "https://app.mareauto.site/p/os/{{1}}",
             "example": [
-              "https://mareauto.site/p/os/7f3a9c2b5e"
+              "https://app.mareauto.site/p/os/7f3a9c2b5e"
             ]
           }
         ]
@@ -300,7 +300,7 @@
         "format": "DOCUMENT",
         "example": {
           "header_handle": [
-            "SUBSTITUIR_PELO_HANDLE_DO_UPLOAD_RESUMABLE"
+            "4:b3JjYW1lbnRvLWV4ZW1wbG8ucGRm:YXBwbGljYXRpb24vcGRm:ARaUHygQ_tYERbHMm2eUAfCscj_tjaQusBgsLoj4tkCuQ791XLSgvSKGZvzc4O1xLPIyu-0Sugo3mFSQ054NCl1YNV7tWYe72NBnTl7R9C-UvQ:e:1797446580:2155469328685063:61591812508955:ARb8Nnu09FK6SPO_ET8"
           ]
         }
       },
@@ -324,9 +324,9 @@
           {
             "type": "URL",
             "text": "Ver e autorizar",
-            "url": "https://mareauto.site/p/orcamento/{{1}}",
+            "url": "https://app.mareauto.site/p/orcamento/{{1}}",
             "example": [
-              "https://mareauto.site/p/orcamento/7f3a9c2b5e"
+              "https://app.mareauto.site/p/orcamento/7f3a9c2b5e"
             ]
           },
           {
@@ -381,9 +381,9 @@
           {
             "type": "URL",
             "text": "Ver o orçamento",
-            "url": "https://mareauto.site/p/orcamento/{{1}}",
+            "url": "https://app.mareauto.site/p/orcamento/{{1}}",
             "example": [
-              "https://mareauto.site/p/orcamento/7f3a9c2b5e"
+              "https://app.mareauto.site/p/orcamento/7f3a9c2b5e"
             ]
           },
           {
@@ -404,7 +404,7 @@
         "format": "DOCUMENT",
         "example": {
           "header_handle": [
-            "SUBSTITUIR_PELO_HANDLE_DO_UPLOAD_RESUMABLE"
+            "4:b3JjYW1lbnRvLWV4ZW1wbG8ucGRm:YXBwbGljYXRpb24vcGRm:ARaUHygQ_tYERbHMm2eUAfCscj_tjaQusBgsLoj4tkCuQ791XLSgvSKGZvzc4O1xLPIyu-0Sugo3mFSQ054NCl1YNV7tWYe72NBnTl7R9C-UvQ:e:1797446580:2155469328685063:61591812508955:ARb8Nnu09FK6SPO_ET8"
           ]
         }
       },
@@ -430,9 +430,9 @@
           {
             "type": "URL",
             "text": "Escolher item por item",
-            "url": "https://mareauto.site/p/orcamento/{{1}}",
+            "url": "https://app.mareauto.site/p/orcamento/{{1}}",
             "example": [
-              "https://mareauto.site/p/orcamento/7f3a9c2b5e"
+              "https://app.mareauto.site/p/orcamento/7f3a9c2b5e"
             ]
           },
           {
@@ -549,9 +549,9 @@
           {
             "type": "URL",
             "text": "Acompanhar a OS",
-            "url": "https://mareauto.site/p/os/{{1}}",
+            "url": "https://app.mareauto.site/p/os/{{1}}",
             "example": [
-              "https://mareauto.site/p/os/7f3a9c2b5e"
+              "https://app.mareauto.site/p/os/7f3a9c2b5e"
             ]
           }
         ]
@@ -568,7 +568,7 @@
         "format": "IMAGE",
         "example": {
           "header_handle": [
-            "SUBSTITUIR_PELO_HANDLE_DO_UPLOAD_RESUMABLE"
+            "4:Y2l2aWMuanBn:aW1hZ2UvanBlZw==:ARZIWQ8Pxs0J1K5DoxvIyoN2KT9luzjahH-o1ZtarPIxVD-gIZkoeSe2d3qYJGh-TdaQcGwwkyomcoaePcuLvB72eJlcT0dNCaKfPO0GRM7Zqw:e:1797446581:2155469328685063:61591812508955:ARZQ93SZE42T5FasKMw"
           ]
         }
       },
@@ -591,9 +591,9 @@
           {
             "type": "URL",
             "text": "Ver todas as fotos",
-            "url": "https://mareauto.site/p/os/{{1}}",
+            "url": "https://app.mareauto.site/p/os/{{1}}",
             "example": [
-              "https://mareauto.site/p/os/7f3a9c2b5e"
+              "https://app.mareauto.site/p/os/7f3a9c2b5e"
             ]
           }
         ]
@@ -623,9 +623,9 @@
           {
             "type": "URL",
             "text": "Ver o resumo",
-            "url": "https://mareauto.site/p/os/{{1}}",
+            "url": "https://app.mareauto.site/p/os/{{1}}",
             "example": [
-              "https://mareauto.site/p/os/7f3a9c2b5e"
+              "https://app.mareauto.site/p/os/7f3a9c2b5e"
             ]
           }
         ]
@@ -677,9 +677,9 @@
           {
             "type": "URL",
             "text": "Acompanhar a OS",
-            "url": "https://mareauto.site/p/os/{{1}}",
+            "url": "https://app.mareauto.site/p/os/{{1}}",
             "example": [
-              "https://mareauto.site/p/os/7f3a9c2b5e"
+              "https://app.mareauto.site/p/os/7f3a9c2b5e"
             ]
           }
         ]
@@ -734,9 +734,9 @@
           {
             "type": "URL",
             "text": "Ver os detalhes",
-            "url": "https://mareauto.site/p/os/{{1}}",
+            "url": "https://app.mareauto.site/p/os/{{1}}",
             "example": [
-              "https://mareauto.site/p/os/7f3a9c2b5e"
+              "https://app.mareauto.site/p/os/7f3a9c2b5e"
             ]
           }
         ]
@@ -750,7 +750,7 @@
     "components": [
       {
         "type": "BODY",
-        "text": "Oi, {{1}}! 🚗 Seu {{2}} está pronto desde {{3}} e esperando você aqui na {{4}}.\nQuer combinar um horário para a retirada? 🕐",
+        "text": "Oi, {{1}}! 🚗 Seu {{2}} está pronto desde {{3}} e esperando você aqui na {{4}}.\nQuer combinar um horário para a retirada? 🕐\nOs detalhes estão no botão aqui embaixo.",
         "example": {
           "body_text": [
             [
@@ -761,6 +761,19 @@
             ]
           ]
         }
+      },
+      {
+        "type": "BUTTONS",
+        "buttons": [
+          {
+            "type": "URL",
+            "text": "Ver os detalhes",
+            "url": "https://app.mareauto.site/p/os/{{1}}",
+            "example": [
+              "https://app.mareauto.site/p/os/7f3a9c2b5e"
+            ]
+          }
+        ]
       }
     ]
   },
@@ -807,9 +820,9 @@
           {
             "type": "URL",
             "text": "Responder a pesquisa",
-            "url": "https://mareauto.site/p/pesquisa/{{1}}",
+            "url": "https://app.mareauto.site/p/pesquisa/{{1}}",
             "example": [
-              "https://mareauto.site/p/pesquisa/7f3a9c2b5e"
+              "https://app.mareauto.site/p/pesquisa/7f3a9c2b5e"
             ]
           }
         ]
