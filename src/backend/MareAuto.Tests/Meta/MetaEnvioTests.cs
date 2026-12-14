@@ -81,11 +81,11 @@ public class MetaEnvioTests
     public async Task Versao_da_api_vem_da_configuracao_e_valor_estranho_cai_no_padrao()
     {
         var (comVersao, rede1) = MetaBanco.Montar(config: MetaBanco.Config(apiVersion: "v23.0"));
-        await comVersao.SendTemplateAsync(Tenant, MetaBanco.Destino, MetaBanco.Pedido("koryumm_quote_approved", ["a", "b", "c", "d"]), default);
+        await comVersao.SendTemplateAsync(Tenant, MetaBanco.Destino, MetaBanco.Pedido("koryumm_appointment_rescheduled_or_cancelled", ["a", "b", "c", "d"]), default);
         Assert.Contains("/v23.0/", rede1.Chamadas[0]);
 
         var (torto, rede2) = MetaBanco.Montar(config: MetaBanco.Config(apiVersion: "../../me"));
-        await torto.SendTemplateAsync(Tenant, MetaBanco.Destino, MetaBanco.Pedido("koryumm_quote_approved", ["a", "b", "c", "d"]), default);
+        await torto.SendTemplateAsync(Tenant, MetaBanco.Destino, MetaBanco.Pedido("koryumm_appointment_rescheduled_or_cancelled", ["a", "b", "c", "d"]), default);
         Assert.Contains($"/{ConfiguracaoDaMeta.ApiVersionPadrao}/", rede2.Chamadas[0]);
     }
 
@@ -217,8 +217,11 @@ public class MetaEnvioTests
     {
         var (sender, rede) = MetaBanco.Montar();
 
+        // `service_order.cancelled`, e não `waiting_parts`: este ganhou botão de URL em 14/12/2026
+        // (o cliente que espera peça quer acompanhar). O que se mede aqui é o template SEM botão
+        // nenhum, então a fixture tem de ser um que continue sem — e com os mesmos 3 parâmetros.
         await sender.SendTemplateAsync(Tenant, MetaBanco.Destino, MetaBanco.Pedido(
-            "koryumm_service_order_waiting_parts", ["Sidney", "Civic", "19/12"]), default);
+            "koryumm_service_order_cancelled", ["Sidney", "1042", "Civic"]), default);
 
         var componentes = MetaBanco.Componentes(MetaBanco.CorpoEnviado(rede));
         Assert.Single(componentes);
@@ -247,7 +250,7 @@ public class MetaEnvioTests
         var (sender, rede) = MetaBanco.Montar();
 
         var r = await sender.SendTemplateAsync(Tenant, MetaBanco.Destino, MetaBanco.Pedido(
-            "koryumm_service_order_eta_changed", ["Sidney", "   ", "19/12"]), default);
+            "koryumm_service_order_cancelled", ["Sidney", "   ", "Civic"]), default);
 
         Assert.False(r.Ok);
         Assert.False(r.Retryable);

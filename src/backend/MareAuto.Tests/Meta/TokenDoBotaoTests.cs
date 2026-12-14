@@ -47,6 +47,17 @@ public sealed class TokenDoBotaoTests
         var linkPorEvento = new Dictionary<string, string>
         {
             ["payment.received"] = "os.link",
+            // OS TRÊS DO MEIO DO SERVIÇO, acrescentadas em 14/12/2026. Sete avisos ao cliente
+            // levavam a página pública e estes não — justamente os que chegam enquanto o carro
+            // ESTÁ na oficina: orçamento aprovado, esperando peça e previsão mudou. O cliente só
+            // recebia link de novo quando ficava pronto.
+            //
+            // `quote.approved` pega `os.link` e não `orcamento.link`: o orçamento já foi aprovado;
+            // o que ele quer ver agora é o SERVIÇO andando. A ordem em `VariaveisDeLink` já faz
+            // isso sozinha, e este teste fixa a escolha.
+            ["quote.approved"] = "os.link",
+            ["service_order.eta_changed"] = "os.link",
+            ["service_order.waiting_parts"] = "os.link",
             ["quote.additional_authorization"] = "orcamento.link",
             ["quote.reminder"] = "orcamento.link",
             ["quote.sent"] = "orcamento.link",

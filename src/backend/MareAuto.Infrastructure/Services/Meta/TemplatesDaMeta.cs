@@ -103,7 +103,13 @@ public static class TemplatesDaMeta
         Utilitario("post_delivery.follow_up", 2),
 
         Utilitario("quote.additional_authorization", 4, midia: MidiaDocumento, botaoUrl: true, respostas: [Autorizo]),
-        Utilitario("quote.approved", 4),
+        // O MEIO DO SERVIÇO TAMBÉM LEVA O LINK (14/12/2026).
+        //
+        // Sete avisos ao cliente levavam a página pública e estes três não — justamente os
+        // que chegam enquanto o carro ESTÁ na oficina e o cliente está esperando: orçamento
+        // aprovado, esperando peça e previsão mudou. Ele só recebia link de novo quando o
+        // carro ficava pronto. Nenhum deles prometia link, então não mentiam; faltava.
+        Utilitario("quote.approved", 4, botaoUrl: true),
         Utilitario("quote.reminder", 2, botaoUrl: true, respostas: [Aprovo]),
         Utilitario("quote.sent", 6, midia: MidiaDocumento, botaoUrl: true, respostas: [Aprovo]),
 
@@ -114,7 +120,7 @@ public static class TemplatesDaMeta
         Utilitario("service_order.checked_in", 5, botaoUrl: true),
         Utilitario("service_order.checkin_photos", 3, midia: MidiaImagem, botaoUrl: true),
         Utilitario("service_order.delivered", 2, botaoUrl: true),
-        Utilitario("service_order.eta_changed", 3),
+        Utilitario("service_order.eta_changed", 3, botaoUrl: true),
         Utilitario("service_order.in_progress", 4, botaoUrl: true),
         Utilitario("service_order.manual_message", 5),
         Utilitario("service_order.ready", 5, botaoUrl: true),
@@ -124,7 +130,7 @@ public static class TemplatesDaMeta
         // justamente a que vai para quem ainda não veio buscar. Ela pergunta "quer combinar
         // um horário?" e não dava como responder nada.
         Utilitario("service_order.ready_not_collected", 4, botaoUrl: true),
-        Utilitario("service_order.waiting_parts", 3),
+        Utilitario("service_order.waiting_parts", 3, botaoUrl: true),
 
         Utilitario("survey.sent", 2, botaoUrl: true),
         Marketing("warranty.expiring", 4, respostas: [Agendar, Parar]),
