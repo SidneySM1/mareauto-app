@@ -1,0 +1,112 @@
+name: Implantar
+
+# SÓ IMPLANTA. Não testa, não compila, não publica imagem — sobe uma que JÁ está no ECR.
+#
+# ── POR QUE EXISTE, SEPARADO DO `Testes e imagem` ────────────────────────────────────────────
+#
+# A pergunta do dono (15/12/2026): "dá para separar o buildar e o deploy em 2 run no git? pois
+# sempre teria que pegar a imagem que acabou de ser buildada, né". Dá, e a chave é a tag ser
+# ENTRADA em vez de ser `latest` implícito.
+#
+# Três usos, e o terceiro é o que justifica o arquivo:
+#
+#  1. o build publicou e o deploy falhou (a EC2 estava ocupada, o /api/health demorou). Antes a
+#     única saída era rodar o build inteiro de novo: 25 min de teste e compilação para repetir um
+#     `docker compose up` de 30 segundos;
+#
+#  2. publicar hoje e subir amanhã, com `implantar: false` no outro workflow;
+#
+#  3. VOLTAR ATRÁS. Pôr aqui o SHA de ontem sobe a versão de ontem em menos de um minuto, sem
+#     rebuildar e sem reverter commit nenhum. Até agora, voltar atrás significava `git revert` +
+#     build completo — tempo que se paga justamente quando o sistema está quebrado no ar.
+#
+# A imagem precisa EXISTIR no ECR. Se o SHA não tiver sido publicado, o `pull` falha na máquina e
+# o job fica vermelho com a saída do `docker compose` inteira — que diz o nome da tag que faltou.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag da imagem no ECR: o SHA completo do commit, ou `latest`"
+        type: string
+        default: latest
+        required: true
+
+concurrency:
+  # O mesmo grupo do build, de propósito: build e deploy mexem na MESMA máquina e no mesmo
+  # compose. Dois ao mesmo tempo é a receita para um subir a imagem que o outro acabou de trocar.
+  group: deploy-mareauto
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Implantar na EC2
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      # OIDC, como no outro workflow: nenhuma chave de acesso guardada, nenhuma chave SSH.
+      id-token: write
+    env:
+      INSTANCIA: i-0d83ba71c25657984
+      REGIAO: sa-east-1
+      SAUDE: https://app.mareauto.site/api/health
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: sa-east-1
+
+      # A conferência vem ANTES de mexer no ar: descobrir que a tag não existe depois do
+      # `compose up` significa um contêiner parado esperando uma imagem que ninguém publicou.
+      - name: Conferir se a imagem existe no ECR
+        if: inputs.tag != 'latest'
+        run: |
+          set -euo pipefail
+          aws ecr describe-images --repository-name mareauto/app --image-ids "imageTag=$TAG" \
+            --region "$REGIAO" --query 'imageDetails[0].imagePushedAt' --output text \
+            || { echo "::error::Não existe a tag $TAG em mareauto/app. Publique antes de implantar."; exit 1; }
+
+      - name: Mandar a EC2 puxar e subir
+        run: |
+          set -euo pipefail
+
+          # O script vive no repositório `neohub`, versionado, e aqui só é CHAMADO — e agora
+          # recebe a tag. Sem argumento ele sobe `latest`, que é o comportamento de sempre.
+          ID=$(aws ssm send-command \
+            --instance-ids "$INSTANCIA" \
+            --document-name AWS-RunShellScript \
+            --comment "deploy manual mareauto ${TAG:0:7}" \
+            --parameters "commands=[\"runuser -l ubuntu -c '/home/ubuntu/neohub/scripts/deploy-mareauto.sh $TAG'\"]" \
+            --query 'Command.CommandId' --output text)
+          echo "comando: $ID"
+
+          # `|| true` para IMPRIMIR a saída antes de encerrar: sem isso o job morre sem dizer o
+          # que a máquina respondeu, que é a única informação útil quando falha.
+          aws ssm wait command-executed --command-id "$ID" --instance-id "$INSTANCIA" || true
+
+          echo "── saída da máquina ──"
+          aws ssm get-command-invocation --command-id "$ID" --instance-id "$INSTANCIA" \
+            --query 'StandardOutputContent' --output text
+          ESTADO=$(aws ssm get-command-invocation --command-id "$ID" --instance-id "$INSTANCIA" \
+            --query 'Status' --output text)
+          if [ "$ESTADO" != "Success" ]; then
+            echo "── erro ──"
+            aws ssm get-command-invocation --command-id "$ID" --instance-id "$INSTANCIA" \
+              --query 'StandardErrorContent' --output text
+            echo "::error::O deploy terminou em $ESTADO"
+            exit 1
+          fi
+
+      # A API sobe rodando migrations antes de atender. Sem esta espera o job fica verde com o
+      # sistema ainda fora do ar — e aí ninguém olha de novo.
+      - name: Conferir se respondeu
+        run: |
+          for i in $(seq 1 30); do
+            CODIGO=$(curl -s -o /dev/null -w '%{http_code}' -m 10 "$SAUDE" || echo 000)
+            [ "$CODIGO" = "200" ] && { echo "no ar (tentativa $i)"; exit 0; }
+            echo "ainda não ($CODIGO), tentativa $i de 30"
+            sleep 10
+          done
+          echo "::error::O /api/health não respondeu 200 em 5 minutos"
+          exit 1

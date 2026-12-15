@@ -21,6 +21,11 @@ name: Testes e imagem
 # vale reconsiderar (um gatilho só para os TESTES resolve, deixando a imagem no manual).
 on:
   workflow_dispatch:
+    inputs:
+      implantar:
+        description: "Implantar na EC2 depois de publicar a imagem"
+        type: boolean
+        default: true
 
 concurrency:
   group: build-${{ github.ref }}
@@ -108,10 +113,23 @@ jobs:
   #
   # E o login é refeito a cada deploy porque o token do ECR dura 12 HORAS. Sem isso, o deploy
   # funciona hoje e falha amanhã, de novo com `denied`.
+  # SEPARAR BUILD DE DEPLOY (15/12/2026). A pergunta do dono foi: "dá para ser 2 run no git? pois
+  # sempre teria que pegar a imagem que acabou de ser buildada, né".
+  #
+  # Dá, e são dois caminhos que convivem:
+  #
+  #  · aqui, com `implantar: true` (o padrão), continua tudo numa execução só — e o deploy sobe
+  #    `${{ github.sha }}`, isto é, EXATAMENTE a imagem que acabou de ser publicada. Antes subia
+  #    `latest`, que é a mesma coisa 99% das vezes e deixa de ser na hora em que duas execuções
+  #    se cruzam;
+  #
+  #  · com `implantar: false`, a imagem fica publicada e ninguém mexe no ar. Quem implanta depois
+  #    é o `deploy.yml`, recebendo a tag. Esse é o mesmo botão que serve para VOLTAR ATRÁS: passar
+  #    o SHA de ontem sobe a versão de ontem, sem rebuildar nada.
   deploy:
     name: Implantar na EC2
     needs: imagem
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && inputs.implantar
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -137,7 +155,7 @@ jobs:
           # trocando quebras de linha por `;`. Funcionava até alguém acrescentar um cano e o
           # escape produzir um comando diferente do que estava escrito — com o erro aparecendo
           # na máquina, num comando ilegível. Uma linha só, e o conteúdo se lê no git.
-          ID=$(aws ssm send-command             --instance-ids "$INSTANCIA"             --document-name AWS-RunShellScript             --comment "deploy ${GITHUB_REPOSITORY##*/} ${GITHUB_SHA:0:7}"             --parameters 'commands=["runuser -l ubuntu -c /home/ubuntu/neohub/scripts/deploy-mareauto.sh"]'             --query 'Command.CommandId' --output text)
+          ID=$(aws ssm send-command             --instance-ids "$INSTANCIA"             --document-name AWS-RunShellScript             --comment "deploy ${GITHUB_REPOSITORY##*/} ${GITHUB_SHA:0:7}"             --parameters "commands=[\"runuser -l ubuntu -c '/home/ubuntu/neohub/scripts/deploy-mareauto.sh ${GITHUB_SHA}'\"]"             --query 'Command.CommandId' --output text)
           echo "comando: $ID"
 
           # `wait` devolve erro quando o comando falha; o `|| true` deixa a gente IMPRIMIR a
