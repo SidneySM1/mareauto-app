@@ -58,14 +58,34 @@ jobs:
           aws-region: sa-east-1
 
       # A conferência vem ANTES de mexer no ar: descobrir que a tag não existe depois do
-      # `compose up` significa um contêiner parado esperando uma imagem que ninguém publicou.
+      # `compose up` deixa um contêiner parado esperando uma imagem que ninguém publicou. Mas
+      # A CONFERÊNCIA NÃO BLOQUEIA QUANDO NÃO CONSEGUE CONFERIR.
+      #
+      # A política `mareauto-ecr-push` tem `BatchGetImage` e `GetDownloadUrlForLayer`, e NÃO tem
+      # `ecr:DescribeImages` — ela foi escrita para publicar imagem, não para inspecionar o
+      # registro. Uma conferência que trata AccessDenied como "a tag não existe" barraria todo
+      # deploy de tag específica, que é o motivo deste workflow existir, dizendo a coisa errada.
+      #
+      # Então: só reprova quando a chamada FUNCIONOU e a tag não estava lá. Sem permissão, avisa e
+      # segue — se a tag não existir mesmo, o `docker compose pull` falha na máquina e a saída
+      # inteira dele vem no log do passo seguinte, dizendo qual tag faltou.
+      #
+      # Acrescentar `ecr:DescribeImages` à política faz a conferência passar a valer, sem mudar
+      # nada aqui.
       - name: Conferir se a imagem existe no ECR
         if: inputs.tag != 'latest'
         run: |
-          set -euo pipefail
-          aws ecr describe-images --repository-name mareauto/app --image-ids "imageTag=$TAG" \
-            --region "$REGIAO" --query 'imageDetails[0].imagePushedAt' --output text \
-            || { echo "::error::Não existe a tag $TAG em mareauto/app. Publique antes de implantar."; exit 1; }
+          set -uo pipefail
+          if saida=$(aws ecr describe-images --repository-name mareauto/app \
+              --image-ids "imageTag=$TAG" --region "$REGIAO" \
+              --query 'imageDetails[0].imagePushedAt' --output text 2>&1); then
+            echo "tag $TAG publicada em $saida"
+          elif echo "$saida" | grep -q 'ImageNotFound'; then
+            echo "::error::Não existe a tag $TAG em mareauto/app. Publique antes de implantar."
+            exit 1
+          else
+            echo "::warning::Não deu para conferir a tag ($saida). Seguindo: se ela não existir, o pull falha na máquina."
+          fi
 
       - name: Mandar a EC2 puxar e subir
         run: |
