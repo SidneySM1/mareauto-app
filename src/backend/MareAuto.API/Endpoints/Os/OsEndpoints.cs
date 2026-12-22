@@ -1002,7 +1002,13 @@ public sealed class OsEndpoints : IEndpointModule
         if (os is null) return Erros.NotFound("OS não encontrada.");
 
         var cliente = await db.Customers.AsNoTracking().FirstOrDefaultAsync(c => c.Id == os.CustomerId, ct);
-        if (cliente is null || string.IsNullOrWhiteSpace(cliente.Phone))
+        // Os dois casos diziam a MESMA frase, e são problemas diferentes: "não tem telefone" manda
+        // a recepção abrir a ficha e cadastrar o número — mas a ficha não existe mais, e a pessoa
+        // procura até desistir. Sem chave estrangeira em `customer_id`, apagar o cliente deixa a OS
+        // apontando para o vazio (aconteceu na limpeza dos dados de demonstração, 21/12/2026).
+        if (cliente is null)
+            return Erros.BadRequest("O cliente desta OS não está mais no cadastro.", Erros.Codigos.NaoEncontrado);
+        if (string.IsNullOrWhiteSpace(cliente.Phone))
             return Erros.BadRequest("Este cliente não tem telefone cadastrado.", Erros.Codigos.TelefoneInvalido);
 
         string? midiaUrl = null;
