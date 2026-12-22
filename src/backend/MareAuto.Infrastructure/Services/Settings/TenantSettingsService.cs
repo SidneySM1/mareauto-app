@@ -298,6 +298,8 @@ public sealed class TenantSettingsService : ITenantSettingsService
             v => s.PromisedAtOverdueGraceMinutes = v);
         Inteiro(m, "surveyDelayHours", s.SurveyDelayHours, p.SurveyDelayHours, v => s.SurveyDelayHours = v);
         Inteiro(m, "followUpDelayDays", s.FollowUpDelayDays, p.FollowUpDelayDays, v => s.FollowUpDelayDays = v);
+        Inteiro(m, "payableDefaultTermDays", s.PayableDefaultTermDays, p.PayableDefaultTermDays,
+            v => s.PayableDefaultTermDays = v);
 
         var avisos = new List<string>();
         if (s.RequireCheckInPhotos && s.MinCheckInPhotos > 0 && m.ContainsKey("minCheckInPhotos"))

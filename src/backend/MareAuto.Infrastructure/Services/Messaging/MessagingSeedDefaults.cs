@@ -28,7 +28,7 @@ public static class MessagingSeedDefaults
     /// público de agendamento (AGE-06) acrescentar <c>appointment.public_requested</c>, e 63 até
     /// a aprovação por resposta (ORC-12) acrescentar <c>quote.reply_needs_check</c>.
     /// </summary>
-    public const int TotalDeEventos = 64;
+    public const int TotalDeEventos = 67;
 
     public const string GrupoCliente = "Cliente";
     public const string GrupoEquipe = "Equipe";
@@ -317,6 +317,29 @@ public static class MessagingSeedDefaults
             [IA, WC], [Financeiro, Dono], null, JC, TresDias, 0, false, Aviso,
             [Cliente("Oi {{cliente.primeiroNome}}, tudo bem? 🙂 Ficou um valor em aberto de {{parcela.valor}} da OS {{os.numero}}, vencido em {{parcela.vencimento}}. Dá para resolver pelo PIX aqui: {{pagamento.pix}} Se já pagou, desconsidere — e nos avise! 🙏"),
              Sino("Parcela vencida", "{{cliente.nome}} — {{parcela.valor}} vencida em {{parcela.vencimento}}.")]),
+
+        // ── Contas a pagar (FIN-05) ─────────────────────────────────────────────────────────
+        //
+        // NENHUM dos três tem canal `WC` nem template de `Audience.Customer`, e os records de
+        // domínio não definem `CustomerId`: o cliente não tem nada a ver com o aluguel, o salário
+        // e o contador da oficina. Há teste cravando isso.
+
+        new("payable.due_today", "Contas a pagar de hoje", GrupoEquipe,
+            "Briefing da manhã: o que vence hoje e o que está em atraso. Uma vez por dia.",
+            [IA, WG], [Financeiro, Dono, Gerente], null, JT, UmDia, 0, false, Info,
+            [Grupo("💸 *Contas de hoje:* {{contas.qtdHoje}} — {{contas.totalHoje}}{{#contas.qtdVencidas}}\n⚠️ Em atraso: {{contas.qtdVencidas}} — {{contas.totalVencido}}{{/contas.qtdVencidas}}"),
+             Sino("Contas a pagar de hoje", "Vencem hoje: {{contas.qtdHoje}} ({{contas.totalHoje}}).{{#contas.qtdVencidas}} Em atraso: {{contas.qtdVencidas}} ({{contas.totalVencido}}).{{/contas.qtdVencidas}}")]),
+
+        new("payable.overdue", "Conta a pagar vencida", GrupoEquipe,
+            "Conta vencida e em aberto. Máximo 2 avisos por conta. NÃO vai ao grupo.",
+            [IA, WT], [Financeiro, Dono], null, JT, TresDias, 0, false, Aviso,
+            [Grupo("⚠️ Conta vencida: {{conta.favorecido}} — {{conta.valor}}, vencimento {{conta.vencimento}}. Conta #{{conta.numero}}."),
+             Sino("Conta a pagar vencida", "{{conta.favorecido}} — {{conta.valor}} venceu em {{conta.vencimento}} ({{conta.categoria}}).")]),
+
+        new("payable.created_automatically", "Conta lançada pelo sistema", GrupoEquipe,
+            "O sistema criou uma dívida em nome da oficina (pedido recebido, comissão aprovada). Só o sino.",
+            [IA], [Financeiro, Gerente], null, JN, null, 0, false, Info,
+            [Sino("Conta lançada pelo sistema", "{{conta.favorecido}} — {{conta.valor}} para {{conta.vencimento}}. Origem: {{conta.origem}}. Confira antes de pagar.")]),
 
         new("stock.below_minimum", "Estoque mínimo", GrupoEquipe,
             "Saldo de uma peça abaixo do mínimo.",

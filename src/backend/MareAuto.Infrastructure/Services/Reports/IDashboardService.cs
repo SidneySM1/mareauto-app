@@ -53,6 +53,11 @@ public sealed record PerfilDoInicio(
 /// muda de texto conforme.
 /// </param>
 /// <param name="AReceber">A receber em aberto; mesma regra do anterior.</param>
+/// <param name="APagarHoje">
+/// O que a oficina paga HOJE (FIN-05). Mesma regra de nulo das duas anteriores: desligado ou sem
+/// acesso é <c>null</c>, nunca zero — "hoje não vence nada" é informação, "não dá para saber" é outra.
+/// </param>
+/// <param name="APagarVencido">O que já venceu e segue em aberto; mesma regra.</param>
 public sealed record KpisDoInicio(
     string Escopo,
     IReadOnlyDictionary<ServiceOrderStatus, int> PatioPorStatus,
@@ -62,7 +67,9 @@ public sealed record KpisDoInicio(
     int Atrasadas,
     int AguardandoPecas,
     decimal? FaturamentoDoDia,
-    decimal? AReceber);
+    decimal? AReceber,
+    decimal? APagarHoje,
+    decimal? APagarVencido);
 
 /// <summary>
 /// Uma linha de "Precisa de atenção" (TELAS §3.2). Sempre com link: lista que não leva a lugar

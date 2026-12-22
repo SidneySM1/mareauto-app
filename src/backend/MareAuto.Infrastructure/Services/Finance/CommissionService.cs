@@ -50,11 +50,18 @@ public sealed class CommissionService : ICommissionService
     private readonly IUnitOfWork _uow;
     private readonly IActivityLogger _log;
     private readonly IFinanceQuotePort _orcamento;
+
+    /// <summary>
+    /// Porta das contas a pagar, OPCIONAL: numa instalação sem o módulo registrado ela é nula e o
+    /// fechamento de comissão funciona exatamente como antes.
+    /// </summary>
+    private readonly IPayableAutomationPort? _contas;
     private readonly ITeamLevelReader _niveis;
 
     public CommissionService(AppDbContext db, IUnitOfWork uow, IActivityLogger log, IFinanceQuotePort orcamento,
-        ITeamLevelReader? niveis = null)
+        ITeamLevelReader? niveis = null, IPayableAutomationPort? contas = null)
     {
+        _contas = contas;
         _db = db;
         _uow = uow;
         _log = log;
@@ -337,6 +344,29 @@ public sealed class CommissionService : ICommissionService
             linha.Status = status;
             linha.ClosedById = atorId;
             if (status == CommissionStatus.Paid) linha.PaidAt = agora;
+        }
+
+        // ── A conta a pagar da comissão (FIN-05), na MESMA transação ──────────────────────────
+        //
+        // Nasce em APROVADA e não em paga: conta que nasce paga não serve para nada, porque o valor
+        // do módulo é ver a despesa ANTES de o dinheiro sair.
+        //
+        // O fluxo é de MÃO ÚNICA: fechar como paga liquida a conta; pagar a conta na tela de contas
+        // a pagar NÃO mexe na comissão. Fechar o ciclo entre os dois serviços é exatamente onde
+        // nasceria o pagamento em dobro.
+        if (_contas is not null)
+        {
+            if (status == CommissionStatus.Approved)
+            {
+                var porMecanico = linhas.GroupBy(c => c.UserId)
+                    .ToDictionary(g => g.Key, g => Soma(g.Select(c => c.Amount)));
+                await _contas.DaComissaoAsync(tenantId, periodo, porMecanico, atorId, ct);
+            }
+            else
+            {
+                await _contas.LiquidarComissaoAsync(tenantId, periodo,
+                    linhas.Select(c => c.UserId).Distinct().ToList(), atorId, ct);
+            }
         }
 
         _log.Log(tenantId, atorId, atorNome ?? "Usuário", FinanceiroEventKeys.EntidadePagamento,

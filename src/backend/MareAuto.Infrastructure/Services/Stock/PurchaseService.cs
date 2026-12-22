@@ -470,6 +470,17 @@ public sealed class PurchaseService : IPurchaseService
                 recebidoPercent = PercentRecebido(compra),
             });
 
+        // 4) A conta a pagar do fornecedor (FIN-05), NA MESMA TRANSAÇÃO do recebimento.
+        //
+        // A porta é OPCIONAL de propósito (`GetService`, não injeção): numa instalação com estoque
+        // e sem financeiro ela não existe, e o recebimento tem de funcionar idêntico. Só no
+        // recebimento TOTAL — no parcial o `Total` ainda vai mudar, e duas entregas gerariam duas
+        // contas do mesmo pedido.
+        if (tudo && _sp.GetService<Finance.IPayableAutomationPort>() is { } contas)
+        {
+            await contas.DoPedidoDeCompraAsync(compra, recebimento.AtorId, ct);
+        }
+
         try
         {
             await _uow.CommitAsync(ct);

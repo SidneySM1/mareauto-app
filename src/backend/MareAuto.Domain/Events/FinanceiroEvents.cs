@@ -47,6 +47,26 @@ public static class FinanceiroEventKeys
 
     /// <summary>Deep link da aba A receber.</summary>
     public const string LinkDasParcelas = "/financeiro/receber";
+
+    // ── Contas a pagar (FIN-05) ─────────────────────────────────────────────────────────────
+    //
+    // REGRA INEGOCIAVEL: nenhum destes tem `CustomerId`. O despachante usa o CustomerId para
+    // escolher o caminho do cliente — preencher aqui mandaria WhatsApp ao cliente sobre o aluguel
+    // da oficina. Ha um teste cravando isso.
+
+    /// <summary>Resumo das contas que vencem hoje: sino e grupo, uma vez por dia.</summary>
+    public const string PayableDueToday = "payable.due_today";
+
+    /// <summary>Conta vencida e em aberto. Sino e equipe — NAO vai ao grupo.</summary>
+    public const string PayableOverdue = "payable.overdue";
+
+    /// <summary>O sistema criou uma divida em nome da oficina; quem manda nela precisa saber.</summary>
+    public const string PayableAuto = "payable.created_automatically";
+
+    public const string EntidadeConta = nameof(Payable);
+
+    /// <summary>Deep link da aba A pagar.</summary>
+    public const string LinkDasContas = "/financeiro/a-pagar";
 }
 
 /// <summary>
@@ -163,5 +183,94 @@ public sealed record ReceivableOverdueEvent : DomainEvent
         if (!string.IsNullOrWhiteSpace(linkDaOs)) vars["os.link"] = linkDaOs;
 
         Variables = vars;
+    }
+}
+
+// ════════════════════════════════════════════════════════════════════════════════════════════
+//  CONTAS A PAGAR (FIN-05)
+//
+//  Nenhum dos três define `CustomerId`, e isso é a regra do grupo inteiro — não um descuido de
+//  cada um. O cliente não tem nada a ver com o aluguel, o salário e o contador da oficina, e o
+//  despachante decide o caminho do cliente justamente por esse campo estar preenchido.
+// ════════════════════════════════════════════════════════════════════════════════════════════
+
+/// <summary>
+/// O briefing da manhã: quantas contas vencem hoje e quanto somam. Vai ao sino e ao GRUPO da
+/// oficina, uma vez por dia — é a pergunta das 9h ("o que eu pago hoje?") respondida antes de
+/// alguém abrir o sistema.
+/// </summary>
+public sealed record PayableDueTodayEvent : DomainEvent
+{
+    public const string Key = FinanceiroEventKeys.PayableDueToday;
+
+    /// <param name="tenantId">A oficina.</param>
+    /// <param name="qtdHoje">Contas que vencem hoje.</param>
+    /// <param name="totalHoje">Soma do saldo das de hoje.</param>
+    /// <param name="qtdVencidas">Contas já vencidas e ainda em aberto.</param>
+    /// <param name="totalVencido">Soma do saldo das vencidas.</param>
+    public PayableDueTodayEvent(Guid tenantId, int qtdHoje, decimal totalHoje, int qtdVencidas, decimal totalVencido)
+        : base(Key, tenantId, FinanceiroEventKeys.EntidadeConta, Guid.Empty)
+    {
+        Variables = new Dictionary<string, object?>
+        {
+            ["contas.qtdHoje"] = qtdHoje,
+            ["contas.totalHoje"] = totalHoje,
+            ["contas.qtdVencidas"] = qtdVencidas,
+            ["contas.totalVencido"] = totalVencido,
+            [DomainEventKeys.Link] = FinanceiroEventKeys.LinkDasContas,
+        };
+    }
+}
+
+/// <summary>
+/// Uma conta venceu e segue em aberto. Sino e equipe; NÃO vai ao grupo — conta atrasada é
+/// constrangimento, e o grupo da oficina tem gente que não precisa ver isso.
+/// </summary>
+public sealed record PayableOverdueEvent : DomainEvent
+{
+    public const string Key = FinanceiroEventKeys.PayableOverdue;
+
+    /// <param name="conta">Conta vencida e em aberto.</param>
+    /// <param name="favorecido">Para quem se paga, já resolvido (fornecedor ou texto livre).</param>
+    /// <param name="categoria">Nome da categoria, como a oficina a chama hoje.</param>
+    public PayableOverdueEvent(Payable conta, string favorecido, string categoria)
+        : base(Key, conta.TenantId, FinanceiroEventKeys.EntidadeConta, conta.Id)
+    {
+        Variables = new Dictionary<string, object?>
+        {
+            ["conta.numero"] = conta.Number,
+            ["conta.favorecido"] = favorecido,
+            ["conta.valor"] = conta.Saldo > 0m ? conta.Saldo : conta.Amount,
+            ["conta.vencimento"] = conta.DueDate,
+            ["conta.categoria"] = categoria,
+            [DomainEventKeys.Link] = FinanceiroEventKeys.LinkDasContas,
+        };
+    }
+}
+
+/// <summary>
+/// O sistema lançou uma conta sozinho (pedido de compra recebido, comissão aprovada). Só o sino:
+/// quem manda na oficina precisa saber que nasceu uma dívida em nome dela, mas isso não é notícia
+/// de WhatsApp — e sino a cada boleto é o ruído que faz o dono desligar a categoria inteira.
+/// </summary>
+public sealed record PayableCreatedAutomaticallyEvent : DomainEvent
+{
+    public const string Key = FinanceiroEventKeys.PayableAuto;
+
+    /// <param name="conta">A conta recém-criada.</param>
+    /// <param name="favorecido">Para quem se paga.</param>
+    /// <param name="origem">De onde veio, em português ("Pedido de compra #7").</param>
+    public PayableCreatedAutomaticallyEvent(Payable conta, string favorecido, string origem)
+        : base(Key, conta.TenantId, FinanceiroEventKeys.EntidadeConta, conta.Id)
+    {
+        Variables = new Dictionary<string, object?>
+        {
+            ["conta.numero"] = conta.Number,
+            ["conta.favorecido"] = favorecido,
+            ["conta.valor"] = conta.Amount,
+            ["conta.vencimento"] = conta.DueDate,
+            ["conta.origem"] = origem,
+            [DomainEventKeys.Link] = FinanceiroEventKeys.LinkDasContas,
+        };
     }
 }

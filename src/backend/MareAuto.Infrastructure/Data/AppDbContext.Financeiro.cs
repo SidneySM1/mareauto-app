@@ -10,4 +10,10 @@ public partial class AppDbContext
     public DbSet<PaymentCharge> PaymentCharges => Set<PaymentCharge>();
     public DbSet<Receivable> Receivables => Set<Receivable>();
     public DbSet<Commission> Commissions => Set<Commission>();
+
+    // ── O outro lado do caixa (FIN-05) ──────────────────────────────────────────────────────
+    public DbSet<ExpenseCategory> ExpenseCategories => Set<ExpenseCategory>();
+    public DbSet<PayableSchedule> PayableSchedules => Set<PayableSchedule>();
+    public DbSet<Payable> Payables => Set<Payable>();
+    public DbSet<PayablePayment> PayablePayments => Set<PayablePayment>();
 }

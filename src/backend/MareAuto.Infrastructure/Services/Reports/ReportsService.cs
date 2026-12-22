@@ -540,16 +540,84 @@ public sealed class ReportsService : IReportsService
             .Select(g => new { Situacao = g.Key, Total = g.Sum(c => c.Amount) })
             .ToListAsync(ct);
 
+        // ── A saída (FIN-05) ────────────────────────────────────────────────────────────────
+        //
+        // O desembolso vem das BAIXAS pela data do extrato (`PaidOn`), não do vencimento das
+        // contas: despesa de janeiro paga em fevereiro saiu do caixa em FEVEREIRO, e é assim que o
+        // dono confere com o banco.
+        var baixas = await _db.PayablePayments.AsNoTracking()
+            .Where(b => b.TenantId == tenantId
+                && b.Status == PaymentRecordStatus.Paid
+                && b.PaidOn >= periodo.De && b.PaidOn <= periodo.Ate)
+            .Select(b => new { b.PayableId, b.CashOut })
+            .ToListAsync(ct);
+
+        var pago = baixas.Sum(b => b.CashOut);
+
+        var contasAbertas = await _db.Payables.AsNoTracking()
+            .Where(c => c.TenantId == tenantId
+                && (c.Status == PayableStatus.Pending || c.Status == PayableStatus.Overdue))
+            .Select(c => new { c.DueDate, Saldo = c.Amount - c.PaidAmount })
+            .ToListAsync(ct);
+
+        var vencidasAPagar = contasAbertas.Where(c => c.DueDate < periodo.Ate).ToList();
+
+        // Despesa por categoria: as contas que receberam baixa no período, com o nome que a
+        // oficina usa HOJE (por isso resolve pelo id, não por um rótulo congelado na conta).
+        var idsComBaixa = baixas.Select(b => b.PayableId).Distinct().ToList();
+        var porCategoria = new List<DespesaPorCategoria>();
+        if (idsComBaixa.Count > 0)
+        {
+            var agrupado = await _db.Payables.AsNoTracking()
+                .Where(c => c.TenantId == tenantId && idsComBaixa.Contains(c.Id))
+                .GroupBy(c => c.ExpenseCategoryId)
+                .Select(g => new { CategoriaId = g.Key, Quantidade = g.Count() })
+                .ToListAsync(ct);
+
+            var categorias = await _db.ExpenseCategories.AsNoTracking()
+                .Where(c => c.TenantId == tenantId && agrupado.Select(a => a.CategoriaId).Contains(c.Id))
+                .ToDictionaryAsync(c => c.Id, c => new { c.Name, c.Kind }, ct);
+
+            var contasPorCategoria = await _db.Payables.AsNoTracking()
+                .Where(c => c.TenantId == tenantId && idsComBaixa.Contains(c.Id))
+                .Select(c => new { c.Id, c.ExpenseCategoryId })
+                .ToListAsync(ct);
+
+            var somaPorConta = baixas.GroupBy(b => b.PayableId)
+                .ToDictionary(g => g.Key, g => g.Sum(b => b.CashOut));
+
+            porCategoria = agrupado.Select(a =>
+            {
+                var total = contasPorCategoria
+                    .Where(c => c.ExpenseCategoryId == a.CategoriaId)
+                    .Sum(c => somaPorConta.TryGetValue(c.Id, out var v) ? v : 0m);
+
+                var nome = categorias.TryGetValue(a.CategoriaId, out var cat) ? cat.Name : "Outras despesas";
+                var natureza = categorias.TryGetValue(a.CategoriaId, out var k) ? k.Kind : ExpenseCategoryKind.Variable;
+                return new DespesaPorCategoria(a.CategoriaId, nome, natureza, a.Quantidade, total);
+            })
+            .OrderByDescending(d => d.Total)
+            .ToList();
+        }
+
+        var recebido = recebidos.Sum(p => p.Amount);
+
         return new RelatorioFinanceiro(
             periodo.Rotulo(),
             porForma,
-            recebidos.Sum(p => p.Amount),
+            recebido,
             estornado,
             abertas.Sum(r => r.Amount - r.PaidAmount),
             vencidas.Sum(r => r.Amount - r.PaidAmount),
             vencidas.Count,
             comissoes.Where(c => c.Situacao != CommissionStatus.Paid).Sum(c => c.Total),
-            comissoes.Where(c => c.Situacao == CommissionStatus.Paid).Sum(c => c.Total));
+            comissoes.Where(c => c.Situacao == CommissionStatus.Paid).Sum(c => c.Total),
+            Pago: pago,
+            APagar: contasAbertas.Sum(c => c.Saldo),
+            VencidoAPagar: vencidasAPagar.Sum(c => c.Saldo),
+            ContasVencidas: vencidasAPagar.Count,
+            PorCategoria: porCategoria,
+            ResultadoDeCaixa: Math.Round(recebido - estornado - pago, 2, MidpointRounding.AwayFromZero));
     }
 
     // ───────────────────────── Estoque ─────────────────────────

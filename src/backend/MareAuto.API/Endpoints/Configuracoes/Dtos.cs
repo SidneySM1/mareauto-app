@@ -99,7 +99,8 @@ public sealed record ParametrosResponse(
     bool WeeklySummaryEnabled,
     int PromisedAtOverdueGraceMinutes,
     int SurveyDelayHours,
-    int FollowUpDelayDays);
+    int FollowUpDelayDays,
+    int PayableDefaultTermDays);
 
 public sealed record TermosResponse(string TermoCheckIn, string TermoEntrega);
 

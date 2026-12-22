@@ -68,6 +68,9 @@ Legenda: canais `IA` in-app · `WC` WhatsApp cliente · `WT` WhatsApp equipe · 
 | `payment.pending` | Entrega com "Pagar depois" | Cliente; Financeiro | WC, IA | C | 1440 | — | I |
 | `receivable.overdue` | 3 e 10 dias após vencimento (máx. 2) | Financeiro; Dono; Cliente | IA, WC | C | 4320 | — | W |
 | `stock.below_minimum` | Saldo < mínimo | Estoquista; Gerente | IA, WG | – | 1440/peça | — | W |
+| `payable.due_today` | Contas que vencem hoje (FIN-05a) | Financeiro, Dono, Gerente | IA, WG | JT | 1×/dia | — | I |
+| `payable.overdue` | Conta a pagar vencida | Financeiro, Dono | IA, WT | JT | 4320/conta (máx. 2) | — | W |
+| `payable.created_automatically` | O sistema criou uma dívida em nome da oficina | Financeiro, Gerente | IA | – | 1×/entidade | — | I |
 | `maintenance.due` | Plano `DueSoon`/`Overdue` (`MaintenanceReminderDaysBefore`) | Cliente; Recepção (lista do dia) | WC, IA | C | 43200/veículo (30 dias) | **sim** | I |
 | `customer.tier_up` | Cálculo diário promoveu o cliente (NIVEIS §1.6) | Cliente (só com o benefício "avisar subida"); Recepção, Comercial | WC, IA | C | 1×/degrau | **sim** | I |
 | `customer.tier_down` | Caiu de degrau depois da carência | Dono; Gerente — **nunca o cliente** | IA | – | 1×/degrau | — | I |
@@ -142,6 +145,19 @@ Formato: **chave** — `WC` texto ao cliente · `IA/WT` título + corpo à equip
 - **payment.pending** — WC: "{{cliente.primeiroNome}}, combinado! 🤝 O pagamento da OS {{os.numero}} ({{pagamento.valor}}) fica para {{parcela.vencimento}}. Se quiser adiantar, o PIX é este: {{pagamento.pix}} Obrigado pela confiança!" · IA: "Pagamento combinado para depois" · "OS #{{os.numero}}: {{pagamento.valor}} de {{cliente.nome}} para {{parcela.vencimento}} (autorizado por {{usuario.nome}})."
 - **receivable.overdue** — WC: "Oi {{cliente.primeiroNome}}, tudo bem? 🙂 Ficou um valor em aberto de {{parcela.valor}} da OS {{os.numero}}, vencido em {{parcela.vencimento}}. Dá para resolver pelo PIX aqui: {{pagamento.pix}} Se já pagou, desconsidere — e nos avise! 🙏" · IA: "Parcela vencida" · "{{cliente.nome}} — {{parcela.valor}} vencida em {{parcela.vencimento}}."
 - **stock.below_minimum** — IA/WG: "Estoque mínimo" · "{{peca.nome}} com {{peca.saldo}} un. (mínimo {{peca.minimo}})."
+
+### Contas a pagar (FIN-05a)
+
+**REGRA DO GRUPO: nenhum dos três vai ao cliente.** Os records de domínio não definem
+`CustomerId` e os eventos não têm canal `WC` nem template de `Audience.Customer` — o despachante
+escolhe o caminho do cliente justamente por esse campo, e um descuido mandaria WhatsApp ao cliente
+sobre o aluguel da oficina. Há teste cravando isso.
+
+- **payable.due_today** — IA/WG: "Contas a pagar de hoje" · "Vencem hoje: {{contas.qtdHoje}} ({{contas.totalHoje}}).{{#contas.qtdVencidas}} Em atraso: {{contas.qtdVencidas}} ({{contas.totalVencido}}).{{/contas.qtdVencidas}}" — o briefing da manhã, uma vez por dia, dedupado por `ScheduledReportRun("payables_today", dia)` no BANCO (reiniciar a API às 09:05 não manda de novo). Dia sem conta nenhuma NÃO vira mensagem: "nada vence hoje" todo dia é o que faz silenciarem o grupo.
+- **payable.overdue** — IA/WT: "Conta a pagar vencida" · "{{conta.favorecido}} — {{conta.valor}} venceu em {{conta.vencimento}} ({{conta.categoria}})." **Não vai ao grupo**: conta atrasada é constrangimento, e grupo de oficina tem gente que não precisa ver.
+- **payable.created_automatically** — IA: "Conta lançada pelo sistema" · "{{conta.favorecido}} — {{conta.valor}} para {{conta.vencimento}}. Origem: {{conta.origem}}. Confira antes de pagar." Só o sino: quem manda na oficina precisa saber que nasceu uma dívida em nome dela, mas isso não é notícia de WhatsApp — sino a cada boleto é o ruído que faz o dono desligar a categoria inteira.
+
+Não existe `payable.paid`, de propósito: `activity_logs` já responde quem pagou o quê.
 - **maintenance.due** — WC: "Oi {{cliente.primeiroNome}}! 🔧 Pelo nosso registro, o {{veiculo.modelo}} ({{veiculo.placa}}) está chegando na hora da {{manutencao.item}} ({{manutencao.previsao}}). Quer agendar? Responda aqui{{#link.agenda}} ou escolha um horário: {{link.agenda}}{{/link.agenda}} 🗓️ Para não receber lembretes: {{link.optout}}" · IA: "Lembretes de manutenção do dia" · "{{resumo.qtdLembretes}} lembretes enviados hoje."
 - **customer.tier_up** — WC: "{{cliente.primeiroNome}}, você subiu para {{nivel.para}}! 🏆 Obrigado por confiar na {{oficina.nome}} — a partir de agora você tem as vantagens desse nível. Para não receber mensagens assim: {{link.optout}}" · IA: "Cliente subiu de nível" · "{{cliente.nome}} passou de {{nivel.de}} para {{nivel.para}} ({{nivel.motivo}})." — **só chega ao cliente** com o benefício "avisar subida" do degrau ligado; sem ele o evento sai sem destinatário cliente e acende apenas o sino
 - **customer.tier_down** — IA: "Cliente caiu de nível" · "{{cliente.nome}} passou de {{nivel.de}} para {{nivel.para}} ({{nivel.motivo}})." — **nenhum template de cliente existe**, e isso é a regra, não esquecimento (NIVEIS §1.6)

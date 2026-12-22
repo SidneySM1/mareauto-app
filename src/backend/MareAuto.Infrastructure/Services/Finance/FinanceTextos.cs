@@ -94,4 +94,113 @@ public static class FinanceTextos
         "janeiro", "fevereiro", "março", "abril", "maio", "junho",
         "julho", "agosto", "setembro", "outubro", "novembro", "dezembro",
     ];
+
+    // ── Contas a pagar (FIN-05) ─────────────────────────────────────────────────────────────
+
+    /// <summary>"Em aberto", "Paga", "Vencida", "Cancelada".</summary>
+    public static string SituacaoDaConta(PayableStatus status) => status switch
+    {
+        PayableStatus.Pending => "Em aberto",
+        PayableStatus.Paid => "Paga",
+        PayableStatus.Overdue => "Vencida",
+        PayableStatus.Cancelled => "Cancelada",
+        _ => status.ToString(),
+    };
+
+    /// <summary>
+    /// De onde a conta veio. "Lançada na mão" e não "Manual" porque é o que a pessoa diria — e
+    /// porque o contraste com "Lançada pelo sistema" é o que explica a conta que ninguém digitou.
+    /// </summary>
+    public static string OrigemDaConta(PayableOrigin origem) => origem switch
+    {
+        PayableOrigin.Manual => "Lançada na mão",
+        PayableOrigin.Recurrence => "Conta fixa",
+        PayableOrigin.PurchaseOrder => "Pedido de compra",
+        PayableOrigin.Commission => "Comissão da equipe",
+        PayableOrigin.Payroll => "Salário",
+        _ => origem.ToString(),
+    };
+
+    /// <summary>"Uma vez", "Toda semana", "Todo mês"… — como a tela pergunta, sem a palavra "recorrência".</summary>
+    public static string Periodicidade(RecurrenceFrequency frequencia, int intervalo = 1)
+    {
+        if (intervalo > 1)
+        {
+            var unidade = frequencia switch
+            {
+                RecurrenceFrequency.Weekly => "semanas",
+                RecurrenceFrequency.Biweekly => "quinzenas",
+                RecurrenceFrequency.Monthly => "meses",
+                RecurrenceFrequency.Quarterly => "trimestres",
+                RecurrenceFrequency.Semiannual => "semestres",
+                _ => "anos",
+            };
+            return $"A cada {intervalo} {unidade}";
+        }
+
+        return frequencia switch
+        {
+            RecurrenceFrequency.Weekly => "Toda semana",
+            RecurrenceFrequency.Biweekly => "A cada 15 dias",
+            RecurrenceFrequency.Monthly => "Todo mês",
+            RecurrenceFrequency.Quarterly => "A cada 3 meses",
+            RecurrenceFrequency.Semiannual => "A cada 6 meses",
+            RecurrenceFrequency.Annual => "Todo ano",
+            _ => frequencia.ToString(),
+        };
+    }
+
+    /// <summary>
+    /// O que fazer quando cai no fim de semana. Diz "sábado ou domingo" e nunca "dia útil": sem
+    /// calendário de feriados, prometer dia útil e cair no padroeiro da cidade seria pior que não
+    /// prometer nada.
+    /// </summary>
+    public static string RegraDeFimDeSemana(DueDateAdjustment regra) => regra switch
+    {
+        DueDateAdjustment.KeepDay => "Mantém a data",
+        DueDateAdjustment.PreviousBusinessDay => "Antecipa para a sexta",
+        DueDateAdjustment.NextBusinessDay => "Adia para a segunda",
+        _ => regra.ToString(),
+    };
+
+    /// <summary>"Ativa", "Pausada", "Encerrada".</summary>
+    public static string SituacaoDaContaFixa(PayableScheduleStatus status) => status switch
+    {
+        PayableScheduleStatus.Active => "Ativa",
+        PayableScheduleStatus.Paused => "Pausada",
+        PayableScheduleStatus.Ended => "Encerrada",
+        _ => status.ToString(),
+    };
+
+    /// <summary>"Fixa", "Variável", "Pessoal", "Impostos" — como o relatório agrupa.</summary>
+    public static string NaturezaDaDespesa(ExpenseCategoryKind tipo) => tipo switch
+    {
+        ExpenseCategoryKind.Fixed => "Fixa",
+        ExpenseCategoryKind.Variable => "Variável",
+        ExpenseCategoryKind.People => "Pessoal",
+        ExpenseCategoryKind.Taxes => "Impostos",
+        _ => tipo.ToString(),
+    };
+
+    /// <summary>
+    /// A regra inteira numa frase, do jeito que a lista de contas fixas mostra:
+    /// "Todo mês, dia 5. Sábado ou domingo antecipa para a sexta."
+    /// </summary>
+    public static string ResumoDaContaFixa(RecurrenceFrequency frequencia, int intervalo, int diaDoMes,
+        bool ultimoDiaDoMes, DueDateAdjustment regraFimDeSemana)
+    {
+        var quando = Periodicidade(frequencia, intervalo);
+        var dia = frequencia is RecurrenceFrequency.Weekly or RecurrenceFrequency.Biweekly
+            ? string.Empty
+            : ultimoDiaDoMes ? ", no último dia" : $", dia {diaDoMes}";
+
+        var fds = regraFimDeSemana switch
+        {
+            DueDateAdjustment.PreviousBusinessDay => " Sábado ou domingo antecipa para a sexta.",
+            DueDateAdjustment.NextBusinessDay => " Sábado ou domingo adia para a segunda.",
+            _ => string.Empty,
+        };
+
+        return $"{quando}{dia}.{fds}";
+    }
 }

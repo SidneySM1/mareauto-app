@@ -193,7 +193,14 @@ public sealed class FinanceiroBanco : IDisposable
         var fake = porta ?? new PortaFake();
         // Porta REAL do lado equipe: o acréscimo de comissão por nível é lido do banco.
         var comissoes = new CommissionService(db, uow, log, fake, new TeamLevelReader(db));
-        return new Servicos(db, uow, despachante, pagamentos, parcelas, comissoes, fake);
+
+        // Contas a pagar (FIN-05): mesmo `uow` e mesmo `log`, para o teste enxergar os eventos e as
+        // linhas de auditoria dos dois lados do caixa na mesma lista.
+        var numeros = new NumberSequenceService(db);
+        var contas = new PayableService(db, uow, log, numeros);
+        var contasFixas = new PayableScheduleService(db, uow, log, numeros);
+
+        return new Servicos(db, uow, despachante, pagamentos, parcelas, comissoes, fake, contas, contasFixas);
     }
 
     public sealed record Servicos(
@@ -203,7 +210,24 @@ public sealed class FinanceiroBanco : IDisposable
         IPaymentService Pagamentos,
         IReceivableService Parcelas,
         ICommissionService Comissoes,
-        PortaFake Porta);
+        PortaFake Porta,
+        IPayableService Contas,
+        IPayableScheduleService ContasFixas);
+
+    // ───────────────────────── Contas a pagar ─────────────────────────
+
+    /// <summary>
+    /// Semeia as categorias padrão e devolve a de <paramref name="code"/>. Usa o MESMO caminho do
+    /// provisionamento, então o teste prova de quebra que o seed funciona.
+    /// </summary>
+    public async Task<Guid> CategoriaAsync(AppDbContext db, string code, CancellationToken ct = default)
+    {
+        await MareAuto.Infrastructure.Data.Seed.SeedData.SeedCategoriasDeDespesaAsync(db, TenantId, ct);
+        return await db.ExpenseCategories.IgnoreQueryFilters()
+            .Where(c => c.TenantId == TenantId && c.Code == code)
+            .Select(c => c.Id)
+            .FirstAsync(ct);
+    }
 
     // ───────────────────────── Fábricas de cenário ─────────────────────────
 
@@ -284,7 +308,7 @@ public sealed class FinanceiroBanco : IDisposable
         || os.PaymentStatus is PaymentStatus.Paid or PaymentStatus.Later;
 
     /// <summary><see cref="ICurrentTenant"/> fixo, para o <c>ActivityLogger</c> ter tenant fora de requisição.</summary>
-    private sealed class TenantAtualDe(Guid tenantId) : ICurrentTenant
+    internal sealed class TenantAtualDe(Guid tenantId) : ICurrentTenant
     {
         public Guid? TenantId => tenantId;
         public Guid? BranchId => null;

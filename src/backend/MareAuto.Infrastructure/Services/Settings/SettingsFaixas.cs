@@ -57,6 +57,7 @@ public static class SettingsFaixas
         ["promisedAtOverdueGraceMinutes"] = new(0, 480, "Tolerância do prazo (minutos)"),
         ["surveyDelayHours"] = new(1, 168, "Pesquisa após a entrega (horas)"),
         ["followUpDelayDays"] = new(1, 60, "\"Tudo certo?\" após a entrega (dias)"),
+        ["payableDefaultTermDays"] = new(0, 180, "Prazo do fornecedor (dias)"),
     };
 
     /// <summary>Campo → faixa decimal (dinheiro e percentual).</summary>
@@ -99,6 +100,7 @@ public static class SettingsFaixas
         Inteiro(erros, "promisedAtOverdueGraceMinutes", p.PromisedAtOverdueGraceMinutes);
         Inteiro(erros, "surveyDelayHours", p.SurveyDelayHours);
         Inteiro(erros, "followUpDelayDays", p.FollowUpDelayDays);
+        Inteiro(erros, "payableDefaultTermDays", p.PayableDefaultTermDays);
 
         Decimal(erros, "defaultHourlyRate", p.DefaultHourlyRate);
         Decimal(erros, "maxDiscountPercentWithoutApproval", p.MaxDiscountPercentWithoutApproval);

@@ -18,6 +18,7 @@ public sealed class AppUserConfiguration : IEntityTypeConfiguration<AppUser>
         b.Property(u => u.Phone).HasMaxLength(13);
         b.Property(u => u.AvatarUrl).HasMaxLength(500);
         b.Property(u => u.DefaultCommissionPercent).HasPrecision(5, 2);
+        b.Property(u => u.SalarioMensal).HasPrecision(12, 2);
         b.Property(u => u.CalendarColor).HasMaxLength(7);
         b.Property(u => u.InviteTokenHash).HasMaxLength(64);
         b.Property(u => u.PasswordResetTokenHash).HasMaxLength(64);

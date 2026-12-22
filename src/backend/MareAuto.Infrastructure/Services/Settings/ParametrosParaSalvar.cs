@@ -79,4 +79,10 @@ public sealed class ParametrosParaSalvar
     public int? PromisedAtOverdueGraceMinutes { get; init; }
     public int? SurveyDelayHours { get; init; }
     public int? FollowUpDelayDays { get; init; }
+
+    /// <summary>
+    /// Prazo padrão da conta a pagar que nasce de um pedido de compra recebido (FIN-05). A oficina
+    /// que negocia 30 ou 45 dias com o fornecedor ajusta aqui, em vez de corrigir cada conta.
+    /// </summary>
+    public int? PayableDefaultTermDays { get; init; }
 }

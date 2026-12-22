@@ -139,8 +139,16 @@ Abas **Serviços | Peças | Kits | Fornecedores** (`Supplier`, CAT-06: nome, doc
 ### 3.19 `/estoque` (+ `/estoque/compras`, `/estoque/fornecedores`) · Estoque · Owner, Manager, Stock (módulo)
 Tabs: **Pedidos de peça** (fila do pátio: Separar/Entregar; urgência Blocking em destaque), **Saldos** (abaixo do mínimo primeiro), **Movimentos**, **Compras** (lista, criar, receber com conferência por item), **Fornecedores** (atalho para a aba Fornecedores de `/catalogo`), **Reposição** (sugestão). 390: pedidos primeiro (estoquista andando).
 
-### 3.20 `/financeiro` (+ `/financeiro/receber`, `/financeiro/comissoes`) · Financeiro · Owner, Manager, Finance (módulo)
-Resumo do dia (`KpiStrip`: recebido por forma, a receber, vencidos), lista de recebimentos, OS prontas sem pagamento, **A receber** (parcelas, quitar, cobrar), **Comissões** (período, por mecânico, fechar), exportar CSV. 390: KPIs em carrossel + listas.
+### 3.20 `/financeiro` (+ `/financeiro/receber`, `/financeiro/a-pagar`, `/financeiro/contas-fixas`, `/financeiro/comissoes`) · Financeiro · Owner, Manager, Finance (módulo)
+Resumo do dia (`KpiStrip` de CINCO: recebido por forma, a receber, **a pagar hoje**, vencidos, comissões), lista de recebimentos, OS prontas sem pagamento, **A receber** (parcelas, quitar, cobrar), **A pagar**, **Comissões** (período, por mecânico, fechar), exportar CSV. 390: KPIs em carrossel + listas.
+
+**A pagar** (FIN-05a) — três KPIs: *Vence hoje · Vencidas · Próximos 7 dias*. "Pago no mês" fica de fora: é número de dono olhando resultado, não de quem vai pagar. Filtros em chips (*Em aberto · Vence hoje · Vencidas · Pagas · Todas*) + busca + categoria; situação e categoria vão para a **URL** (são o destino do deep link do sino e o link que uma pessoa manda para a outra), a busca não. Linha: conta, favorecido, selo de origem quando o sistema a criou, categoria, vencimento com o tom da urgência, valor, situação. A contagem do rodapé traz a **soma**, diferente de A receber: quem paga conta soma antes de decidir o que cabe no caixa de hoje.
+
+A gaveta de **Nova conta** nunca diz "recorrência": pergunta *"Com que frequência?"* com **Uma vez** como padrão. Escolhida uma frequência, aparecem a prévia dos 3 próximos vencimentos, o aviso do dia 29+ ("nos meses curtos cai no último dia e **volta** ao dia escolhido") e — só quando alguma das próximas de fato cai em sábado ou domingo — o que fazer nesse caso. A microcópia diz **"sábado ou domingo"** em todo lugar e nunca "dia útil": não há calendário de feriados, e prometer o que não se cumpre é pior que não prometer.
+
+**Contas fixas** é rota filha e não quinta aba (cinco abas começam a cortar em 390 px). A aba continua marcada como "A pagar" — a pessoa não saiu dali.
+
+390: o cartão nunca põe data, valor e situação na mesma faixa, e as ações vão todas para o menu — botão em linha ao lado do cartão rouba a largura do que importa (medido: dois botões comiam 265 dos 358 px). O "Pagar" fica DENTRO do cartão, onde o polegar alcança.
 
 ### 3.21 `/garantias` · Garantias · Owner, Manager, Receptionist, Sales, Mechanic
 Abas Vigentes | Expirando (15 dias) | Acionadas | Expiradas; busca por placa; linha: veículo, item, OS origem, até data/km, mecânico; ação "Abrir retorno em garantia" (`POST /api/os/{id}/garantia/abrir` → navega para o `wizardUrl` `/os/nova?garantia=…`, wizard pré-preenchido com itens cobertos a custo zero). 390: `MobileList`.

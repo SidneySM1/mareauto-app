@@ -150,6 +150,23 @@ public static class Permissoes
         public const string Receber = "financeiro.receber";
         public const string PagarDepois = "financeiro.pagar_depois";
         public const string Comissoes = "financeiro.comissoes";
+
+        /// <summary>
+        /// Contas a pagar (FIN-05): lançar, editar, dar baixa, cancelar, e as contas fixas.
+        ///
+        /// <para>
+        /// NÃO inclui a Recepção, e isso é decisão. Ela tem <see cref="Receber"/> porque recebe no
+        /// balcão na hora da entrega; decidir o que a OFICINA paga é outra coisa, e a tela mostra
+        /// aluguel, pró-labore e salário. É o mesmo corte de <see cref="PagarDepois"/> e do
+        /// estorno, que o <c>FinanceiroAcesso.PodeAutorizar</c> já desenha.
+        /// </para>
+        ///
+        /// <para>
+        /// Uma chave só para as contas e para as regras: duas permissões aqui seriam uma a mais
+        /// para o dono errar, e ninguém quer quem lança a conta sem poder criar a recorrência dela.
+        /// </para>
+        /// </summary>
+        public const string Pagar = "financeiro.pagar";
     }
 
     public static class Pesquisa
@@ -302,6 +319,7 @@ public static class Permissoes
         (Financeiro.Receber,                "XXX---X-"),
         (Financeiro.PagarDepois,            "XX----X-"),
         (Financeiro.Comissoes,              "XX--p-X-"),
+        (Financeiro.Pagar,                  "XX----X-"),
         (Pesquisa.Ver,                      "XXXX----"),
         (Relatorios.Operacional,            "XXXXXXXX"),
         (Relatorios.Gerencial,              "XX-X--X-"),

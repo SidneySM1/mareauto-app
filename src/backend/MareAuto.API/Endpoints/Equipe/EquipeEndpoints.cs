@@ -6,7 +6,9 @@ using MareAuto.Domain.Enums;
 using MareAuto.Domain.Events;
 using MareAuto.Infrastructure.Data;
 using MareAuto.Infrastructure.Data.Seed;
+using MareAuto.API.Endpoints.Financeiro;
 using MareAuto.Infrastructure.Services.Email;
+using MareAuto.Infrastructure.Services.Finance;
 using MareAuto.Infrastructure.Services.Security;
 using MareAuto.Infrastructure.Services.Storage;
 using MareAuto.Infrastructure.Services.Team;
@@ -45,6 +47,7 @@ public sealed class EquipeEndpoints : IEndpointModule
         g.MapDelete("/{id:guid}/convite", CancelarConvite);
         g.MapPut("/{id:guid}", Atualizar);
         g.MapPatch("/{id:guid}/ativo", MudarAtivo);
+        g.MapPost("/{id:guid}/conta-fixa-salario", GerarContaFixaDeSalario);
 
         // POST /{id}/reatribuir-os (API §2, EQP-04/P1) NÃO é mapeado aqui: a ação mexe em ServiceOrder,
         // entidade do módulo `os`, e a permissão é `execucao.reatribuir_lote`. O dono da rota é
@@ -83,7 +86,15 @@ public sealed class EquipeEndpoints : IEndpointModule
 
         var agora = DateTime.UtcNow;
         var filtroStatus = ctx.Request.Query["status"].FirstOrDefault();
-        var membros = itens.Select(u => Mapear(u, agora, storage)).ToList();
+
+        // Salário só para quem pode ver dinheiro. UMA consulta para o lote inteiro, não uma por
+        // linha — a lista da equipe é curta, mas o hábito é o que mantém a tela rápida.
+        var veDinheiro = Permissoes.Pode(ctx, Permissoes.Financeiro.Ver);
+        var comContaFixa = await ChavesComContaFixaAsync(db, itens.Select(u => u.Id), ct);
+
+        var membros = itens
+            .Select(u => Mapear(u, agora, storage, null, veDinheiro, comContaFixa.Contains(u.Id)))
+            .ToList();
         if (Enum.TryParse<MembroStatus>(filtroStatus, ignoreCase: true, out var status))
         {
             // Status é derivado (senha + convite + ativo), então o recorte acontece depois da consulta;
@@ -101,7 +112,11 @@ public sealed class EquipeEndpoints : IEndpointModule
         if (Usuario.UserId(ctx) != id && Permissoes.Exigir(ctx, Permissoes.Equipe.Ver) is { } erro) return erro;
 
         var u = await db.AppUsers.AsNoTracking().Include(x => x.Branch).FirstOrDefaultAsync(x => x.Id == id, ct);
-        return u is null ? NaoEncontrado() : Results.Ok(Mapear(u, DateTime.UtcNow, storage));
+        if (u is null) return NaoEncontrado();
+
+        var veDinheiro = Permissoes.Pode(ctx, Permissoes.Financeiro.Ver);
+        var comContaFixa = await ChavesComContaFixaAsync(db, [u.Id], ct);
+        return Results.Ok(Mapear(u, DateTime.UtcNow, storage, null, veDinheiro, comContaFixa.Contains(u.Id)));
     }
 
     // ───────────────────────── Convite ─────────────────────────
@@ -301,6 +316,27 @@ public sealed class EquipeEndpoints : IEndpointModule
         // Recepção não pode continuar na lista de mecânicos por uma coluna que ninguém mais vê.
         if (!UserRoles.AceitaAtenderNoPatio(membro.Role)) membro.AtendeNoPatio = false;
 
+        // Salário é DADO SENSÍVEL e tem permissão própria: `equipe.ver` é Dono e Gerente, mas
+        // quem decide o que a oficina paga é `financeiro.pagar`. Recusa em vez de ignorar — quem
+        // mandou o campo sem poder precisa saber que não entrou.
+        if (req.SalarioMensal is not null || req.DiaDoPagamento is not null)
+        {
+            if (Permissoes.Exigir(ctx, Permissoes.Financeiro.Pagar) is { } semDinheiro) return semDinheiro;
+
+            if (req.SalarioMensal is { } salario)
+            {
+                if (salario < 0m)
+                    return Erros.Validacao(new Dictionary<string, string> { ["salarioMensal"] = "O salário não pode ser negativo." });
+
+                // Zero LIMPA o campo: "não tem salário cadastrado" e "salário zero" são a mesma
+                // coisa na prática, e guardar 0 faria a conta fixa nascer sem valor.
+                membro.SalarioMensal = salario > 0m ? Math.Round(salario, 2, MidpointRounding.AwayFromZero) : null;
+            }
+
+            if (req.DiaDoPagamento is { } dia)
+                membro.DiaDoPagamento = dia is >= 1 and <= 31 ? dia : null;
+        }
+
         if (req.ComissaoPercentual is not null) membro.DefaultCommissionPercent = req.ComissaoPercentual;
         if (req.Cor is not null) membro.CalendarColor = req.Cor.Length == 0 ? null : req.Cor.ToLowerInvariant();
         if (req.FilialId is not null) membro.BranchId = req.FilialId;
@@ -327,7 +363,14 @@ public sealed class EquipeEndpoints : IEndpointModule
         var filialNome = membro.BranchId is { } novaFilial
             ? await db.Branches.Where(b => b.Id == novaFilial).Select(b => b.Name).FirstOrDefaultAsync(ct)
             : null;
-        return Results.Ok(new { membro = Mapear(membro, DateTime.UtcNow, storage, filialNome), papelVigenteNoProximoAcesso = trocouPapel });
+        var veDinheiro = Permissoes.Pode(ctx, Permissoes.Financeiro.Ver);
+        var comContaFixa = await ChavesComContaFixaAsync(db, [membro.Id], ct);
+
+        return Results.Ok(new
+        {
+            membro = Mapear(membro, DateTime.UtcNow, storage, filialNome, veDinheiro, comContaFixa.Contains(membro.Id)),
+            papelVigenteNoProximoAcesso = trocouPapel,
+        });
     }
 
     /// <summary>
@@ -479,7 +522,105 @@ public sealed class EquipeEndpoints : IEndpointModule
     private static string LinkDoConvite(IConfiguration cfg, string token) =>
         $"{Auth.AuthEndpoints.BaseDoApp(cfg)}/convite/{token}";
 
-    private static MembroDto Mapear(AppUser u, DateTime agora, IFileStorage storage, string? filial = null)
+    /// <param name="veDinheiro">
+    /// Quem tem <c>financeiro.ver</c>. Salário é dado sensível: sem isso os campos saem NULOS, e
+    /// nulo aqui quer dizer "não dá para saber" — não "esta pessoa não tem salário".
+    /// </param>
+    /// <param name="temContaFixa">Já existe conta fixa do salário desta pessoa.</param>
+    /// <summary>
+    /// <c>POST /api/equipe/{id}/conta-fixa-salario</c> — o salário da ficha vira uma conta fixa
+    /// mensal (FIN-05).
+    ///
+    /// <para>
+    /// <b>Não é folha de pagamento, e isso é decisão.</b> O sistema REPETE o valor que alguém
+    /// definiu; não calcula nada. Hora extra, falta, adiantamento e encargo dependem do ponto e do
+    /// contador, e um salário calculado errado é pior que salário nenhum — alguém paga o chute.
+    /// Mudou o valor, muda a regra, e vale para a frente.
+    /// </para>
+    ///
+    /// <para>
+    /// Idempotente por <c>payroll|{usuarioId}</c>: chamar duas vezes devolve a MESMA regra. Sem
+    /// isso, dois cliques fariam o mesmo salário sair duas vezes todo mês.
+    /// </para>
+    /// </summary>
+    private static async Task<IResult> GerarContaFixaDeSalario(Guid id, ContaFixaDeSalarioRequest? req,
+        AppDbContext db, IPayableScheduleService contasFixas, HttpContext ctx, CancellationToken ct)
+    {
+        if (await FinanceiroAcesso.ExigirAsync(ctx, db, Permissoes.Financeiro.Pagar, ct) is { } erro) return erro;
+
+        var membro = await db.AppUsers.FirstOrDefaultAsync(u => u.Id == id, ct);
+        if (membro is null) return NaoEncontrado();
+
+        var valor = req?.Valor ?? membro.SalarioMensal ?? 0m;
+        if (valor <= 0m)
+            return Erros.Validacao(new Dictionary<string, string>
+            {
+                ["salarioMensal"] = "Informe o salário desta pessoa antes de gerar a conta fixa.",
+            });
+
+        var dia = req?.DiaDoPagamento ?? membro.DiaDoPagamento ?? 5;
+        if (dia is < 1 or > 31) dia = 5;
+
+        var categoria = await db.ExpenseCategories.AsNoTracking()
+            .Where(c => c.Code == ExpenseCategoryCodes.Payroll && c.IsActive)
+            .Select(c => (Guid?)c.Id)
+            .FirstOrDefaultAsync(ct);
+
+        if (categoria is null)
+            return Erros.Conflict("A categoria \"Salários e pró-labore\" não existe nesta oficina. "
+                + "Restaure as categorias padrão em Configurações.", Erros.Codigos.OperacaoInvalida);
+
+        // A âncora é o PRÓXIMO dia de pagamento, nunca um do passado: gerar a conta fixa em 20/12
+        // não pode fazer nascer a de dezembro já vencida.
+        var hoje = DateOnly.FromDateTime(DateTime.UtcNow);
+        var inicio = new DateOnly(hoje.Year, hoje.Month, Math.Min(dia, DateTime.DaysInMonth(hoje.Year, hoje.Month)));
+        if (inicio < hoje) inicio = inicio.AddMonths(1);
+
+        var (regra, geradas, falha) = await contasFixas.CriarAsync(new PedidoDeContaFixa(
+            Usuario.Tenant(ctx), categoria.Value, $"Salário de {membro.Name}", valor,
+            RecurrenceFrequency.Monthly, inicio,
+            DiaDoMes: dia, Favorecido: membro.Name,
+            Origem: PayableOrigin.Payroll,
+            ChaveDeOrigem: Infrastructure.Services.Finance.PayableAutomation.ChaveDoSalario(membro.Id),
+            AtorId: Usuario.UserId(ctx)), ct);
+
+        if (falha is not null) return FinanceiroAcesso.ErroHttp(falha);
+
+        // Grava o que foi usado, para a ficha e a regra não discordarem no mês seguinte.
+        membro.SalarioMensal = Math.Round(valor, 2, MidpointRounding.AwayFromZero);
+        membro.DiaDoPagamento = dia;
+        await db.SaveChangesAsync(ct);
+
+        return Results.Ok(new
+        {
+            contaFixaId = regra!.Id,
+            proximoVencimento = regra.NextDueDate,
+            geradas = geradas.Count,
+        });
+    }
+
+    /// <summary>
+    /// Quem, do lote, já tem conta fixa de salário (ativa ou pausada). Encerrada não conta: a
+    /// pessoa pode voltar a ter salário, e o botão precisa estar lá para isso.
+    /// </summary>
+    private static async Task<HashSet<Guid>> ChavesComContaFixaAsync(AppDbContext db, IEnumerable<Guid> ids,
+        CancellationToken ct)
+    {
+        var lista = ids.Distinct().ToList();
+        if (lista.Count == 0) return [];
+
+        var chaves = lista.ToDictionary(Infrastructure.Services.Finance.PayableAutomation.ChaveDoSalario);
+        var achadas = await db.PayableSchedules.AsNoTracking()
+            .Where(r => r.SourceKey != null && chaves.Keys.Contains(r.SourceKey)
+                && r.Status != Domain.Enums.PayableScheduleStatus.Ended)
+            .Select(r => r.SourceKey!)
+            .ToListAsync(ct);
+
+        return achadas.Select(c => chaves[c]).ToHashSet();
+    }
+
+    private static MembroDto Mapear(AppUser u, DateTime agora, IFileStorage storage, string? filial = null,
+        bool veDinheiro = false, bool temContaFixa = false)
     {
         var status = TeamRules.Status(u, agora);
         return new MembroDto(
@@ -497,6 +638,9 @@ public sealed class EquipeEndpoints : IEndpointModule
             u.CalendarColor,
             u.Specialties ?? [],
             u.AtendeNoPatio,
+            veDinheiro ? u.SalarioMensal : null,
+            veDinheiro ? u.DiaDoPagamento : null,
+            temContaFixa,
             Rotulos.PapelCompleto(u.Role, u.AtendeNoPatio),
             u.DefaultCommissionPercent,
             u.NotifyByWhatsApp,

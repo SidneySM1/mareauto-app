@@ -113,7 +113,21 @@ public sealed record RelatorioFinanceiro(
     decimal Vencido,
     int ParcelasVencidas,
     decimal ComissoesPendentes,
-    decimal ComissoesPagas);
+    decimal ComissoesPagas,
+
+    // ── A saída (FIN-05) ────────────────────────────────────────────────────────────────────
+    // Até aqui o relatório só tinha ENTRADA, e por isso "faturei 40 mil" nunca respondia "sobrou
+    // quanto". `ResultadoDeCaixa` é o número que o dono realmente quer.
+    decimal Pago,
+    decimal APagar,
+    decimal VencidoAPagar,
+    int ContasVencidas,
+    IReadOnlyList<DespesaPorCategoria> PorCategoria,
+    decimal ResultadoDeCaixa);
+
+/// <summary>Despesa do período agrupada por categoria, como a oficina a chama hoje.</summary>
+public sealed record DespesaPorCategoria(Guid CategoriaId, string Categoria,
+    ExpenseCategoryKind Natureza, int Quantidade, decimal Total);
 
 /// <summary>Uma peça no relatório de estoque.</summary>
 public sealed record PecaNoEstoque(

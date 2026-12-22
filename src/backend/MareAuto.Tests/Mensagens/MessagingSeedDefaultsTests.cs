@@ -7,15 +7,15 @@ using Microsoft.EntityFrameworkCore;
 namespace MareAuto.Tests.Mensagens;
 
 /// <summary>
-/// Catálogo semeado (PLANO §4.1; NOTIFICACOES §3–4): tem de ser exatamente 64 regras, sem chave
+/// Catálogo semeado (PLANO §4.1; NOTIFICACOES §3–4): tem de ser exatamente 67 regras, sem chave
 /// repetida, com template para todo canal que a regra usa e sem variável fora do catálogo de §2.
 /// </summary>
 public sealed class MessagingSeedDefaultsTests : MensagensTestBase
 {
     [Fact]
-    public void O_catalogo_tem_exatamente_64_eventos()
+    public void O_catalogo_tem_exatamente_67_eventos()
     {
-        Assert.Equal(64, MessagingSeedDefaults.TotalDeEventos);
+        Assert.Equal(67, MessagingSeedDefaults.TotalDeEventos);
         Assert.Equal(MessagingSeedDefaults.TotalDeEventos, MessagingSeedDefaults.Eventos.Count);
     }
 
@@ -28,13 +28,13 @@ public sealed class MessagingSeedDefaultsTests : MensagensTestBase
     }
 
     [Fact]
-    public async Task O_seed_cria_64_regras_e_os_templates_no_tenant()
+    public async Task O_seed_cria_67_regras_e_os_templates_no_tenant()
     {
         await using var db = NovoDb();
 
         await SeedData.SeedMensagensAsync(db, TenantId, default);
 
-        Assert.Equal(64, await db.NotificationRules.IgnoreQueryFilters().CountAsync(r => r.TenantId == TenantId));
+        Assert.Equal(67, await db.NotificationRules.IgnoreQueryFilters().CountAsync(r => r.TenantId == TenantId));
         Assert.Equal(MessagingSeedDefaults.TotalDeTemplates,
             await db.MessageTemplates.IgnoreQueryFilters().CountAsync(t => t.TenantId == TenantId));
     }
@@ -58,7 +58,7 @@ public sealed class MessagingSeedDefaultsTests : MensagensTestBase
 
         await SeedData.SeedMensagensAsync(db, TenantId, default);
 
-        Assert.Equal(64, await db.NotificationRules.IgnoreQueryFilters().CountAsync(r => r.TenantId == TenantId));
+        Assert.Equal(67, await db.NotificationRules.IgnoreQueryFilters().CountAsync(r => r.TenantId == TenantId));
         Assert.Equal("Texto da oficina", template.Body);
         Assert.False(regra.Enabled);
     }

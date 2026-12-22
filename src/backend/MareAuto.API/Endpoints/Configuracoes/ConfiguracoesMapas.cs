@@ -109,7 +109,8 @@ public static class ConfiguracoesMapas
         s.WeeklySummaryEnabled,
         s.PromisedAtOverdueGraceMinutes,
         s.SurveyDelayHours,
-        s.FollowUpDelayDays);
+        s.FollowUpDelayDays,
+        s.PayableDefaultTermDays);
 
     public static BaiaResponse Baia(Bay b) => new(b.Id, b.Name, b.Type, Rotulos.TipoDeBaia(b.Type), b.IsActive, b.SortOrder);
 

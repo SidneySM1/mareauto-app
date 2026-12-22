@@ -20,6 +20,16 @@ public class TenantSettings : TenantEntity
     /// <summary>Filiais (P2).</summary>
     public bool MultiBranchEnabled { get; set; } = false;
 
+    /// <summary>
+    /// Prazo padrão, em dias, da conta a pagar que nasce de um pedido de compra recebido (FIN-05).
+    /// NÃO se usa o <c>ExpectedAt</c> do pedido para isso: aquilo é previsão de ENTREGA, não prazo
+    /// de pagamento. 28 dias é o costume de fornecedor de peça; a conta fica editável depois.
+    ///
+    /// <para>Não é flag de módulo — quem liga e desliga contas a pagar é <see cref="FinanceEnabled"/>,
+    /// uma chave só, para o dono não ter uma segunda para errar em Configurações.</para>
+    /// </summary>
+    public int PayableDefaultTermDays { get; set; } = 28;
+
     // ── Níveis (NIVEIS.md) ──
     // Três chaves e não uma: a oficina pode querer só o lado do cliente (o caso comum), só o da
     // equipe, ou nenhum. `TiersEnabled` é a chave geral do módulo; as outras duas escolhem os lados.

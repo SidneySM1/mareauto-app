@@ -191,6 +191,8 @@ public sealed class DashboardService : IDashboardService
 
         decimal? faturamento = null;
         decimal? aReceber = null;
+        decimal? aPagarHoje = null;
+        decimal? aPagarVencido = null;
         if (dinheiroVisivel)
         {
             var inicioDoDia = FusoHorario.ParaUtc(hoje.ToDateTime(TimeOnly.MinValue), fuso.Id);
@@ -206,6 +208,21 @@ public sealed class DashboardService : IDashboardService
                 .Where(r => r.TenantId == tenantId
                             && (r.Status == ReceivableStatus.Pending || r.Status == ReceivableStatus.Overdue))
                 .SumAsync(r => (decimal?)(r.Amount - r.PaidAmount), ct) ?? 0m;
+
+            // O outro lado do caixa (FIN-05). Duas consultas e não uma com GroupBy: o painel do
+            // Início é a tela mais aberta do sistema, e `SumAsync` com índice é mais barato que
+            // trazer as linhas para somar em memória.
+            aPagarHoje = await _db.Payables.AsNoTracking()
+                .Where(c => c.TenantId == tenantId
+                            && (c.Status == PayableStatus.Pending || c.Status == PayableStatus.Overdue)
+                            && c.DueDate == hoje)
+                .SumAsync(c => (decimal?)(c.Amount - c.PaidAmount), ct) ?? 0m;
+
+            aPagarVencido = await _db.Payables.AsNoTracking()
+                .Where(c => c.TenantId == tenantId
+                            && (c.Status == PayableStatus.Pending || c.Status == PayableStatus.Overdue)
+                            && c.DueDate < hoje)
+                .SumAsync(c => (decimal?)(c.Amount - c.PaidAmount), ct) ?? 0m;
         }
 
         return new KpisDoInicio(
@@ -217,7 +234,9 @@ public sealed class DashboardService : IDashboardService
             atrasadas,
             mapa.TryGetValue(ServiceOrderStatus.WaitingParts, out var pecas) ? pecas : 0,
             faturamento,
-            aReceber);
+            aReceber,
+            aPagarHoje,
+            aPagarVencido);
     }
 
     /// <summary>

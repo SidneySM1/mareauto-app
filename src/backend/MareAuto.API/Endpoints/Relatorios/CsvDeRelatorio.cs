@@ -134,6 +134,19 @@ public static class CsvDeRelatorio
         Linha(sb, ["Parcelas vencidas", r.ParcelasVencidas.ToString(PtBr)]);
         Linha(sb, ["Comissões a pagar", Moeda(r.ComissoesPendentes)]);
         Linha(sb, ["Comissões pagas", Moeda(r.ComissoesPagas)]);
+        Linha(sb, ["Pago no período", Moeda(r.Pago)]);
+        Linha(sb, ["A pagar em aberto", Moeda(r.APagar)]);
+        Linha(sb, ["A pagar vencido", Moeda(r.VencidoAPagar)]);
+        Linha(sb, ["Contas vencidas", r.ContasVencidas.ToString()]);
+        Linha(sb, ["Resultado de caixa", Moeda(r.ResultadoDeCaixa)]);
+
+        if (r.PorCategoria.Count > 0)
+        {
+            sb.AppendLine();
+            Linha(sb, ["Despesa por categoria", "Natureza", "Contas", "Total"]);
+            foreach (var d in r.PorCategoria)
+                Linha(sb, [d.Categoria, Rotulos.NaturezaDaDespesa(d.Natureza), d.Quantidade.ToString(), Moeda(d.Total)]);
+        }
         return sb.ToString();
     }
 

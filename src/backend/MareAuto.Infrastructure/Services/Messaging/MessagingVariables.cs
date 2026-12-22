@@ -63,6 +63,18 @@ public static class MessagingVariables
         new("parcela.valor", "Pagamento", "Valor da parcela", 289.90m),
         new("parcela.vencimento", "Pagamento", "Vencimento", "20/12/2026"),
 
+        // ── Contas a pagar (FIN-05) ─────────────────────────────────────────────────────────
+        new("conta.numero", "Contas a pagar", "Número da conta", 37),
+        new("conta.favorecido", "Contas a pagar", "Para quem se paga", "Auto Peças Maré"),
+        new("conta.valor", "Contas a pagar", "Valor em aberto", 2400.00m),
+        new("conta.vencimento", "Contas a pagar", "Vencimento", "05/01/2027"),
+        new("conta.categoria", "Contas a pagar", "Categoria da despesa", "Aluguel"),
+        new("conta.origem", "Contas a pagar", "De onde a conta veio", "Pedido de compra #7"),
+        new("contas.qtdHoje", "Contas a pagar", "Quantas vencem hoje", 3),
+        new("contas.totalHoje", "Contas a pagar", "Soma do que vence hoje", 4120.00m),
+        new("contas.qtdVencidas", "Contas a pagar", "Quantas estão em atraso", 1),
+        new("contas.totalVencido", "Contas a pagar", "Soma do que está em atraso", 380.00m),
+
         new("oficina.nome", "Oficina", "Nome da oficina", "Maré Auto"),
         new("oficina.telefone", "Oficina", "Telefone da oficina", "(85) 99999-0000"),
         new("oficina.endereco", "Oficina", "Endereço", "Av. Beira Mar, 1200 — Fortaleza/CE"),

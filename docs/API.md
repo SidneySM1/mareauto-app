@@ -608,6 +608,46 @@ Os três usos de IA que não são do Radar. Grupo próprio, e não rotas pendura
 
 **Restrições de papel são no endpoint, não só na permissão.** `financeiro.receber` inclui a Recepção, mas estorno, pagar-depois, cancelar parcela e fechar comissões são só Gerente, Dono e Financeiro. A permissão sozinha abriria essas quatro ações para o balcão.
 
+### §18.1 Contas a pagar (FIN-05a) — o outro lado do caixa
+
+Mesmo grupo `/api/financeiro` e mesma guarda (flag do módulo ANTES da permissão). A chave nova é
+`financeiro.pagar` = **Dono, Gerente e Financeiro** — a Recepção fica de fora: ela recebe no balcão
+na entrega, e decidir o que a OFICINA paga é outra coisa (a tela mostra aluguel, pró-labore e
+salário). Como a chave já é exatamente esses três, as rotas de pagar e cancelar **não** chamam
+`ExigirAutorizador`: seria redundante.
+
+| Verbo | Rota | Permissão | Notas |
+|---|---|---|---|
+| GET | `/api/financeiro/a-pagar?status=&categoriaId=&venceAte=&venceDe=&fornecedorId=&contaFixaId=&q=` | `financeiro.ver` | Paginado. **Totais do RECORTE, não da página** (`totalEmAberto`, `totalVencido`, `vencidas`, `totalVenceHoje`, `venceHoje`, `totalProximos7`): quem paga conta soma antes de decidir |
+| GET | `/api/financeiro/a-pagar/resumo` | `financeiro.ver` | Cartões: vence hoje, vencido, próximos 7 dias, pago no mês |
+| GET | `/api/financeiro/a-pagar/{id}` | `financeiro.ver` | Com as baixas |
+| POST | `/api/financeiro/a-pagar` | `financeiro.pagar` | Conta avulsa. Exige fornecedor OU favorecido |
+| PUT | `/api/financeiro/a-pagar/{id}` | `financeiro.pagar` | `rowVersion`; valor não pode ficar abaixo do já pago |
+| POST | `/api/financeiro/a-pagar/{id}/pagar` | `financeiro.pagar` | `{metodo, valor?, pagoEm?, juros?, desconto?, referencia?, comprovanteChave?}`. Parcial permitido; acima do saldo recusado |
+| POST | `/api/financeiro/a-pagar/{id}/cancelar` | `financeiro.pagar` | Motivo ≥ 3. Conta com pagamento NÃO cancela: estorna-se |
+| POST | `/api/financeiro/a-pagar/{id}/adiar` | `financeiro.pagar` | Só o vencimento |
+| POST | `/api/financeiro/a-pagar/pagamentos/{id}/estornar` | `financeiro.pagar` | Linha nova com `ReversalOfId`, nunca exclusão |
+| GET | `/api/financeiro/contas-fixas` | `financeiro.ver` | As regras |
+| POST | `/api/financeiro/contas-fixas` | `financeiro.pagar` | Devolve a regra **e as ocorrências já geradas** |
+| PUT | `/api/financeiro/contas-fixas/{id}` | `financeiro.pagar` | Devolve `atualizadas`/`regeradas` |
+| POST | `/api/financeiro/contas-fixas/{id}/pausar` · `/retomar` · `/encerrar?cancelarFuturas=` | `financeiro.pagar` | Retomar NÃO cobra o período pausado |
+| GET | `/api/financeiro/categorias` | `financeiro.ver` | 20 semeadas por oficina |
+| POST/PUT | `/api/financeiro/categorias[/{id}]` · `/restaurar-padrao` | `configuracoes.editar` | Ajuste de sistema, como os tipos de manutenção. `Code` NUNCA muda: é por ele que as automáticas acham a categoria |
+| POST | `/api/equipe/{id}/conta-fixa-salario` | `financeiro.pagar` | O salário da ficha vira conta fixa mensal. **Não é folha**: repete o valor definido |
+
+**Zero códigos de erro novos** — tudo cai em `CodigosDoFinanceiro` e `FinanceiroAcesso.ErroHttp`.
+
+**`rowVersion` vem NULO nas listas**, e é de propósito: as consultas são `AsNoTracking`, e
+`db.Entry()` numa entidade não rastreada devolveria `xmin = 0`. Publicar esse zero fazia **todo**
+pagamento feito a partir da lista bater em `conflito_edicao` — defeito real, encontrado clicando,
+que os testes não pegam porque o SQLite não tem `xmin`.
+
+**Três eventos, nenhum para o cliente**: `payable.due_today` (sino + grupo, 1×/dia),
+`payable.overdue` (sino + equipe; **não** vai ao grupo — conta atrasada é constrangimento) e
+`payable.created_automatically` (só sino). Nenhum define `CustomerId`, e há teste cravando: o
+despachante escolhe o caminho do cliente por esse campo, e um descuido mandaria WhatsApp ao cliente
+sobre o aluguel da oficina.
+
 **Comissões** nascem na mesma transação de T26, dentro do `DeliveryService` (dependência opcional). A resposta de `POST /api/os/{id}/entrega` devolve a contagem real em `comissoes` — até a Onda 2b era `0` fixo, e o valor só aparecia quando o job rodava. O `finance.commission_generation` segue como rede de segurança. Comissão de item `ThirdParty` não é gerada, e item sem percentual no catálogo nem no mecânico também não (não há percentual padrão em `TenantSettings`).
 
 

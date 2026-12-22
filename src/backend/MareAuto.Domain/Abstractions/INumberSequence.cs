@@ -16,4 +16,11 @@ public static class NumberSequenceKeys
 {
     public const string ServiceOrder = "OS";
     public const string PurchaseOrder = "PO";
+
+    /// <summary>
+    /// Conta a pagar (FIN-05). O VALOR é <c>"AP"</c> — é ele que vai para a coluna <c>key</c>, e
+    /// não o nome da constante. Trocar um pelo outro num <c>UPDATE</c> à mão faz o comando não
+    /// casar com linha nenhuma, e <c>UPDATE</c> que não casa não é erro: passa batido.
+    /// </summary>
+    public const string Payable = "AP";
 }

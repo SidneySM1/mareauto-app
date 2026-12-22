@@ -1,7 +1,8 @@
 # Quem pode o quê no sistema
 
 > Guia para escolher o papel de cada pessoa da equipe. Escrito em 21/12/2026 a partir da matriz
-> de permissões do código (`Permissoes.cs`), que é a fonte da verdade — 83 permissões, 8 papéis.
+> de permissões do código (`Permissoes.cs`), que é a fonte da verdade — 84 permissões, 8 papéis.
+> Atualizado em 22/12/2026 com contas a pagar (FIN-05a).
 
 Cada pessoa tem **um papel só**. Ele decide o que ela vê e o que ela pode fazer, em toda a tela.
 
@@ -21,14 +22,14 @@ Quando a tabela diz:
 
 | Papel | Quanto do sistema | Para quem é |
 |---|---|---|
-| **Dono** | 83 de 83 | sócio |
-| **Gerente** | 82 de 83 | quem toca a operação inteira no lugar do dono |
-| **Recepção** | 48 de 83 | balcão: atende, abre OS, agenda, cobra na entrega |
-| **Comercial** | 37 de 83 | vende e acompanha orçamento, não mexe no pátio |
-| **Mecânico** | 35 de 83 | executa o serviço |
-| **Auxiliar** | 21 de 83 | ajuda na execução |
-| **Financeiro** | 20 de 83 | dinheiro, do recebimento à comissão |
-| **Estoquista** | 16 de 83 | peças |
+| **Dono** | 84 de 84 | sócio |
+| **Gerente** | 83 de 84 | quem toca a operação inteira no lugar do dono |
+| **Recepção** | 48 de 84 | balcão: atende, abre OS, agenda, cobra na entrega |
+| **Comercial** | 37 de 84 | vende e acompanha orçamento, não mexe no pátio |
+| **Mecânico** | 35 de 84 | executa o serviço |
+| **Auxiliar** | 21 de 84 | ajuda na execução |
+| **Financeiro** | 21 de 84 | dinheiro, do recebimento à comissão |
+| **Estoquista** | 16 de 84 | peças |
 
 **Dono e Gerente são praticamente iguais.** A única diferença é ligar e desligar módulos do
 sistema em Configurações. Todo o resto — financeiro, equipe, relatórios, auditoria — os dois têm.
@@ -85,6 +86,10 @@ não marca pronto, não entrega.
 Só dinheiro, e **vê as OS em modo leitura**: recebimento, "pagar depois", comissões, relatório
 gerencial e operacional, custo da peça. Pode registrar a entrega (quando o pagamento fecha).
 
+**Desde 22/12/2026 também as CONTAS A PAGAR**: lançar, editar, dar baixa, cancelar, estornar, e
+criar as contas fixas (aluguel, contador, internet, salário). É a tela do administrativo da
+oficina.
+
 ### Estoquista
 Peças: ver e movimentar estoque, comprar, separar peça para a OS, editar o catálogo e ver o custo.
 Vê clientes, veículos e OS **só em leitura**.
@@ -108,6 +113,12 @@ uma vez.
 
 ---
 
+**4. Quem vê o que a oficina PAGA.** Contas a pagar é **Dono, Gerente e Financeiro** — a Recepção
+fica de fora, e isso é decisão, não esquecimento: ela recebe no balcão na entrega, mas a tela de
+contas a pagar mostra aluguel, pró-labore e salário, que não é assunto do balcão. Salário é o dado
+mais sensível do sistema: só aparece para esses três, e toda alteração fica registrada com nome e
+hora.
+
 ## Oficina com sócios que também são mecânicos
 
 É o caso mais comum, e o sistema ainda não o resolve bem: o papel diz **o quanto a pessoa pode**
@@ -118,5 +129,8 @@ e, ao mesmo tempo, **se ela faz o serviço**. Quem é sócio e põe a mão no ca
 - como **Mecânico**, ela aparece em tudo do pátio — mas passa a ver **só as próprias OS**, e
   perde cancelar, reabrir, relatório gerencial, equipe e configurações.
 
-**A recomendação é Dono**, porque os sócios precisam do alcance. A perda é a métrica por pessoa,
-e ela tem conserto: separar "o quanto pode" de "atende no pátio". Está anotado para ser feito.
+**A recomendação é Dono**, porque os sócios precisam do alcance — e desde 21/12/2026 **não há mais
+perda**: o marcador "também mecânico", na tela de Equipe, põe o Dono ou o Gerente na lista de
+responsável pela OS, na agenda por pessoa e nas métricas, sem tirar nada do que ele pode. Para a
+equipe ele aparece como "Dono · Mecânico"; **para o cliente, nunca** — nenhuma tela pública ou
+mensagem cita cargo de ninguém.

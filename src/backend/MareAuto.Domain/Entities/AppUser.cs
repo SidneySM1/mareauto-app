@@ -43,6 +43,27 @@ public class AppUser : TenantEntity
     /// </para>
     /// </summary>
     public bool AtendeNoPatio { get; set; }
+
+    /// <summary>
+    /// Salário ou pró-labore mensal (FIN-05). Opcional por pessoa.
+    ///
+    /// <para>
+    /// Preenchido, a ficha oferece "Gerar conta fixa do salário", que cria uma
+    /// <c>PayableSchedule</c> mensal com ESTE valor. O sistema <b>repete o que foi definido; não
+    /// calcula folha</b> — hora extra, falta e encargo dependem do ponto e do contador, e um
+    /// salário calculado errado é pior que nenhum, porque alguém paga o chute.
+    /// </para>
+    ///
+    /// <para>
+    /// DADO SENSÍVEL: só sai em DTO para quem tem <c>financeiro.ver</c> (Dono, Gerente,
+    /// Financeiro), e toda alteração vai para <c>activity_logs</c> como qualquer mudança de valor.
+    /// </para>
+    /// </summary>
+    public decimal? SalarioMensal { get; set; }
+
+    /// <summary>Dia do mês em que o salário é pago (1–31). Vira o dia da conta fixa.</summary>
+    public int? DiaDoPagamento { get; set; }
+
     public decimal? DefaultCommissionPercent { get; set; }
     /// <summary><c>#RRGGBB</c>.</summary>
     public string? CalendarColor { get; set; }

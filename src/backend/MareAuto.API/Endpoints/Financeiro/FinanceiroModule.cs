@@ -49,6 +49,15 @@ public static class FinanceiroModule
         services.AddScoped<IReceivableService, ReceivableService>();
         services.AddScoped<ICommissionService, CommissionService>();
 
+        // Contas a pagar (FIN-05) — o outro lado do caixa.
+        services.AddScoped<IPayableService, PayableService>();
+        services.AddScoped<IPayableScheduleService, PayableScheduleService>();
+
+        // A porta que os OUTROS módulos chamam para a conta nascer sozinha (pedido de compra
+        // recebido, comissão aprovada). Eles a resolvem como OPCIONAL, então sem este registro o
+        // estoque e as comissões funcionam idênticos — é o que mantém os módulos independentes.
+        services.AddScoped<IPayableAutomationPort, PayableAutomation>();
+
         // Regras de tempo (IScheduledJob) — executadas pelo SchedulerWorker da fundação, tick de 1 min.
         // `finance.receivable_overdue` vira Pending→Overdue e manda a cobrança de D+3/D+10 (FIN-03);
         // `finance.commission_generation` é a rede de segurança da comissão da entrega (FIN-04), já
@@ -56,9 +65,18 @@ public static class FinanceiroModule
         services.AddScoped<IScheduledJob, ReceivableOverdueJob>();
         services.AddScoped<IScheduledJob, CommissionGenerationJob>();
 
+        // `finance.payable_due` (FIN-05): vira as vencidas e gera as ocorrências das contas fixas a
+        // cada tick, e manda o briefing das contas de hoje só na janela das 9h.
+        services.AddScoped<IScheduledJob, PayableDueJob>();
+
         // Hook de seed idempotente: pagamentos, parcelas (uma vencida) e comissões de demonstração.
         // NÃO liga a flag FinanceEnabled — isso é de Configurações › Módulos (PLANO §4.2, passo 10).
         SeedData.RegistrarHooksFinanceiro();
+
+        // ── O outro lado do caixa (FIN-05) ──────────────────────────────────────────────────
+        // As categorias de despesa entram em `PorTenant` e não em `Demo`: categoria é conteúdo
+        // inicial que qualquer oficina quer ter, como os tipos de manutenção.
+        SeedData.RegistrarHooksContasAPagar();
 
         return services;
     }

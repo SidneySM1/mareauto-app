@@ -23,6 +23,15 @@ public sealed record MembroDto(
     /// <summary>Dono ou Gerente que também põe a mão no carro (AppUser.AtendeNoPatio).</summary>
     bool AtendeNoPatio,
     /// <summary>
+    /// Salário ou pró-labore mensal (FIN-05). DADO SENSÍVEL: vem nulo para quem NÃO tem
+    /// <c>financeiro.ver</c>, e nulo aqui significa "não dá para saber", não "não tem".
+    /// </summary>
+    decimal? SalarioMensal,
+    /// <summary>Dia do mês do pagamento (1–31). Mesma regra de visibilidade do salário.</summary>
+    int? DiaDoPagamento,
+    /// <summary>Já existe conta fixa do salário desta pessoa, ativa ou pausada.</summary>
+    bool TemContaFixaDeSalario,
+    /// <summary>
     /// O papel como a EQUIPE lê: "Dono · Mecânico" quando o marcador está ligado, só "Dono"
     /// quando não. O cliente nunca vê nenhum dos dois — nenhuma tela ou mensagem pública
     /// expõe cargo (<c>CargoVisivelAoClienteTests</c>).
@@ -56,7 +65,17 @@ public sealed record AtualizarMembroRequest(
     Guid? FilialId,
     bool? NotificarPorWhatsApp,
     /// <summary>Só aceito para Dono e Gerente; nos outros papéis o servidor recusa.</summary>
-    bool? AtendeNoPatio);
+    bool? AtendeNoPatio,
+    /// <summary>Salário mensal (FIN-05). Exige <c>financeiro.pagar</c>; 0 limpa o campo.</summary>
+    decimal? SalarioMensal = null,
+    /// <summary>Dia do pagamento, 1–31. Exige <c>financeiro.pagar</c>.</summary>
+    int? DiaDoPagamento = null);
+
+/// <summary>
+/// O que a conta fixa do salário recebe quando é gerada da ficha da pessoa. Tudo opcional: sem
+/// nada, usa o salário e o dia já gravados.
+/// </summary>
+public sealed record ContaFixaDeSalarioRequest(decimal? Valor = null, int? DiaDoPagamento = null);
 
 public sealed record AtivoRequest(bool Ativo);
 

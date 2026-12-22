@@ -25,7 +25,9 @@ public sealed record KpisDoInicioDto(
     int Atrasadas,
     int AguardandoPecas,
     decimal? FaturamentoDia,
-    decimal? AReceber);
+    decimal? AReceber,
+    decimal? APagarHoje,
+    decimal? APagarVencido);
 
 public sealed record ItemDeAtencaoDto(
     string Tipo,
@@ -139,7 +141,16 @@ public sealed record RelatorioFinanceiroDto(
     decimal Vencido,
     int ParcelasVencidas,
     decimal ComissoesPendentes,
-    decimal ComissoesPagas);
+    decimal ComissoesPagas,
+    decimal Pago,
+    decimal APagar,
+    decimal VencidoAPagar,
+    int ContasVencidas,
+    IReadOnlyList<DespesaPorCategoriaDto> PorCategoria,
+    decimal ResultadoDeCaixa);
+
+public sealed record DespesaPorCategoriaDto(Guid CategoriaId, string Categoria, string Natureza,
+    int Quantidade, decimal Total);
 
 public sealed record ResumoEnviadoDto(
     Guid Id,
@@ -168,7 +179,7 @@ public static class RelatoriosMapas
 
     public static KpisDoInicioDto Kpis(KpisDoInicio k) =>
         new(k.Escopo, PorStatus(k.PatioPorStatus), k.NoPatio, k.AguardandoCliente, k.Prontos,
-            k.Atrasadas, k.AguardandoPecas, k.FaturamentoDoDia, k.AReceber);
+            k.Atrasadas, k.AguardandoPecas, k.FaturamentoDoDia, k.AReceber, k.APagarHoje, k.APagarVencido);
 
     public static ItemDeAtencaoDto Atencao(ItemDeAtencao i) =>
         new(i.Tipo, Rotulos.TipoDeAtencao(i.Tipo), i.Rotulo, i.Quantidade, i.Link, i.Severidade,
@@ -216,7 +227,11 @@ public static class RelatoriosMapas
         new(r.Periodo,
             r.PorForma.Select(f => new RecebimentoPorFormaDto(f.Forma, Rotulos.FormaDePagamento(f.Forma), f.Quantidade, f.Total, f.Liquido)).ToList(),
             r.Recebido, r.Estornado, r.AReceber, r.Vencido, r.ParcelasVencidas,
-            r.ComissoesPendentes, r.ComissoesPagas);
+            r.ComissoesPendentes, r.ComissoesPagas,
+            r.Pago, r.APagar, r.VencidoAPagar, r.ContasVencidas,
+            r.PorCategoria.Select(d => new DespesaPorCategoriaDto(
+                d.CategoriaId, d.Categoria, Rotulos.NaturezaDaDespesa(d.Natureza), d.Quantidade, d.Total)).ToList(),
+            r.ResultadoDeCaixa);
 
     public static InicioDto Inicio(InicioDoDia i) =>
         new(i.Papel,
