@@ -594,6 +594,10 @@ public sealed class EquipeEndpoints : IEndpointModule
         return Results.Ok(new
         {
             contaFixaId = regra!.Id,
+            // A PRIMEIRA criada, não `regra.NextDueDate` — que é a próxima A GERAR e já pulou as
+            // que couberam na janela de adiantamento. A tela diz "a primeira vence em…", e com o
+            // NextDueDate ela anunciava março quando a primeira era janeiro.
+            primeiroVencimento = geradas.Count > 0 ? geradas[0].DueDate : regra.NextDueDate,
             proximoVencimento = regra.NextDueDate,
             geradas = geradas.Count,
         });
