@@ -108,10 +108,14 @@ public sealed class MessagingSqlLookup : IMessagingLookup
 
     public async Task<IReadOnlyList<ClienteMensagens>> ClientesPorTelefoneAsync(Guid tenantId, string telefone, CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(telefone)) return [];
+        // TODAS as variantes, e não o número como veio: o WhatsApp entrega celular brasileiro sem
+        // o nono dígito a partir do DDD 31. Com igualdade exata, NENHUMA mensagem recebida achava
+        // o cliente — ver `Telefone.VariantesDeBusca`, que traz a medida.
+        var variantes = Telefone.VariantesDeBusca(telefone);
+        if (variantes.Count == 0) return [];
         return await LerAsync(
-            $"SELECT {ColunasCliente} FROM {T("customers")} WHERE tenant_id = @p0 AND (phone = @p1 OR phone2 = @p1)",
-            [tenantId, telefone], LerCliente, ct);
+            $"SELECT {ColunasCliente} FROM {T("customers")} WHERE tenant_id = @p0 AND (phone = ANY(@p1) OR phone2 = ANY(@p1))",
+            [tenantId, variantes.ToArray()], LerCliente, ct);
     }
 
     public async Task<OsMensagens?> OsAbertaDoClienteAsync(Guid tenantId, Guid customerId, CancellationToken ct)

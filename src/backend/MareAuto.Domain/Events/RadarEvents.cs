@@ -100,13 +100,24 @@ public sealed record RadarMatchedEvent : DomainEvent
     /// <param name="osId">OS em <c>Contact</c> criada no mesmo Match.</param>
     /// <param name="osNumero">Número da OS.</param>
     /// <param name="atorId">Quem deu o Match.</param>
+    /// <param name="linkDaOs">
+    /// Link público de acompanhamento. Chegou em 15/12/2026, e o motivo é o mesmo que fez os
+    /// avisos de OS ganharem botão: a mensagem sai do número da PLATAFORMA, não do da oficina.
+    /// Quem responde ali não está falando com a oficina, e a oficina não fica sabendo.
+    ///
+    /// <para>
+    /// No Radar isso pesa mais que nos outros. O único endereço que a mensagem levava era o de
+    /// OPT-OUT — ou seja, o cliente tinha caminho para sair e nenhum para dizer "quero agendar".
+    /// Com a variável publicada, o template da oficina pode oferecer os dois.
+    /// </para>
+    /// </param>
     public RadarMatchedEvent(Guid tenantId, Guid sugestaoId, Guid customerId, string mensagem,
-        string veiculo, Guid osId, int osNumero, Guid? atorId)
+        string veiculo, Guid osId, int osNumero, Guid? atorId, string? linkDaOs = null)
         : base(Key, tenantId, RadarEventKeys.EntidadeSugestao, sugestaoId)
     {
         CustomerId = customerId;
         ActorId = atorId;
-        Variables = new Dictionary<string, object?>
+        var vars = new Dictionary<string, object?>
         {
             ["radar.sugestao"] = mensagem,
             ["veiculo.modelo"] = veiculo,
@@ -114,6 +125,9 @@ public sealed record RadarMatchedEvent : DomainEvent
             ["radar.osId"] = osId,
             [DomainEventKeys.Link] = $"/os/{osId}",
         };
+        // Só entra quando existe: chave presente e vazia esconderia a falta de quem a procura.
+        if (!string.IsNullOrWhiteSpace(linkDaOs)) vars["os.link"] = linkDaOs;
+        Variables = vars;
     }
 }
 

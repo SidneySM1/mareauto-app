@@ -4,6 +4,7 @@ using MareAuto.Domain.Entities;
 using MareAuto.Domain.Enums;
 using MareAuto.Domain.Events;
 using MareAuto.Infrastructure.Data;
+using MareAuto.Infrastructure.Services.ServiceOrders;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 
@@ -30,11 +31,24 @@ public sealed class ConstrutorDeEventosDeLembrete
     private readonly IPublicLinkTokens _tokens;
     private readonly IConfiguration _cfg;
 
-    public ConstrutorDeEventosDeLembrete(AppDbContext db, IPublicLinkTokens tokens, IConfiguration cfg)
+    /// <summary>Opcional: registrado pelo módulo <c>os</c>, e os testes montam este sem ele.</summary>
+    private readonly OsLinks? _links;
+
+    public ConstrutorDeEventosDeLembrete(AppDbContext db, IPublicLinkTokens tokens, IConfiguration cfg,
+        OsLinks? links = null)
     {
         _db = db;
         _tokens = tokens;
         _cfg = cfg;
+        _links = links;
+    }
+
+    /// <summary>Link público da OS (o botão do template); <c>null</c> sem o módulo <c>os</c>.</summary>
+    private string? LinkDaOs(ServiceOrder os)
+    {
+        if (_links is null) return null;
+        try { return _links.Acompanhamento(os); }
+        catch { return null; }
     }
 
     // ───────────────────────── Métodos tipados (jobs) ─────────────────────────
@@ -67,10 +81,18 @@ public sealed class ConstrutorDeEventosDeLembrete
         return evento with { Variables = vars };
     }
 
-    /// <summary><c>post_delivery.follow_up</c>.</summary>
-    public static IDomainEvent PosEntrega(ServiceOrder os, Vehicle? veiculo) =>
+    /// <summary>
+    /// <c>post_delivery.follow_up</c>.
+    ///
+    /// <para>
+    /// O <paramref name="linkDaOs"/> é o do BOTÃO do template (15/12/2026) e vem de quem chama,
+    /// porque é <c>OsLinks</c> quem monta URL pública neste sistema — um lugar só. Sem ele a Meta
+    /// recusa o template e a mensagem cai na uazapi sem ninguém perceber.
+    /// </para>
+    /// </summary>
+    public static IDomainEvent PosEntrega(ServiceOrder os, Vehicle? veiculo, string? linkDaOs = null) =>
         new PostDeliveryFollowUpEvent(os.TenantId, os.Id, os.CustomerId, os.Number,
-            TextosDeLembrete.Veiculo(veiculo), Placa.Formatar(veiculo?.Plate));
+            TextosDeLembrete.Veiculo(veiculo), Placa.Formatar(veiculo?.Plate), linkDaOs);
 
     /// <summary><c>warranty.expiring</c> — o record é do módulo <c>garantia</c>.</summary>
     public static IDomainEvent Garantia(ServiceWarranty garantia, Vehicle? veiculo) =>
@@ -156,7 +178,7 @@ public sealed class ConstrutorDeEventosDeLembrete
                     .FirstOrDefaultAsync(o => o.TenantId == tenantId && o.Id == osId, ct);
                 if (os is null) return (null, Falta("a ordem de serviço"));
                 var veiculo = await VeiculoAsync(tenantId, os.VehicleId, ct);
-                return (PosEntrega(os, veiculo), null);
+                return (PosEntrega(os, veiculo, LinkDaOs(os)), null);
             }
 
             case ReminderType.WarrantyExpiring:

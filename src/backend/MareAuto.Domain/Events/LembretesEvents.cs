@@ -87,17 +87,30 @@ public sealed record PostDeliveryFollowUpEvent : DomainEvent
     /// <param name="osNumero">Número da OS, para o sino e o histórico.</param>
     /// <param name="veiculo">Família do modelo ("Civic") — é o que o cliente chama de "meu carro".</param>
     /// <param name="placa">Placa normalizada, para a fila da recepção.</param>
+    /// <param name="linkDaOs">
+    /// Link público de acompanhamento — o do BOTÃO do template, não o do sino.
+    ///
+    /// <para>
+    /// Chegou em 15/12/2026. O template ganhou botão de URL em 14/12 e este evento publicava só o
+    /// deep link interno (<c>/os/{id}</c>), que é da equipe: <c>ParametrosDaMeta.TokenDoBotao</c>
+    /// não achava nenhuma das variáveis de link, a Meta recusava o template inteiro e a mensagem
+    /// caía na uazapi — marcada como "Enviada", sem botão e saindo do número errado. Silencioso.
+    /// </para>
+    /// </param>
     public PostDeliveryFollowUpEvent(Guid tenantId, Guid osId, Guid customerId, int osNumero,
-        string veiculo, string? placa)
+        string veiculo, string? placa, string? linkDaOs = null)
         : base(Key, tenantId, nameof(ServiceOrder), osId)
     {
         CustomerId = customerId;
-        Variables = new Dictionary<string, object?>
+        var vars = new Dictionary<string, object?>
         {
             ["os.numero"] = osNumero,
             ["veiculo.modelo"] = veiculo,
             ["veiculo.placa"] = placa,
             [DomainEventKeys.Link] = $"/os/{osId}",
         };
+        // Só entra quando existe: chave presente e vazia esconderia a falta de quem a procura.
+        if (!string.IsNullOrWhiteSpace(linkDaOs)) vars["os.link"] = linkDaOs;
+        Variables = vars;
     }
 }

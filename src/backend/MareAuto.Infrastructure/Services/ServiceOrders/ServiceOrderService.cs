@@ -537,6 +537,14 @@ public sealed class ServiceOrderService : IServiceOrderService
 
     // ───────────────────────── fatos, contexto e utilitários ─────────────────────────
 
+    /// <summary>Como a pessoa lê o estado de execução de um item (os mesmos textos de `Rotulos`).</summary>
+    private static string RotuloDeExecucao(string? codigo) => codigo switch
+    {
+        "InProgress" => "em andamento",
+        "Blocked" => "parado",
+        _ => "a fazer",
+    };
+
     public async Task<ServiceOrderStateMachine.Fatos> FatosAsync(ServiceOrder os, CancellationToken ct)
     {
         var settings = await SettingsAsync(os.TenantId, ct);
@@ -549,9 +557,12 @@ public sealed class ServiceOrderService : IServiceOrderService
         var orcamentoDisponivel = _ponte.OrcamentoDisponivel;
 
         var aprovados = itens.Where(i => i.Aprovacao == "Approved").ToList();
+        // O rótulo em PORTUGUÊS, e não `i.Execucao`: aquilo é o nome do enum (`NotStarted`), que ia
+        // cru para o aviso na tela. `Rotulos.Execucao` resolveria, mas vive na camada API e este
+        // serviço é de infraestrutura — por isso o mapa curto aqui, com os mesmos textos.
         var emAberto = aprovados
             .Where(i => i.Execucao is not ("Done" or "Skipped"))
-            .Select(i => $"{i.Descricao} ({i.Execucao})")
+            .Select(i => $"{i.Descricao} ({RotuloDeExecucao(i.Execucao)})")
             .ToList();
 
         var fotosCheckIn = await _db.Attachments.CountAsync(a =>

@@ -843,7 +843,8 @@ public sealed class NiveisEquipeService : INiveisEquipeService
 
         consulta = soEsteUsuario is { } eu
             ? consulta.Where(u => u.Id == eu)
-            : consulta.Where(u => u.Role == UserRole.Mechanic || u.Role == UserRole.MechanicAssistant);
+            : consulta.Where(u => u.Role == UserRole.Mechanic || u.Role == UserRole.MechanicAssistant
+                               || (u.AtendeNoPatio && (u.Role == UserRole.Owner || u.Role == UserRole.Manager)));
 
         return await consulta
             .Select(u => new PessoaDaEquipe(u.Id, u.Name, u.Role, u.AvatarUrl))

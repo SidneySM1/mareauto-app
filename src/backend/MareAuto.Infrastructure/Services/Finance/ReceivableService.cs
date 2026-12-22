@@ -3,6 +3,7 @@ using MareAuto.Domain.Entities;
 using MareAuto.Domain.Enums;
 using MareAuto.Domain.Events;
 using MareAuto.Infrastructure.Data;
+using MareAuto.Infrastructure.Services.ServiceOrders;
 using Microsoft.EntityFrameworkCore;
 
 namespace MareAuto.Infrastructure.Services.Finance;
@@ -42,13 +43,33 @@ public sealed class ReceivableService : IReceivableService
     private readonly IPaymentService _pagamentos;
     private readonly FinancePix _pix;
 
-    public ReceivableService(AppDbContext db, IUnitOfWork uow, IActivityLogger log, IPaymentService pagamentos, FinancePix pix)
+    /// <summary>
+    /// Opcional como no <see cref="PaymentService"/>: <c>OsLinks</c> é registrado pelo módulo
+    /// <c>os</c>, e os testes do financeiro montam este serviço sem ele.
+    /// </summary>
+    private readonly OsLinks? _links;
+
+    public ReceivableService(AppDbContext db, IUnitOfWork uow, IActivityLogger log, IPaymentService pagamentos,
+        FinancePix pix, OsLinks? links = null)
     {
         _db = db;
         _uow = uow;
         _log = log;
         _pagamentos = pagamentos;
         _pix = pix;
+        _links = links;
+    }
+
+    /// <summary>
+    /// Link público da OS, que vira o BOTÃO do template na Meta. Sem ele os dois avisos de dinheiro
+    /// (<c>payment.pending</c> e <c>receivable.overdue</c>) são recusados pela Meta e caem na uazapi
+    /// — o canal que, por decisão do dono, é só do grupo.
+    /// </summary>
+    private string? Link(ServiceOrder os)
+    {
+        if (_links is null) return null;
+        try { return _links.Acompanhamento(os); }
+        catch { return null; }  // sem chave de assinatura o link não sai; a cobrança vale sem ele
     }
 
     // ───────────────────────── pagar depois ─────────────────────────
@@ -117,7 +138,7 @@ public sealed class ReceivableService : IReceivableService
             .FirstOrDefaultAsync(c => c.Id == os.CustomerId && c.TenantId == os.TenantId, ct);
         var pix = await _pix.CopiaEColaAsync(pedido.TenantId, total, os.Number, ct);
 
-        _db.AddEvent(new PaymentPendingEvent(novas[0], total, os.Number, pix, pedido.AtorNome, cliente?.Name));
+        _db.AddEvent(new PaymentPendingEvent(novas[0], total, os.Number, pix, pedido.AtorNome, cliente?.Name, Link(os)));
 
         await _uow.CommitAsync(ct);
         return (novas, null);
@@ -329,7 +350,7 @@ public sealed class ReceivableService : IReceivableService
         parcela.RemindersSent += 1;
         parcela.LastReminderAt = DateTime.UtcNow;
 
-        _db.AddEvent(new ReceivableOverdueEvent(parcela, os.Number, pix, cliente?.Name, manual));
+        _db.AddEvent(new ReceivableOverdueEvent(parcela, os.Number, pix, cliente?.Name, manual, Link(os)));
         return true;
     }
 

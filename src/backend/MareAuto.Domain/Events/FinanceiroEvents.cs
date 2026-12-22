@@ -93,13 +93,19 @@ public sealed record PaymentPendingEvent : DomainEvent
     /// <param name="pixCopiaECola">Copia-e-cola do PIX do saldo; vazio quando a oficina não tem PIX.</param>
     /// <param name="autorizadoPor">Nome de quem autorizou (vai no sino da equipe).</param>
     /// <param name="nomeDoCliente">Nome do cliente para o texto do sino.</param>
+    /// <param name="linkDaOs">
+    /// Link público de acompanhamento — o do BOTÃO do template. Chegou em 15/12/2026: o template
+    /// ganhou botão de URL em 14/12 e este evento só publicava o deep link interno do sino, então
+    /// <c>ParametrosDaMeta.TokenDoBotao</c> voltava nulo, a Meta recusava e a mensagem caía na
+    /// uazapi marcada como "Enviada".
+    /// </param>
     public PaymentPendingEvent(Receivable primeiraParcela, decimal totalCombinado, int osNumero,
-        string? pixCopiaECola, string? autorizadoPor, string? nomeDoCliente)
+        string? pixCopiaECola, string? autorizadoPor, string? nomeDoCliente, string? linkDaOs = null)
         : base(Key, primeiraParcela.TenantId, FinanceiroEventKeys.EntidadeParcela, primeiraParcela.Id)
     {
         CustomerId = primeiraParcela.CustomerId;
         ActorId = primeiraParcela.AuthorizedById;
-        Variables = new Dictionary<string, object?>
+        var vars = new Dictionary<string, object?>
         {
             ["pagamento.valor"] = totalCombinado,
             ["os.numero"] = osNumero,
@@ -110,6 +116,9 @@ public sealed record PaymentPendingEvent : DomainEvent
             ["cliente.nome"] = nomeDoCliente ?? string.Empty,
             [DomainEventKeys.Link] = FinanceiroEventKeys.LinkDasParcelas,
         };
+        // Só entra quando existe: chave presente e vazia esconderia a falta de quem a procura.
+        if (!string.IsNullOrWhiteSpace(linkDaOs)) vars["os.link"] = linkDaOs;
+        Variables = vars;
     }
 }
 
@@ -128,8 +137,14 @@ public sealed record ReceivableOverdueEvent : DomainEvent
     /// <param name="pixCopiaECola">Copia-e-cola do PIX do saldo da parcela; vazio sem PIX configurado.</param>
     /// <param name="nomeDoCliente">Nome do cliente para o texto do sino.</param>
     /// <param name="manual">Cobrança pedida na mão: ignora dedupe e coalescência.</param>
+    /// <param name="linkDaOs">
+    /// Link público de acompanhamento — o do BOTÃO do template. Chegou em 15/12/2026: o template
+    /// ganhou botão de URL em 14/12 e este evento só publicava o deep link interno do sino, então
+    /// <c>ParametrosDaMeta.TokenDoBotao</c> voltava nulo, a Meta recusava e a mensagem caía na
+    /// uazapi marcada como "Enviada".
+    /// </param>
     public ReceivableOverdueEvent(Receivable parcela, int osNumero, string? pixCopiaECola,
-        string? nomeDoCliente, bool manual = false)
+        string? nomeDoCliente, bool manual = false, string? linkDaOs = null)
         : base(Key, parcela.TenantId, FinanceiroEventKeys.EntidadeParcela, parcela.Id)
     {
         CustomerId = parcela.CustomerId;
@@ -144,6 +159,8 @@ public sealed record ReceivableOverdueEvent : DomainEvent
         };
 
         if (manual) vars[DomainEventKeys.IgnorarDedupe] = true;
+        // Só entra quando existe: chave presente e vazia esconderia a falta de quem a procura.
+        if (!string.IsNullOrWhiteSpace(linkDaOs)) vars["os.link"] = linkDaOs;
 
         Variables = vars;
     }

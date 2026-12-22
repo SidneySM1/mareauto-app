@@ -294,6 +294,10 @@ namespace MareAuto.Infrastructure.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<bool>("AtendeNoPatio")
+                        .HasColumnType("boolean")
+                        .HasColumnName("atende_no_patio");
+
                     b.Property<string>("AvatarUrl")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)")

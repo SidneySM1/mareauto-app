@@ -370,11 +370,31 @@ public class ServiceOrderStateMachineTests
         var comItens = ServiceOrderStateMachine.Avaliar(ServiceOrderStatus.InProgress, ServiceOrderStatus.Ready,
             UserRole.Mechanic, Fatos() with
             {
-                ItensAprovadosEmAberto = ["Pastilhas dianteiras (NotStarted)", "Fluido de freio (InProgress)"],
+                ItensAprovadosEmAberto = ["Pastilhas dianteiras (a fazer)", "Fluido de freio (em andamento)"],
             });
         Assert.False(comItens.Permitida);
-        Assert.Equal(2, comItens.Motivos.Count);
-        Assert.All(comItens.Motivos, m => Assert.StartsWith("item: ", m));
+
+        // UM motivo para os dois itens, e não um por item (15/12/2026): a tela monta a frase
+        // juntando os motivos E lista cada um embaixo, então um por item aparecia em dobro.
+        var motivo = Assert.Single(comItens.Motivos);
+        Assert.Contains("Faltam concluir 2 itens", motivo);
+        Assert.Contains("Pastilhas dianteiras (a fazer)", motivo);
+        Assert.Contains("Fluido de freio (em andamento)", motivo);
+        Assert.Contains("aba Execução", motivo);
+        // Nome de enum em inglês nunca chega à tela.
+        Assert.DoesNotContain("NotStarted", motivo);
+
+        var umItem = ServiceOrderStateMachine.Avaliar(ServiceOrderStatus.InProgress, ServiceOrderStatus.Ready,
+            UserRole.Mechanic, Fatos() with { ItensAprovadosEmAberto = ["Pastilhas dianteiras (a fazer)"] });
+        Assert.Contains("Falta concluir Pastilhas dianteiras (a fazer)", Assert.Single(umItem.Motivos));
+
+        // Mais de três: o aviso é balão, não relatório — diz QUANTOS faltam e onde resolver.
+        var muitos = ServiceOrderStateMachine.Avaliar(ServiceOrderStatus.InProgress, ServiceOrderStatus.Ready,
+            UserRole.Mechanic, Fatos() with { ItensAprovadosEmAberto = ["a", "b", "c", "d", "e"] });
+        var resumo = Assert.Single(muitos.Motivos);
+        Assert.Contains("Faltam concluir 5 itens", resumo);
+        Assert.Contains("e mais 2", resumo);
+        Assert.DoesNotContain("d", resumo.Split(':')[1].Split('.')[0].Replace("e mais 2", ""));
 
         var comRound = ServiceOrderStateMachine.Avaliar(ServiceOrderStatus.InProgress, ServiceOrderStatus.Ready,
             UserRole.Mechanic, Fatos() with { RoundPendenteSemDecisao = true });

@@ -45,13 +45,37 @@ public sealed class WarrantyService : IWarrantyService
     private readonly IGarantiaQuotePort _orcamento;
     private readonly ILogger<WarrantyService> _logger;
 
-    public WarrantyService(AppDbContext db, IActivityLogger log, IGarantiaQuotePort orcamento, ILogger<WarrantyService> logger)
+    /// <summary>
+    /// O relógio, INJETADO — e isso não é zelo teórico.
+    ///
+    /// <para>
+    /// <c>AVencerAsync</c> usava <c>DateTime.UtcNow</c> direto enquanto o job que a chama
+    /// (<c>WarrantyExpiringJob</c>) respeitava um <c>TimeProvider</c>. O teste fixava o tempo em
+    /// 06/12/2026 e criava uma garantia vencendo em 15/12: o job via o tempo falso, o serviço via
+    /// o de verdade, e os dois concordavam enquanto o mundo estivesse antes de 15/12.
+    /// </para>
+    ///
+    /// <para>
+    /// Em 21/12/2026 o teste começou a falhar SOZINHO, sem ninguém tocar no código — para o
+    /// relógio real a garantia já tinha vencido e <c>EndsAt &gt;= hoje</c> a excluía. Teste que
+    /// quebra com a passagem do tempo não aponta para o defeito; ele parece defeito de quem mexeu
+    /// por último.
+    /// </para>
+    /// </summary>
+    private readonly TimeProvider _relogio;
+
+    public WarrantyService(AppDbContext db, IActivityLogger log, IGarantiaQuotePort orcamento,
+        ILogger<WarrantyService> logger, TimeProvider? relogio = null)
     {
         _db = db;
         _log = log;
         _orcamento = orcamento;
         _logger = logger;
+        _relogio = relogio ?? TimeProvider.System;
     }
+
+    /// <summary>Hoje, pelo relógio injetado.</summary>
+    private DateOnly Hoje() => DateOnly.FromDateTime(_relogio.GetUtcNow().UtcDateTime);
 
     // ═════════════════════════════ 1. Geração em T26 ═════════════════════════════
 
@@ -334,7 +358,7 @@ public sealed class WarrantyService : IWarrantyService
         {
             var veiculo = await _db.Vehicles.IgnoreQueryFilters().AsNoTracking()
                 .FirstOrDefaultAsync(v => v.Id == garantia.VehicleId && v.TenantId == pedido.TenantId, ct);
-            if (!garantia.VenceuPorData(DateOnly.FromDateTime(DateTime.UtcNow)) && !garantia.VenceuPorKm(veiculo?.CurrentMileage))
+            if (!garantia.VenceuPorData(Hoje()) && !garantia.VenceuPorKm(veiculo?.CurrentMileage))
             {
                 garantia.Status = WarrantyStatus.Active;
                 garantia.ExpiringNotifiedAt = null;
@@ -394,7 +418,7 @@ public sealed class WarrantyService : IWarrantyService
 
     public async Task<IReadOnlyList<GarantiaAVencer>> AVencerAsync(Guid tenantId, int dias, CancellationToken ct)
     {
-        var hoje = DateOnly.FromDateTime(DateTime.UtcNow);
+        var hoje = Hoje();
         var limite = hoje.AddDays(Math.Max(0, dias));
 
         var garantias = await _db.ServiceWarranties.AsNoTracking()

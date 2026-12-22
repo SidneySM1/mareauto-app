@@ -610,22 +610,63 @@ public sealed class RadarEndpoints : IEndpointModule
 
     /// <summary>
     /// Paginação por CURSOR sobre a ordem do usuário (que é embaralhada e não ordenável em SQL): o
-    /// cursor é o id do último cartão entregue. Simples, estável durante o dia e sem número de
-    /// página — o deck só anda para a frente.
+    /// cursor é <c>{posição}:{id}</c> do último cartão entregue. Simples, estável durante o dia e
+    /// sem número de página — o deck só anda para a frente.
+    ///
+    /// <para>
+    /// <b>A POSIÇÃO ENTROU EM 15/12/2026, e não é redundância.</b> O cursor era só o id, e quando
+    /// ele não era encontrado na lista o início voltava a ZERO: a fila recomeçava do primeiro
+    /// cartão, em silêncio, como se o cliente tivesse chegado ao fim e voltado ao começo.
+    /// </para>
+    ///
+    /// <para>
+    /// E não era caso raro: a lista é remontada a cada pedido, então basta alguém dar Match ou
+    /// pular AQUELE cartão entre uma página e a seguinte para o id sumir. Quem estava rolando o
+    /// deck via os mesmos dez cartões de novo e concluía que o sistema travou — foi assim que o
+    /// "10 de 37" apareceu repetindo.
+    /// </para>
+    ///
+    /// <para>
+    /// O id continua mandando quando é achado: ele é a verdade, porque a ordem pode ter mudado. A
+    /// posição é só a rede de proteção para quando ele não existe mais. Cursor antigo (só o id)
+    /// continua valendo — e, não achando nada, agora para em vez de recomeçar.
+    /// </para>
     /// </summary>
-    private static List<RadarSuggestion> Paginar(IReadOnlyList<RadarSuggestion> itens, string? cursor, int limite,
+    public static List<RadarSuggestion> Paginar(IReadOnlyList<RadarSuggestion> itens, string? cursor, int limite,
         out string? proximoCursor)
     {
-        var inicio = 0;
-        if (Guid.TryParse(cursor, out var ultimoId))
-        {
-            var indice = itens.ToList().FindIndex(s => s.Id == ultimoId);
-            if (indice >= 0) inicio = indice + 1;
-        }
+        var inicio = InicioDoCursor(itens, cursor);
 
         var pagina = itens.Skip(inicio).Take(limite).ToList();
-        proximoCursor = inicio + pagina.Count < itens.Count && pagina.Count > 0 ? pagina[^1].Id.ToString() : null;
+        proximoCursor = inicio + pagina.Count < itens.Count && pagina.Count > 0
+            ? $"{inicio + pagina.Count - 1}:{pagina[^1].Id}"
+            : null;
         return pagina;
+    }
+
+    /// <summary>De onde a página começa. Público para o teste: é a regra toda num lugar só.</summary>
+    public static int InicioDoCursor(IReadOnlyList<RadarSuggestion> itens, string? cursor)
+    {
+        if (string.IsNullOrWhiteSpace(cursor)) return 0;
+
+        var partes = cursor.Split(':', 2);
+        var textoDoId = partes.Length == 2 ? partes[1] : partes[0];
+
+        if (Guid.TryParse(textoDoId, out var ultimoId))
+        {
+            for (var i = 0; i < itens.Count; i++)
+                if (itens[i].Id == ultimoId) return i + 1;
+        }
+
+        // O id sumiu (decidido entre uma página e outra). A posição salva o lugar; sem ela, o
+        // antigo `inicio = 0` jogava a pessoa de volta ao primeiro cartão sem avisar.
+        if (partes.Length == 2 && int.TryParse(partes[0], out var posicao) && posicao >= 0)
+            return Math.Min(posicao + 1, itens.Count);
+
+        // Cursor velho (só o id) com o id já decidido: parar é melhor que recomeçar. Recomeçar
+        // mostra cartão repetido e esconde o resto da fila; parar mostra "acabou", e um F5
+        // devolve a fila inteira a partir do topo.
+        return itens.Count;
     }
 
     private static RadarPriority? Prioridade(string? valor) =>

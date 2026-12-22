@@ -108,6 +108,60 @@ public static class Telefone
             : $"({ddd}) ****-{num[4..]}";
     }
 
+    /// <summary>
+    /// As formas em que um número recebido do WhatsApp pode estar GRAVADO no cadastro.
+    ///
+    /// <para>
+    /// O WhatsApp entrega número brasileiro de celular SEM o nono dígito quando o DDD é 31 ou
+    /// maior — <c>558594308471</c> para quem está salvo como <c>5585994308471</c>. É formato
+    /// legado da própria plataforma, não erro de ninguém, e <see cref="Normalizar"/> o recusa de
+    /// propósito: com 12 dígitos ele exige fixo (começando em 2–5), e celular começa em 6–9.
+    /// </para>
+    ///
+    /// <para>
+    /// O que isso custava, medido em 15/12/2026 no banco de produção: <b>179 mensagens recebidas,
+    /// 179 sem cliente identificado</b>. Nenhuma, nunca. Com isso não funcionava nada que depende
+    /// de saber quem respondeu — o "responda APROVO" do orçamento (ORC-12), o "cliente respondeu"
+    /// na OS e, o mais sério, o <b>opt-out por SAIR/PARAR</b>: alguém pedia para não receber mais
+    /// e o sistema seguia mandando. Descoberto porque o dono tocou em "Aprovar tudo" no WhatsApp,
+    /// o <c>APROVO</c> chegou e a OS continuou esperando.
+    /// </para>
+    ///
+    /// <para>
+    /// Devolve as variantes em ordem de preferência, sem repetir. Grupo volta como veio.
+    /// </para>
+    /// </summary>
+    public static IReadOnlyList<string> VariantesDeBusca(string? entrada)
+    {
+        if (string.IsNullOrWhiteSpace(entrada)) return [];
+        var bruto = entrada.Trim();
+        if (EhGrupo(bruto)) return [bruto];
+
+        var d = SoDigitos(bruto);
+        if (d.Length == 0) return [];
+
+        var fora = new List<string>(4);
+        void Juntar(string? v)
+        {
+            if (!string.IsNullOrWhiteSpace(v) && !fora.Contains(v, StringComparer.Ordinal)) fora.Add(v);
+        }
+
+        Juntar(Normalizar(bruto));
+        Juntar(d);
+
+        // 55 + DDD + 8 dígitos começando em 6–9: celular a que falta o nono. É o caso da Meta.
+        if (d.Length == 12 && d.StartsWith("55", StringComparison.Ordinal)
+            && DddsValidos.Contains(d[2..4]) && d[4] is >= '6' and <= '9')
+            Juntar(d[..4] + "9" + d[4..]);
+
+        // O contrário, para cadastro antigo salvo sem o 9: tira o nono e tenta também.
+        if (d.Length == 13 && d.StartsWith("55", StringComparison.Ordinal)
+            && DddsValidos.Contains(d[2..4]) && d[4] == '9')
+            Juntar(d[..4] + d[5..]);
+
+        return fora;
+    }
+
     public static string SoDigitos(string valor)
     {
         Span<char> buf = stackalloc char[valor.Length];

@@ -225,7 +225,8 @@ public sealed class PatioService
 
         var mecanicos = await _db.AppUsers.AsNoTracking()
             .Where(u => u.TenantId == tenantId && u.IsActive
-                        && (u.Role == UserRole.Mechanic || u.Role == UserRole.MechanicAssistant))
+                        && (u.Role == UserRole.Mechanic || u.Role == UserRole.MechanicAssistant
+                            || (u.AtendeNoPatio && (u.Role == UserRole.Owner || u.Role == UserRole.Manager))))
             .Select(u => new { u.Id, u.Name, u.CalendarColor })
             .OrderBy(u => u.Name)
             .ToListAsync(ct);
@@ -363,7 +364,7 @@ public sealed class PatioService
             return ResultadoDeReatribuicao.Falha(ExecucaoErro.NaoAchou("Pessoa de destino não encontrada na equipe."));
         if (!destino.IsActive)
             return ResultadoDeReatribuicao.Falha(ExecucaoErro.Invalido("A pessoa de destino está inativa."));
-        if (destino.Role is not (UserRole.Mechanic or UserRole.MechanicAssistant))
+        if (!UserRoles.PodeSerResponsavel(destino.Role, destino.AtendeNoPatio))
             return ResultadoDeReatribuicao.Falha(ExecucaoErro.Invalido(
                 "Só mecânico ou auxiliar pode receber OS do pátio."));
 

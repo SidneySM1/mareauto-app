@@ -57,7 +57,7 @@ public sealed class BandeiraDaMarcaTests
 
         Assert.Equal("simpleicons", logo.Source);
         Assert.Equal("image/svg+xml", logo.ContentType);
-        Assert.Contains("brand-logos/honda.svg", disco.Arquivos.Keys);
+        Assert.Contains("brand-logos/v2/honda.svg", disco.Arquivos.Keys);
     }
 
     [Fact]
@@ -88,6 +88,31 @@ public sealed class BandeiraDaMarcaTests
         var svg = Encoding.UTF8.GetString(logo.Content);
         Assert.Contains("<svg", svg);
         Assert.Contains("BYD", svg);
+
+        // E NÃO é guardado — este é o conserto de 15/12/2026. Guardar o degrau 3 fazia de um
+        // tropeço de rede um cache negativo de 90 dias: como o disco é o PRIMEIRO degrau, a fonte
+        // real nunca mais era tentada. No ar, Hyundai e Honda vinham com as iniciais enquanto o
+        // SimpleIcons respondia 200 para as duas.
+        Assert.Empty(disco.Arquivos);
+    }
+
+    [Fact]
+    public async Task O_svg_de_iniciais_nao_impede_a_fonte_real_de_ser_tentada_de_novo()
+    {
+        // A sequência exata do defeito: primeira chamada com a rede fora, segunda com ela de volta.
+        var foraDoAr = HandlerFalso.Mapa(new());
+        var disco = new ArmazenamentoFalso();
+
+        var primeira = await Provedor(foraDoAr, disco).GetAsync("Hyundai", CancellationToken.None);
+        Assert.Equal("generated", primeira.Source);
+
+        var noAr = HandlerFalso.Mapa(new()
+        {
+            ["cdn.simpleicons.org/hyundai"] = (HttpStatusCode.OK, "image/svg+xml", HandlerFalso.Texto("<svg>hyundai</svg>")),
+        });
+        var segunda = await Provedor(noAr, disco).GetAsync("Hyundai", CancellationToken.None);
+
+        Assert.Equal("simpleicons", segunda.Source);
     }
 
     [Fact]

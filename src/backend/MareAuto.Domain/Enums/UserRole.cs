@@ -45,7 +45,33 @@ public static class UserRoles
     public static UserRole? Parse(string? valor) => TryParse(valor, out var p) ? p : null;
 
     /// <summary>Papéis que podem conduzir o trabalho no pátio (apontamento de tempo).</summary>
+    /// <summary>
+    /// Papel DO PÁTIO: vê apenas as OS em que é o responsável, aqui e na busca.
+    ///
+    /// <para>
+    /// Não confundir com <see cref="PodeSerResponsavel"/>. São perguntas opostas, e misturá-las é
+    /// o defeito que esperava acontecer: alargar ESTA para incluir o Dono faria o Dono enxergar
+    /// só as próprias OS — o contrário do que se quer.
+    /// </para>
+    /// </summary>
     public static bool EhDoPatio(UserRole papel) => papel is UserRole.Mechanic or UserRole.MechanicAssistant;
+
+    /// <summary>
+    /// Pode ser o RESPONSÁVEL por uma OS: aparece na lista de mecânicos, na agenda por pessoa e
+    /// nas métricas por mecânico.
+    ///
+    /// <para>
+    /// Mecânico e Auxiliar sempre. Dono e Gerente quando a oficina marcar
+    /// <see cref="Entities.AppUser.AtendeNoPatio"/> — o caso do sócio que também é mecânico.
+    /// Recepção, Comercial, Financeiro e Estoquista nunca: marcar isso neles só confundiria a
+    /// agenda, e nenhum deles executa serviço.
+    /// </para>
+    /// </summary>
+    public static bool PodeSerResponsavel(UserRole papel, bool atendeNoPatio) =>
+        EhDoPatio(papel) || (atendeNoPatio && papel is UserRole.Owner or UserRole.Manager);
+
+    /// <summary>Papéis em que o marcador "também atende no pátio" faz sentido.</summary>
+    public static bool AceitaAtenderNoPatio(UserRole papel) => papel is UserRole.Owner or UserRole.Manager;
 
     /// <summary>Gerência (Owner/Manager): aprova desconto acima do limite, reabre OS etc.</summary>
     public static bool EhGerencia(UserRole papel) => papel is UserRole.Owner or UserRole.Manager;

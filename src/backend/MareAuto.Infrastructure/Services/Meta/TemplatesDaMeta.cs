@@ -131,7 +131,20 @@ public static class TemplatesDaMeta
         Utilitario("service_order.delivered", 2, botaoUrl: true),
         Utilitario("service_order.eta_changed", 3, botaoUrl: true),
         Utilitario("service_order.in_progress", 4, botaoUrl: true),
-        Utilitario("service_order.manual_message", 5, botaoUrl: true),
+        // SEM BOTÃO, e isto é uma decisão, não um esquecimento (15/12/2026).
+        //
+        // Ele ganhou botão em 14/12 junto com os outros oito, e foi o único que quebrou: o evento
+        // `ServiceOrderManualMessageEvent` existe TAMBÉM sem OS (mensagem avulsa a um cliente pela
+        // tela de Mensagens, lembrete pessoal sem OS), e sem OS não há link público nenhum. Botão
+        // na Meta é tudo-ou-nada: o template exige o parâmetro do sufixo em TODO envio, e os
+        // envios sem OS seriam recusados para sempre — caindo na uazapi, que é só do grupo.
+        //
+        // Visto ao vivo: a mensagem de recebimento da OS #98 chegou pela uazapi, marcada
+        // "Enviada", com o erro guardado em `LastError` e ninguém olhando.
+        //
+        // O texto é escrito por uma pessoa: quem quiser mandar link, escreve. E o aviso de
+        // recebimento já traz o link no corpo (`Rotulos.AvisoDeRecebimento`).
+        Utilitario("service_order.manual_message", 5),
         Utilitario("service_order.ready", 5, botaoUrl: true),
         // COM BOTÃO, como o `service_order.ready` logo acima. O dono recebeu este aviso em
         // 14/12/2026 e relatou: "não tem ação, link, nem nada". Era verdade — a primeira

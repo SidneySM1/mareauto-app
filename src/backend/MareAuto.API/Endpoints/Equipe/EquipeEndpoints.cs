@@ -284,6 +284,23 @@ public sealed class EquipeEndpoints : IEndpointModule
                 .ToArray();
             membro.Specialties = especialidades.Length > 0 ? especialidades : null;
         }
+        if (req.AtendeNoPatio is { } atende)
+        {
+            // Recusa em vez de ignorar: marcar "também mecânico" numa recepcionista não é pedido
+            // que o servidor deva atender em silêncio — quem mandou isso entendeu errado a tela,
+            // e ignorar calado esconde o engano até alguém procurar a pessoa na agenda.
+            if (atende && !UserRoles.AceitaAtenderNoPatio(membro.Role))
+                return Erros.Validacao(new Dictionary<string, string>
+                {
+                    ["atendeNoPatio"] = $"\"Também atende no pátio\" vale só para Dono e Gerente. {Rotulos.Papel(membro.Role)} já aparece como responsável conforme o papel.",
+                });
+
+            membro.AtendeNoPatio = atende;
+        }
+        // Trocar para um papel que não aceita o marcador desliga o marcador junto: Dono que vira
+        // Recepção não pode continuar na lista de mecânicos por uma coluna que ninguém mais vê.
+        if (!UserRoles.AceitaAtenderNoPatio(membro.Role)) membro.AtendeNoPatio = false;
+
         if (req.ComissaoPercentual is not null) membro.DefaultCommissionPercent = req.ComissaoPercentual;
         if (req.Cor is not null) membro.CalendarColor = req.Cor.Length == 0 ? null : req.Cor.ToLowerInvariant();
         if (req.FilialId is not null) membro.BranchId = req.FilialId;
@@ -479,6 +496,8 @@ public sealed class EquipeEndpoints : IEndpointModule
             FotoDePerfil.Url(storage, u),
             u.CalendarColor,
             u.Specialties ?? [],
+            u.AtendeNoPatio,
+            Rotulos.PapelCompleto(u.Role, u.AtendeNoPatio),
             u.DefaultCommissionPercent,
             u.NotifyByWhatsApp,
             u.BranchId,

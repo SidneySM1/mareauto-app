@@ -108,7 +108,8 @@ public sealed class DeliveryService
 
     /// <summary>Linha da pré-conferência (GET da entrega).</summary>
     public sealed record ItemConferido(Guid QuoteItemId, string Descricao, string Tipo, string Urgencia,
-        string Execucao, bool Executado, decimal Total, string? MotivoDeNaoFeito, Guid? MaintenanceTypeId);
+        string Execucao, bool Executado, decimal Total, string? MotivoDeNaoFeito, Guid? MaintenanceTypeId,
+        decimal Quantidade = 1m);
 
     /// <summary>Garantia que SERÁ gerada na entrega (previsão; quem gera é o módulo <c>garantia</c>).</summary>
     public sealed record GarantiaPrevista(Guid QuoteItemId, string Descricao, DateOnly? Ate, int? AteKm);
@@ -152,7 +153,7 @@ public sealed class DeliveryService
         var conferidos = aprovados.Select(i => new ItemConferido(
             i.Id, i.Descricao, i.Tipo, i.Urgencia, i.Execucao,
             Executado: i.Execucao == "Done",
-            i.Total, i.MotivoDeNaoFeito, i.MaintenanceTypeId)).ToList();
+            i.Total, i.MotivoDeNaoFeito, i.MaintenanceTypeId, i.Quantidade)).ToList();
 
         var entregaEm = DateOnly.FromDateTime(DateTime.UtcNow);
         var kmSaida = os.MileageOut ?? veiculo?.CurrentMileage ?? os.MileageIn;

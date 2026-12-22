@@ -498,8 +498,7 @@ public static class ServiceOrderStateMachine
                 break;
 
             case "T23":
-                foreach (var item in f.ItensAprovadosEmAberto)
-                    motivos.Add($"item: {item}");
+                if (f.ItensAprovadosEmAberto.Count > 0) motivos.Add(ItensQueFaltam(f.ItensAprovadosEmAberto));
                 if (f.RoundPendenteSemDecisao)
                     motivos.Add("Há itens adicionais aguardando decisão do cliente.");
                 if (s is not null && s.RequireChecklistOnReady && !f.ChecklistObrigatorioCompleto)
@@ -566,4 +565,32 @@ public static class ServiceOrderStateMachine
 
         return erros;
     }
+
+    /// <summary>
+    /// Um motivo só para TODOS os itens que faltam, e não um por item.
+    ///
+    /// <para>
+    /// Era <c>motivos.Add($"item: {item}")</c> dentro de um laço, e isso produzia duas coisas ruins
+    /// ao mesmo tempo (vistas em 15/12/2026, na OS #98): a tela monta a frase juntando os motivos
+    /// E lista cada um embaixo, então três itens apareciam SEIS vezes; e o texto trazia
+    /// <c>(NotStarted)</c>, nome cru do enum em inglês, num sistema todo em português.
+    /// </para>
+    ///
+    /// <para>
+    /// Corta em três porque o aviso é um balão de alerta, não um relatório: quem tem vinte itens
+    /// em aberto precisa saber QUE faltam vinte e onde resolver, não ler os vinte ali.
+    /// </para>
+    /// </summary>
+    private static string ItensQueFaltam(IReadOnlyList<string> itens)
+    {
+        const int Mostra = 3;
+
+        var lista = string.Join(", ", itens.Take(Mostra));
+        if (itens.Count > Mostra) lista += $" e mais {itens.Count - Mostra}";
+
+        return itens.Count == 1
+            ? $"Falta concluir {lista}. Marque como feito (ou pule) na aba Execução."
+            : $"Faltam concluir {itens.Count} itens: {lista}. Marque cada um como feito (ou pule) na aba Execução.";
+    }
+
 }

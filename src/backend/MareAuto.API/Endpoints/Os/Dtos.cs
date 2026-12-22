@@ -371,8 +371,13 @@ public sealed record EntregaRequest(
     string? MensagemDoLink = null,
     uint? RowVersion = null);
 
+/// <param name="Quantidade">
+/// Quantas unidades. Faltava, e o front já a esperava: a conferência da entrega mostrava
+/// <c>undefined× · —</c> debaixo de cada item (15/12/2026). O campo de valor também não batia —
+/// o DTO manda <c>Total</c> e o tipo do front dizia <c>valorTotal</c>.
+/// </param>
 public sealed record ItemDaPreConferencia(Guid QuoteItemId, string Descricao, string Tipo, string Urgencia,
-    string Execucao, bool Executado, decimal Total, string? MotivoDeNaoFeito);
+    string Execucao, bool Executado, decimal Total, string? MotivoDeNaoFeito, decimal Quantidade);
 
 /// <summary>
 /// Garantia que a entrega vai gerar (API §7 chama o campo de <c>id</c>). Até o módulo <c>garantia</c>

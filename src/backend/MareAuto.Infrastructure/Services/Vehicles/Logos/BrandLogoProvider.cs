@@ -18,7 +18,23 @@ public sealed class BrandLogoProvider : IBrandLogoProvider
 {
     public const string SimpleIconsUrl = "https://cdn.simpleicons.org";
     public const string HttpClientName = "logo";
-    public const string PrefixoStorage = "brand-logos";
+    /// <summary>
+    /// <c>v2</c> desde 15/12/2026, e a versão no caminho é o conserto, não enfeite.
+    ///
+    /// <para>
+    /// Até aqui o cache guardava o resultado de QUALQUER degrau da cadeia — inclusive o SVG de
+    /// iniciais do degrau 3. Uma falha momentânea de rede gravava "HY" num arquivo e, como o cache
+    /// é o PRIMEIRO degrau, a fonte real nunca mais era tentada: 90 dias de validade, sem retentar.
+    /// Medido no ar neste dia: Volkswagen, Fiat, Toyota e Chevrolet vinham com o SVG de verdade;
+    /// Hyundai e Honda vinham com as iniciais — embora o SimpleIcons respondesse 200 para as duas.
+    /// </para>
+    ///
+    /// <para>
+    /// Trocar o prefixo descarta os arquivos ruins sem ninguém precisar limpar bucket na mão.
+    /// Junto com isso, o degrau 3 deixou de ser gravado (ver <c>GetAsync</c>).
+    /// </para>
+    /// </summary>
+    public const string PrefixoStorage = "brand-logos/v2";
 
     private static readonly TimeSpan Validade = TimeSpan.FromDays(90);
     private const int MaxBytes = 512 * 1024;
@@ -59,9 +75,17 @@ public sealed class BrandLogoProvider : IBrandLogoProvider
             if (baixado is not null) return await GuardarAsync(slugArquivo, baixado, ct);
         }
 
-        // 4) SVG de iniciais: sempre funciona, nunca 404.
-        var gerado = new BrandLogo(Encoding.UTF8.GetBytes(SvgDeIniciais(nome)), "image/svg+xml", "generated");
-        return await GuardarAsync(slugArquivo, gerado, ct);
+        // 4) SVG de iniciais: sempre funciona, nunca 404 — e NÃO é guardado.
+        //
+        // Guardar aqui transformava um tropeço de rede em cache negativo de 90 dias: na próxima
+        // vez o degrau 1 servia "HY" e a cadeia nem chegava ao SimpleIcons. Gerar custa uma
+        // interpolação de string, e a rota já é cacheada 7 dias no HTTP — então reter isso em
+        // disco só comprava o direito de errar por três meses.
+        //
+        // O custo de não guardar é uma ida à rede por marca sem logo, e só para marca que TEM
+        // slug ou arquivo mapeado (os dois degraus acima são guardados por `is not null`). Quem
+        // não tem nenhum dos dois nunca toca a rede.
+        return new BrandLogo(Encoding.UTF8.GetBytes(SvgDeIniciais(nome)), "image/svg+xml", "generated");
     }
 
     /// <summary>SVG com as iniciais da marca em círculo (APIS-EXTERNAS §4.3).</summary>

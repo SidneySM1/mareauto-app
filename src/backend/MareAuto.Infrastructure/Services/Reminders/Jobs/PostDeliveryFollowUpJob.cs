@@ -1,6 +1,8 @@
 using MareAuto.Domain.Abstractions;
 using MareAuto.Domain.Enums;
 using MareAuto.Infrastructure.Data;
+using MareAuto.Infrastructure.Services.ServiceOrders;
+using MareAuto.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
@@ -34,14 +36,33 @@ public sealed class PostDeliveryFollowUpJob : IScheduledJob
     private readonly ILogger<PostDeliveryFollowUpJob> _log;
     private readonly TimeProvider _relogio;
 
+    /// <summary>
+    /// O link público da OS, que vira o BOTÃO do template na Meta. Opcional porque <c>OsLinks</c> é
+    /// registrado pelo módulo <c>os</c>; sem ele o aviso continua saindo, mas sem botão.
+    /// </summary>
+    private readonly OsLinks? _links;
+
     public PostDeliveryFollowUpJob(AppDbContext db, IReminderService lembretes, IUnitOfWork uow,
-        ILogger<PostDeliveryFollowUpJob> log, TimeProvider? relogio = null)
+        ILogger<PostDeliveryFollowUpJob> log, TimeProvider? relogio = null, OsLinks? links = null)
     {
         _db = db;
         _lembretes = lembretes;
         _uow = uow;
         _log = log;
         _relogio = relogio ?? TimeProvider.System;
+        _links = links;
+    }
+
+    /// <summary>Link público da OS; <c>null</c> sem o módulo <c>os</c> ou sem chave de assinatura.</summary>
+    private string? LinkDaOs(ServiceOrder os)
+    {
+        if (_links is null) return null;
+        try { return _links.Acompanhamento(os); }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "Não deu para montar o link público da OS {OsId} no pós-entrega.", os.Id);
+            return null;
+        }
     }
 
     public string Key => "reminders.post_delivery";
@@ -113,7 +134,7 @@ public sealed class PostDeliveryFollowUpJob : IScheduledJob
                 DedupeKey: ChavesDeLembrete.PosEntrega(os.Id),
                 Canal: ReminderChannel.WhatsApp,
                 Mensagem: TextosDeLembrete.MotivoDoPosEntrega(os.Number, TextosDeLembrete.Veiculo(veiculo)),
-                Evento: ConstrutorDeEventosDeLembrete.PosEntrega(os, veiculo),
+                Evento: ConstrutorDeEventosDeLembrete.PosEntrega(os, veiculo, LinkDaOs(os)),
                 VehicleId: os.VehicleId,
                 ServiceOrderId: os.Id), ct);
 

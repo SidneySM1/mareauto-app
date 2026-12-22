@@ -119,8 +119,7 @@ public sealed class OutboxWorker : BackgroundService
             tenants = await db.OutboxMessages.IgnoreQueryFilters()
                 .Where(m => (m.Status == OutboxStatus.Pending || m.Status == OutboxStatus.Retry)
                             && m.ScheduledFor <= agora
-                            && (m.NextAttemptAt == null || m.NextAttemptAt <= agora)
-                            && m.Channel != OutboxChannel.Email)
+                            && (m.NextAttemptAt == null || m.NextAttemptAt <= agora))
                 .Select(m => m.TenantId)
                 .Distinct()
                 .ToListAsync(ct);
@@ -143,6 +142,14 @@ public sealed class OutboxWorker : BackgroundService
         var db = sp.GetRequiredService<AppDbContext>();
         var uow = sp.GetRequiredService<IUnitOfWork>();
         var lookup = sp.GetRequiredService<IMessagingLookup>();
+
+        // E-MAIL PRIMEIRO, e de propósito ANTES do early return abaixo.
+        //
+        // As linhas de e-mail são de `integration.session_down` e `integration.ai_unavailable`:
+        // avisos de que a INTEGRAÇÃO caiu. Avisar que o WhatsApp parou usando o WhatsApp é a
+        // definição de aviso inútil, e amarrar o envio à existência de um `IWhatsAppSender` faria
+        // justamente isso — o aviso sumiria exatamente quando é necessário.
+        await ProcessarEmailsAsync(sp, db, tenantId, ct);
 
         var enviadores = sp.GetServices<IWhatsAppSender>().ToList();
         if (enviadores.Count == 0)
@@ -195,6 +202,113 @@ public sealed class OutboxWorker : BackgroundService
             await EnviarAsync(db, uow, lookup, roteador, rota, mensagem, ct);
             await PausarAsync(ct);
         }
+    }
+
+    // ───────────────────────── e-mail ─────────────────────────
+
+    /// <summary>
+    /// As linhas de <see cref="OutboxChannel.Email"/>, que ficavam <c>Pending</c> PARA SEMPRE.
+    ///
+    /// <para>
+    /// O despachante criava a linha e as duas consultas do worker a excluíam — um canal que nasce
+    /// e nunca é atendido. O comentário do despachante dizia "sem SMTP", e isso ficou velho: o SES
+    /// está no ar desde a virada para a AWS e já entrega recuperação de senha e convite de equipe
+    /// por <c>EntregaDeAcessoPorEmail</c>, que usa o mesmo <see cref="IEnviadorDeEmail"/>.
+    /// </para>
+    ///
+    /// <para>
+    /// Sem o provedor configurado a linha é SUPRIMIDA com o motivo escrito, e não deixada pendente:
+    /// "aguardando" para sempre é mentira na tela da Fila. O Sino continua recebendo o mesmo aviso,
+    /// então ninguém fica sem saber.
+    /// </para>
+    /// </summary>
+    private async Task ProcessarEmailsAsync(IServiceProvider sp, AppDbContext db, Guid tenantId, CancellationToken ct)
+    {
+        var agora = DateTime.UtcNow;
+        var pendentes = await db.OutboxMessages.IgnoreQueryFilters()
+            .Where(m => m.TenantId == tenantId
+                        && m.Channel == OutboxChannel.Email
+                        && (m.Status == OutboxStatus.Pending || m.Status == OutboxStatus.Retry)
+                        && m.ScheduledFor <= agora
+                        && (m.NextAttemptAt == null || m.NextAttemptAt <= agora))
+            .OrderBy(m => m.ScheduledFor)
+            .Take(TamanhoDoLote)
+            .ToListAsync(ct);
+
+        if (pendentes.Count == 0) return;
+
+        var email = sp.GetService<IEnviadorDeEmail>();
+        if (email is null || !email.Configurado)
+        {
+            var motivo = email?.MotivoDeNaoConfigurado ?? "Nenhum provedor de e-mail registrado.";
+            foreach (var m in pendentes)
+                await SuprimirAsync(db, m.Id, $"E-mail não enviado: {motivo}", ct);
+
+            _log.LogWarning("{Qtd} e-mail(s) suprimido(s) no tenant {TenantId}: {Motivo}", pendentes.Count, tenantId, motivo);
+            return;
+        }
+
+        foreach (var mensagem in pendentes)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!await ReservarAsync(db, mensagem.Id, ct)) continue;
+
+            await db.Entry(mensagem).ReloadAsync(ct);
+            Marcar(mensagem, await EnviarEmailAsync(email, mensagem, ct));
+            await db.SaveChangesAsync(ct);
+            RegistrarEnvio(tenantId, email.Provedor);
+        }
+    }
+
+    /// <summary>
+    /// Manda uma linha pelo <see cref="IEnviadorDeEmail"/> e traduz o resultado para o
+    /// <see cref="SendResult"/> que o <see cref="Marcar"/> já sabe aplicar (tentativas, retry,
+    /// <c>LastError</c>) — um caminho só para contar envio, não dois.
+    /// </summary>
+    private static async Task<SendResult> EnviarEmailAsync(IEnviadorDeEmail email, OutboxMessage mensagem, CancellationToken ct)
+    {
+        try
+        {
+            var r = await email.EnviarAsync(mensagem.Destination, AssuntoDe(mensagem), HtmlDe(mensagem.Body), mensagem.Body, ct);
+            return r.Enviado
+                ? SendResult.Sucesso(r.IdNoProvedor, r.StatusCode ?? 200)
+                // Retentável: quase toda falha de SES é rede ou limite. Credencial errada também
+                // volta aqui, e aí as 3 tentativas do retry acabam e a linha morre em Failed — que
+                // é o que a Fila precisa mostrar.
+                : SendResult.Falha(r.StatusCode, r.Erro ?? "O provedor recusou o e-mail.", retryable: true);
+        }
+        catch (Exception ex)
+        {
+            return SendResult.Falha(null, ex.Message, retryable: true);
+        }
+    }
+
+    /// <summary>
+    /// O assunto: o rótulo do evento, que é o mesmo texto da tela de Mensagens. A linha do outbox
+    /// não tem campo de assunto — e não precisa ganhar um só para isto, porque o rótulo do catálogo
+    /// é exatamente a frase curta que descreve o aviso ("Integração fora do ar").
+    /// </summary>
+    public static string AssuntoDe(OutboxMessage mensagem) =>
+        MessagingSeedDefaults.Buscar(mensagem.EventKey)?.Rotulo is { Length: > 0 } rotulo
+            ? rotulo
+            : "Aviso do Maré Auto";
+
+    /// <summary>
+    /// O corpo em HTML a partir do texto puro: escapado e com as quebras de linha preservadas.
+    ///
+    /// Escapar não é zelo teórico — o corpo carrega nome de cliente e motivo de erro do provedor,
+    /// e um <c>&lt;</c> cru quebraria a mensagem no cliente de e-mail.
+    /// </summary>
+    public static string HtmlDe(string texto)
+    {
+        var escapado = texto
+            .Replace("&", "&amp;", StringComparison.Ordinal)
+            .Replace("<", "&lt;", StringComparison.Ordinal)
+            .Replace(">", "&gt;", StringComparison.Ordinal)
+            .Replace("\r\n", "\n", StringComparison.Ordinal)
+            .Replace("\n", "<br>", StringComparison.Ordinal);
+
+        return $"<p style=\"font:15px/1.5 system-ui,sans-serif;color:#1a1a1a\">{escapado}</p>";
     }
 
     // ───────────────────────── reserva (lock) ─────────────────────────

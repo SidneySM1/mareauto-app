@@ -152,7 +152,8 @@ public sealed class AgendaEndpoints : IEndpointModule
             .OrderBy(b => b.SortOrder).ThenBy(b => b.Name).ToListAsync(ct);
 
         var mecanicos = await db.AppUsers.AsNoTracking()
-            .Where(u => u.IsActive && (u.Role == UserRole.Mechanic || u.Role == UserRole.MechanicAssistant))
+            .Where(u => u.IsActive && (u.Role == UserRole.Mechanic || u.Role == UserRole.MechanicAssistant
+                        || (u.AtendeNoPatio && (u.Role == UserRole.Owner || u.Role == UserRole.Manager))))
             .OrderBy(u => u.Name).ToListAsync(ct);
 
         var servicos = await db.ServiceCatalogItems.AsNoTracking().Where(s => s.IsActive)
@@ -579,7 +580,8 @@ public sealed class AgendaEndpoints : IEndpointModule
             .ToDictionaryAsync(b => b.Id, MapearBaia, ct);
 
         var mecanicos = await db.AppUsers.AsNoTracking()
-            .Where(u => u.Role == UserRole.Mechanic || u.Role == UserRole.MechanicAssistant)
+            .Where(u => u.Role == UserRole.Mechanic || u.Role == UserRole.MechanicAssistant
+                     || (u.AtendeNoPatio && (u.Role == UserRole.Owner || u.Role == UserRole.Manager)))
             .OrderBy(u => u.Name)
             .ToDictionaryAsync(u => u.Id, MapearUsuario, ct);
 

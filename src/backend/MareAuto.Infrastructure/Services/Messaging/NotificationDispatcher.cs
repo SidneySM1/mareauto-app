@@ -362,8 +362,15 @@ public sealed class NotificationDispatcher : INotificationDispatcher
     }
 
     /// <summary>
-    /// E-mail (P2): a linha nasce <c>Pending</c> e fica visível na Fila. O <c>OutboxWorker</c> não
-    /// envia e-mail nesta versão (sem SMTP) — o fallback é o link na tela, como diz NOTIFICACOES §1.
+    /// E-mail: a linha nasce <c>Pending</c>, aparece na Fila e o <c>OutboxWorker</c> ENVIA pelo
+    /// <c>IEnviadorDeEmail</c> (SES).
+    ///
+    /// <para>
+    /// Até 15/12/2026 não enviava: o worker excluía o canal nas duas consultas e a linha ficava
+    /// "Aguardando" para sempre. O comentário aqui dizia "sem SMTP", e isso envelheceu — o SES já
+    /// entrega recuperação de senha e convite de equipe pelo mesmo enviador. Sem provedor
+    /// configurado a linha é SUPRIMIDA com o motivo escrito, nunca deixada pendente.
+    /// </para>
     /// </summary>
     private async Task<int> EmailAsync(Guid tenantId, NotificationRule regra, IDomainEvent evento,
         IReadOnlyList<RecipientResolver.Membro> equipe, IReadOnlyList<MessageTemplate> templates,
@@ -777,12 +784,20 @@ public static class ParametrosDaMeta
     /// <para>
     /// Os templates aprovados trazem o botão como <c>https://…/p/os/{{1}}</c> — endereço fixo mais
     /// uma variável. A Meta CONCATENA, então mandar a URL inteira produziria
-    /// <c>…/p/os/https://…</c>. O que vai é só o último pedaço do caminho.
+    /// <c>…/p/os/https://…</c>. O que vai é só o token.
     /// </para>
     ///
     /// <para>
-    /// Devolve <c>null</c> quando o template do evento não tem botão de URL (17 dos 28) ou quando o
-    /// evento não trouxe link. Nesse segundo caso o envio pela Meta é recusado de propósito, por
+    /// O TOKEN É O SEGMENTO DEPOIS DE <c>/p/{escopo}/</c>, e não o último do caminho. A diferença
+    /// custou a aprovação de um orçamento em 15/12/2026: o link do orçamento é
+    /// <c>…/p/os/{token}/orcamento</c>, cujo último segmento é a palavra <c>orcamento</c>. O botão
+    /// chegava ao cliente apontando para <c>…/p/orcamento/orcamento</c>, ele tocava e não ia a
+    /// lugar nenhum — e do lado da oficina o orçamento seguia "Enviado", sem sinal de erro nenhum.
+    /// </para>
+    ///
+    /// <para>
+    /// Devolve <c>null</c> quando o template do evento não tem botão de URL ou quando o evento não
+    /// trouxe link. Nesse segundo caso o envio pela Meta é recusado de propósito, por
     /// <c>MetaWhatsAppSender.Impedimento</c>, e a mensagem sai pela uazapi — que manda o link no
     /// corpo e não precisa de botão.
     /// </para>
@@ -798,10 +813,33 @@ public static class ParametrosDaMeta
             var link = bruto?.ToString();
             if (string.IsNullOrWhiteSpace(link)) continue;
 
-            // `Split` e não `Uri`: o valor pode vir relativo em teste e em ambiente sem host
-            // configurado, e `new Uri(…)` estoura nesse caso. O que interessa é o último segmento.
-            var token = link.TrimEnd('/').Split('/')[^1].Split('?')[0].Trim();
-            if (!string.IsNullOrWhiteSpace(token) && !token.Contains(':')) return token;
+            var token = TokenDoLink(link);
+            if (!string.IsNullOrWhiteSpace(token)) return token;
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// O token de um link público: o segmento logo depois de <c>/p/{escopo}/</c>.
+    ///
+    /// <para>
+    /// <c>Split</c> e não <c>Uri</c>: o valor pode vir relativo em teste e em ambiente sem host
+    /// configurado, e <c>new Uri(…)</c> estoura nesse caso.
+    /// </para>
+    /// </summary>
+    internal static string? TokenDoLink(string link)
+    {
+        var partes = link.Split('?')[0].Split('#')[0].TrimEnd('/').Split('/');
+
+        for (var i = 0; i < partes.Length - 2; i++)
+        {
+            if (!string.Equals(partes[i], "p", StringComparison.Ordinal)) continue;
+
+            // partes[i+1] é o escopo (`os`, `pesquisa`, `orcamento`); o token vem logo depois, e o
+            // que houver DEPOIS dele é rota interna do front, não faz parte do token.
+            var token = partes[i + 2].Trim();
+            return string.IsNullOrWhiteSpace(token) || token.Contains(':') ? null : token;
         }
 
         return null;

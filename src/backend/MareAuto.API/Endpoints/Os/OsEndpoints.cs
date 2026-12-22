@@ -853,7 +853,7 @@ public sealed class OsEndpoints : IEndpointModule
             pre.OsId, pre.Numero, pre.KmEntrada, pre.KmSaidaSugerido, pre.Pertences, pre.Total, pre.Saldo,
             pre.FinanceiroLigado, pre.Termo,
             pre.Itens.Select(i => new ItemDaPreConferencia(i.QuoteItemId, i.Descricao, i.Tipo, i.Urgencia,
-                i.Execucao, i.Executado, i.Total, i.MotivoDeNaoFeito)).ToList(),
+                i.Execucao, i.Executado, i.Total, i.MotivoDeNaoFeito, i.Quantidade)).ToList(),
             pre.Garantias.Select(gr => new GarantiaPrevistaDto(gr.QuoteItemId, gr.Descricao, gr.Ate, gr.AteKm)).ToList(),
             pre.Rascunho,
             pre.AguardandoAssinatura is null

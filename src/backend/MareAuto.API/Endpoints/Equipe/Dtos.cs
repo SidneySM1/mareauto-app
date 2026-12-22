@@ -20,6 +20,14 @@ public sealed record MembroDto(
     string? AvatarUrl,
     string? Cor,
     string[] Especialidades,
+    /// <summary>Dono ou Gerente que também põe a mão no carro (AppUser.AtendeNoPatio).</summary>
+    bool AtendeNoPatio,
+    /// <summary>
+    /// O papel como a EQUIPE lê: "Dono · Mecânico" quando o marcador está ligado, só "Dono"
+    /// quando não. O cliente nunca vê nenhum dos dois — nenhuma tela ou mensagem pública
+    /// expõe cargo (<c>CargoVisivelAoClienteTests</c>).
+    /// </summary>
+    string PapelRotuloCompleto,
     decimal? ComissaoPercentual,
     bool NotificarPorWhatsApp,
     Guid? FilialId,
@@ -46,7 +54,9 @@ public sealed record AtualizarMembroRequest(
     decimal? ComissaoPercentual,
     string? Cor,
     Guid? FilialId,
-    bool? NotificarPorWhatsApp);
+    bool? NotificarPorWhatsApp,
+    /// <summary>Só aceito para Dono e Gerente; nos outros papéis o servidor recusa.</summary>
+    bool? AtendeNoPatio);
 
 public sealed record AtivoRequest(bool Ativo);
 

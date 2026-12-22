@@ -61,7 +61,7 @@ public class TemplatesDaMetaTests
     }
 
     [Fact]
-    public void Vinte_e_seis_templates_tem_botao_contados_como_no_catalogo()
+    public void Vinte_e_cinco_templates_tem_botao_contados_como_no_catalogo()
     {
         // Era 17 até 14/12/2026. Primeiro `service_order.ready_not_collected` ganhou o botão de URL:
         // o dono recebeu aquele aviso e relatou "não tem ação, link, nem nada". O
@@ -72,11 +72,14 @@ public class TemplatesDaMetaTests
         // que fecham a regra — todo aviso ao cliente cujo evento tem OS leva o link, porque a
         // mensagem sai do número da plataforma e o link é o caminho de volta até a oficina.
         //
-        // Os 2 que seguem sem botão nenhum são de AGENDA: não existe OS para apontar.
+        // Os 3 que seguem sem botão nenhum: 2 de AGENDA (não existe OS para apontar) e
+        // `service_order.manual_message`, que PERDEU o botão em 15/12/2026 — o evento dele existe
+        // sem OS, e um template com botão exige o sufixo em todo envio. O porquê, com a prova,
+        // está em `EventoProduzOTokenDoBotaoTests`.
         var comBotao = TemplatesDaMeta.Todos.Where(t => t.TemBotaoUrl || t.RespostasRapidas.Count > 0).ToList();
 
-        Assert.Equal(26, comBotao.Count);
-        Assert.Equal(16, TemplatesDaMeta.Todos.Count(t => t.TemBotaoUrl && t.RespostasRapidas.Count == 0));
+        Assert.Equal(25, comBotao.Count);
+        Assert.Equal(15, TemplatesDaMeta.Todos.Count(t => t.TemBotaoUrl && t.RespostasRapidas.Count == 0));
         Assert.Equal(7, TemplatesDaMeta.Todos.Count(t => !t.TemBotaoUrl && t.RespostasRapidas.Count > 0));
         Assert.Equal(3, TemplatesDaMeta.Todos.Count(t => t.TemBotaoUrl && t.RespostasRapidas.Count > 0));
     }

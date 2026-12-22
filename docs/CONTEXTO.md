@@ -144,7 +144,28 @@ public abstract class TenantEntity : BaseEntity { public Guid TenantId { get; se
 - Tabelas: `TableCard` no desktop e `MobileList` (cards) abaixo de `md` — padrão já existente em `components/application/table/mobile-list.tsx`.
 - Botões de ação principais no mobile fixos no rodapé (`sticky bottom-0`) dentro de modais/slideouts.
 - Alvos de toque ≥ 44px. Nada depende de hover.
-- Radar (reels): `h-dvh`, `snap-y snap-mandatory overflow-y-scroll`, um card por tela, gestos de swipe vertical, teclado ↑/↓ no desktop, `prefers-reduced-motion` respeitado.
+- Radar (reels): `snap-y snap-mandatory overflow-y-scroll`, um card por tela, gestos de swipe vertical, teclado ↑/↓ no desktop, `prefers-reduced-motion` respeitado.
+  **`h-dvh` só na RAIZ da página, e `h-full` em tudo abaixo dela** — esta linha mandava `h-dvh`
+  no deck e no cartão, e isso já custou duas telas sem saída. Medido em 13/12/2026, em 390 px:
+  - o deck divide a coluna com o cabeçalho (60 px) e os banners; com `h-dvh` ele fica exatamente
+    a altura deles mais alto que o próprio espaço e termina **60 px abaixo da dobra**;
+  - a raiz é `overflow-hidden`, e `overflow:hidden` **não** impede rolagem por programa: o
+    navegador rola esse contêiner sozinho ao trazer para a vista o cartão que recebeu foco, e vão
+    junto o cabeçalho e o X de "Sair do Radar" — que no celular é a única saída da tela;
+  - mas tirar o `h-dvh` da RAIZ também não serve: o `<main>` do layout é `flex-1` numa coluna
+    `min-h-dvh` e não oferece altura definida, então `h-full` ali cai em `auto` e a cadeia inteira
+    desaba — medido, cada cartão foi de 733 para **6774 px**. A raiz é a única altura definida da
+    cadeia; quem tirar precisa dar outra no lugar.
+  - **toda caixa entre a raiz e o cartão precisa passar a altura adiante.** Uma única caixa
+    `w-full` sem altura no meio do caminho faz o `h-full` do cartão cair em `auto`, e aí o cartão
+    mede o próprio conteúdo: os dez da fila deram dez alturas (544 a 733 px), porque a foto
+    (`h-2/5`) também caiu em `auto` e assumiu a proporção do arquivo. Num celular de 640 px de
+    altura isso jogava o rodapé de Pular/Match para fora da tela, e o `snap-mandatory` não deixa
+    parar no meio para alcançá-lo.
+  - a trava disso é `src/frontend/responsivo/radar.spec.ts`, que mede as três larguras (390×844,
+    390×640 e 1280×800) e prova a régua por mutação. O que ela **não** cobre: `env(safe-area-inset-*)`
+    é 0 no Chromium de mesa, a barra de endereço dinâmica não é emulada (390×640 é a aproximação
+    dela) e Chromium não é o WebKit do iPhone.
 
 ---
 

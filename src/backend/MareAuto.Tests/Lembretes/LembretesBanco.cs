@@ -267,7 +267,10 @@ public sealed class LembretesBanco : IDisposable
         var log = new ActivityLogger(db, new TenantAtualDe(TenantId));
         var construtor = new ConstrutorDeEventosDeLembrete(db, new PublicLinkTokens(Segredo), Config);
         var servico = new ReminderService(db, uow, construtor, log, NullLogger<ReminderService>.Instance, relogio);
-        var garantias = new WarrantyService(db, log, new PortaVazia(), NullLogger<WarrantyService>.Instance);
+        // O RELÓGIO VAI JUNTO. Sem ele o serviço olhava `DateTime.UtcNow` enquanto o job olhava
+        // o relógio fixo, e os dois só concordavam enquanto a data real fosse anterior à do
+        // cenário — o teste quebrou sozinho em 21/12/2026, sem ninguém tocar no código.
+        var garantias = new WarrantyService(db, log, new PortaVazia(), NullLogger<WarrantyService>.Instance, relogio);
 
         return new Servicos(db, uow, despachante, servico, construtor, garantias, relogio);
     }

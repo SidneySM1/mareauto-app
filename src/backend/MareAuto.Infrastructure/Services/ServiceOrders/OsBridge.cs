@@ -67,7 +67,8 @@ public sealed class OsBridge
     public sealed record ItemDoOrcamento(
         Guid Id, Guid QuoteId, int Round, string Tipo, string Descricao, string Urgencia,
         string Aprovacao, string Execucao, bool SegurancaRecusadaConfirmada,
-        Guid? MaintenanceTypeId, int? WarrantyDays, int? WarrantyKm, decimal Total, string? MotivoDeNaoFeito);
+        Guid? MaintenanceTypeId, int? WarrantyDays, int? WarrantyKm, decimal Total, string? MotivoDeNaoFeito,
+        decimal Quantidade = 1m);
 
     /// <summary>
     /// A Quote vigente da OS, ou <c>null</c> quando não há orçamento (ou o módulo não existe ainda).
@@ -104,7 +105,7 @@ public sealed class OsBridge
         var sql = $"""
             SELECT i.id, i.quote_id, i.round, i.type, i.description, i.urgency, i.approval_status,
                    i.execution_status, i.safety_rejection_confirmed, i.maintenance_type_id,
-                   i.warranty_days, i.warranty_km, i.total, i.skip_reason
+                   i.warranty_days, i.warranty_km, i.total, i.skip_reason, i.quantity
             FROM {T("quote_items")} i
             JOIN {T("quotes")} q ON q.id = i.quote_id
             WHERE i.tenant_id = @p0 AND q.service_order_id = @p1 AND q.status <> 'Superseded'
@@ -125,7 +126,11 @@ public sealed class OsBridge
             l.IsDBNull(10) ? null : l.GetInt32(10),
             l.IsDBNull(11) ? null : l.GetInt32(11),
             l.IsDBNull(12) ? 0m : l.GetDecimal(12),
-            l.IsDBNull(13) ? null : l.GetString(13))), "orcamento", ct);
+            l.IsDBNull(13) ? null : l.GetString(13),
+            // A QUANTIDADE chegou em 15/12/2026: o front já declarava `quantidade` no tipo da
+            // entrega e a API nunca mandou, então a conferência mostrava "undefined× · —"
+            // debaixo de cada item, na tela que o cliente assina.
+            l.IsDBNull(14) ? 1m : l.GetDecimal(14))), "orcamento", ct);
 
         return itens;
     }

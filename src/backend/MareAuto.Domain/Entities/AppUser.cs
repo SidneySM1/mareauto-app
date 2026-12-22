@@ -17,6 +17,32 @@ public class AppUser : TenantEntity
     public string? AvatarUrl { get; set; }
     /// <summary>Ex.: <c>["Freios","Elétrica"]</c>.</summary>
     public string[]? Specialties { get; set; }
+
+    /// <summary>
+    /// Dono ou Gerente que TAMBÉM põe a mão no carro — e por isso pode ser o responsável por uma
+    /// OS, aparecer na agenda e entrar nas métricas por mecânico.
+    ///
+    /// <para>
+    /// <b>Por que existe.</b> O papel dizia duas coisas ao mesmo tempo: <i>o quanto a pessoa
+    /// pode</i> e <i>se ela faz o serviço</i>. Numa oficina de três sócios que são os três
+    /// mecânicos — o caso do Rubens, do Levi e do Neto — não havia escolha certa: como Dono eles
+    /// sumiam da lista de responsável; como Mecânico passavam a ver só as próprias OS e perdiam
+    /// cancelar, reabrir, relatório gerencial, equipe e configurações.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>O que ele NÃO muda: permissão.</b> Nenhuma. Quem tem o marcador continua com exatamente
+    /// o que o papel dá — isto é visibilidade e atribuição, não poder. E ele não vale para os
+    /// outros papéis: Recepção e Comercial não atendem no pátio, e marcar isso neles só
+    /// confundiria a agenda.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>O cliente nunca vê isto</b> — nem este campo, nem o papel. Ver
+    /// <c>CargoVisivelAoClienteTests</c>.
+    /// </para>
+    /// </summary>
+    public bool AtendeNoPatio { get; set; }
     public decimal? DefaultCommissionPercent { get; set; }
     /// <summary><c>#RRGGBB</c>.</summary>
     public string? CalendarColor { get; set; }

@@ -49,6 +49,18 @@ public sealed class RadarMatchService
     private readonly ILogger<RadarMatchService> _logger;
     private readonly TimeProvider _relogio;
 
+    /// <summary>
+    /// Link público da OS para a mensagem do Match. Vem do <c>IServiceProvider</c> e não do
+    /// construtor porque <c>OsLinks</c> é registrado pelo módulo <c>os</c>, e este serviço já
+    /// resolve outras dependências assim. <c>null</c> sem o módulo ou sem chave de assinatura — e
+    /// aí a mensagem sai como saía antes, sem o endereço.
+    /// </summary>
+    private string? LinkDaOs(ServiceOrder os)
+    {
+        try { return _sp.GetService<OsLinks>()?.Acompanhamento(os); }
+        catch { return null; }
+    }
+
     public RadarMatchService(AppDbContext db, IServiceOrderService os, RadarQueueService fila,
         RadarDataLoader dados, RadarTextService textos, IUnitOfWork uow, IActivityLogger log,
         IPublicLinkTokens tokens, IConfiguration cfg, IServiceProvider sp,
@@ -248,7 +260,7 @@ public sealed class RadarMatchService
                 _db.AddEvent(new RadarMatchedEvent(
                     sugestao.TenantId, sugestao.Id, sugestao.CustomerId, mensagem,
                     RadarFallbackTexts.Veiculo(await VeiculoAsync(sugestao.VehicleId, ct)),
-                    os.Id, os.Number, pedido.AtorId));
+                    os.Id, os.Number, pedido.AtorId, LinkDaOs(os)));
             }
 
             // 5) A sugestão sai da fila de todo mundo.

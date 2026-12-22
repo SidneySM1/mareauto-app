@@ -247,7 +247,8 @@ public sealed class ReportsService : IReportsService
     {
         var equipe = await _db.AppUsers.AsNoTracking()
             .Where(u => u.TenantId == tenantId
-                        && (u.Role == UserRole.Mechanic || u.Role == UserRole.MechanicAssistant))
+                        && (u.Role == UserRole.Mechanic || u.Role == UserRole.MechanicAssistant
+                            || (u.AtendeNoPatio && (u.Role == UserRole.Owner || u.Role == UserRole.Manager))))
             .Select(u => new { u.Id, u.Name })
             .ToListAsync(ct);
 

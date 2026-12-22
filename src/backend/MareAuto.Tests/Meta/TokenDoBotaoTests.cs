@@ -58,7 +58,9 @@ public sealed class TokenDoBotaoTests
             ["post_delivery.follow_up"] = "os.link",
             ["receivable.overdue"] = "os.link",
             ["service_order.cancelled"] = "os.link",
-            ["service_order.manual_message"] = "os.link",
+            // `service_order.manual_message` SAIU daqui em 15/12/2026: o template perdeu o botão
+            // porque o evento dele existe sem OS. O porquê está em
+            // `EventoProduzOTokenDoBotaoTests.Mensagem_avulsa_nao_tem_botao_porque_pode_nao_ter_OS`.
             // OS TRÊS DO MEIO DO SERVIÇO, acrescentadas em 14/12/2026. Sete avisos ao cliente
             // levavam a página pública e estes não — justamente os que chegam enquanto o carro
             // ESTÁ na oficina: orçamento aprovado, esperando peça e previsão mudou. O cliente só
